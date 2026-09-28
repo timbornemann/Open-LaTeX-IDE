@@ -1,0 +1,74 @@
+# Product specification
+
+## Product and audience
+
+Open-LaTeX-IDE is a local-first desktop editor for students, researchers, and authors who write LaTeX-driven documents. A user should be able to create a project, work across source files and assets, compile with an installed TeX distribution, and inspect the result without leaving the app. The first public version is a complete release for Windows 10/11 x64, not a beta. macOS and Linux are future targets, so project formats and core services must remain portable.
+
+The app manages **one folder per window**. Different projects can have separate windows. Reopening an already open folder focuses its existing window to avoid concurrent edits by two app windows.
+
+## Version-1 workflows
+
+### Start and navigate
+
+- Create an empty project or use bundled, institution-neutral article, report, and thesis templates.
+- Open an existing folder without restructuring it. Detect files with `\documentclass` as possible main documents, then let the user choose and remember one.
+- Show all project files in a virtualized tree. Create, rename, move, delete, and open files and folders; edit `.tex`, `.ltx`, `.sty`, `.cls`, `.bib`, and other text files with an appropriate language mode or plain-text fallback; preview common images and PDFs. Confirm destructive file operations.
+- Before renaming or moving a referenced source, bibliography, or image, show a diff of recognized `\input`, `\include`, bibliography, and image-path updates. Leave unrecognized macros untouched and warn about them.
+- Restore open tabs and layout. Split the work area into multiple resizable editor groups, with source or preview tabs in either group. Provide a command palette, configurable VS Code-like shortcuts, an outline, and project-wide search and replace.
+
+### Write and review
+
+- Provide LaTeX and BibTeX syntax highlighting, bracket matching, indentation, snippets, command/environment completion, reference and citation suggestions, go-to-definition, document outline, and diagnostics across included files.
+- Include lightweight mathematics help: symbol search, formula snippets, and an optional preview of the current formula. There is no visual formula composer.
+- Check German and English spelling and grammar locally, including quick fixes and a personal dictionary. Detect language hints from LaTeX where possible and allow a project override. Other languages supported by the bundled checker may be selected, but German and English are the release test languages.
+- Support document and project search/replace. Offer `latexindent` formatting by command; format-on-save is optional and off by default.
+- Detect external file changes. Reload clean buffers automatically; when an open buffer is dirty, show the difference and ask which version to keep. Keep a recovery copy of unsaved buffers after abnormal shutdown.
+
+### Build and preview
+
+- Detect MiKTeX and TeX Live, including TinyTeX, and allow an explicit tool path. Show an actionable setup state if no distribution is found.
+- Use `latexmk` profiles for pdfLaTeX, XeLaTeX, and LuaLaTeX, with BibTeX/Biber as required by the document. Preserve compatible project `.latexmkrc` settings and make conflicting options visible.
+- Allow custom build profiles with an executable, argument list, working directory, environment entries, and declared output path. Ask for project trust before executing project-defined commands or enabling shell escape.
+- Update the PDF after a 1.2-second writing pause by default. Users may instead build on save, at an adjustable interval (30 seconds by default), or manually. Auto-save supports live builds; it can be turned off, in which case unsaved edits are not silently compiled as saved content. A manual build is always available.
+- Never overlap builds for the same workspace. Cancel or supersede stale work, show progress and logs, and retain the last successful artifact on failure.
+- Show the PDF with pages, zoom, search, text selection, print, open externally, and export. SyncTeX must jump source-to-PDF and PDF-to-source.
+- Use `make4ht` from the selected TeX distribution for HTML. When the HTML preview is active, apply the selected update mode to HTML builds. Show HTML in a separate isolated view with local assets, navigation, and search; no SyncTeX is promised for HTML. PDF and HTML failures remain independent.
+- Keep generated files under `.open-latex-ide/build/` by default and hide them from the ordinary tree. A documented project override may use an existing output directory.
+- On missing TeX packages, default to a guided confirmation. Settings also provide automatic install with visible progress and no install. Respect distribution permissions and show manual instructions when installation is unsupported or fails.
+
+### Research tools
+
+- Edit `.bib` files, suggest keys, and compile with BibTeX or Biber. A project can designate its primary bibliography file.
+- Search the running Zotero desktop app through its enabled local API. Select an item, preview its BibTeX/BibLaTeX export, resolve key collisions, append to a chosen `.bib` file, and insert its citation. Existing project bibliography remains usable when Zotero is unavailable. The IDE never writes to Zotero or uses a Zotero cloud account.
+- Provide index, glossary, and nomenclature assistants that explain required packages, create entries and print commands, configure build steps, and preview all source edits as a diff before applying them. Apply accepted multi-file edits transactionally.
+
+### Customize and update
+
+- Offer light, dark, and system appearance with a graphite default accent. Import and export validated token-based UI and syntax themes. Provide DE/EN UI localization.
+- Check periodically for version metadata without transmitting document content or telemetry. Offer signed updates; never force installation.
+- Distribute the finished Windows x64 app through a GitHub Releases installer. The TeX distribution is installed separately; TexLab and the offline grammar component are bundled.
+
+## Deliberate version-1 boundaries
+
+There is no cloud collaboration, Git user interface, public plugin API, direct Zotero cloud connection, PDF annotation editor, or DVI/PS viewer. Internal modules and typed adapters should keep future additions possible.
+
+## Release acceptance
+
+The acceptance suite must cover:
+
+| Scenario | Required result |
+| --- | --- |
+| Existing multi-file project with images and references | Correct main document, navigation, build, and source/PDF synchronization |
+| MiKTeX and TeX Live/TinyTeX on Windows | Detection, explicit path override, PDF and HTML builds where required tools are installed |
+| Missing package or missing HTML tool | Confirm/automatic/never policy respected; actionable error and no hanging build |
+| BibTeX and Biber projects | References resolve and repeated builds converge |
+| Broken TeX source or canceled build | Diagnostics and log are visible; last good PDF/HTML remains |
+| External edit while buffer is dirty | Conflict is shown without overwriting either version |
+| Untrusted project with custom command | Command and shell escape cannot run before trust is granted |
+| Zotero closed, disabled, or item key collision | Clear fallback to `.bib` editing and non-destructive import |
+| Invalid theme | Import rejected with reasons; current theme remains intact |
+| Index, glossary, and nomenclature wizard | Proposed diff and build steps are correct; cancel changes nothing |
+
+Performance is measured on a mid-range Windows x64 laptop with SSD and 16 GB RAM. The fixture has at least 5,000 project files, 10,000 bibliography entries, and a 1,000-page PDF. The editor should be usable within three seconds of a cold start before lazy grammar startup; typing should remain responsive, tree expansion should not block the UI, and searches should begin yielding results within two seconds. TeX compilation time is reported separately because it depends on the project and installed distribution.
+
+The release gate also includes keyboard-only operation, accessible labels and focus, light/dark contrast checks, DE/EN completeness, updater signature validation, a dependency license audit, and documented Windows installation tests. No public release is labeled complete until the entire version-1 scope passes.

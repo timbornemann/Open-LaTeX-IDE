@@ -1,0 +1,15 @@
+# Architecture decision records
+
+An ADR records a significant decision, its context, alternatives, and consequences. Accepted ADRs are the current source of truth together with the product, architecture, and design-system specifications. If a decision changes, add a new ADR that explicitly supersedes the old one; retain the prior record.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-desktop-stack.md) | Tauri, React, TypeScript, Rust, Windows-first | Accepted |
+| [0002](0002-editor-core.md) | CodeMirror 6 editor core | Accepted |
+| [0003](0003-tex-build.md) | Installed TeX distributions and controlled builds | Accepted |
+| [0004](0004-previews.md) | PDF.js/SyncTeX and make4ht HTML | Accepted |
+| [0005](0005-language-services.md) | Bundled TexLab and offline LTeX+ | Accepted |
+| [0006](0006-project-state-and-trust.md) | Split project/user state and project trust | Accepted |
+| [0007](0007-design-system.md) | Shared tokens, components, and validated themes | Accepted |
+| [0008](0008-zotero-and-assistants.md) | Local Zotero reads and reviewed research edits | Accepted |
+| [0009](0009-distribution-and-license.md) | Complete Windows release, updates, and GPL | Accepted |

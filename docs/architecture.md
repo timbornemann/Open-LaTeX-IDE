@@ -1,0 +1,184 @@
+# Application architecture
+
+## Status and principles
+
+This document specifies the intended implementation. No application code exists yet. Accepted decisions are recorded in [the ADR index](adr/README.md); the [product specification](product.md) defines user-visible behavior.
+
+The application has a React/TypeScript frontend in a Tauri 2 webview and a Rust backend. CodeMirror 6 owns text editing state, while shared React components own the application shell. The Rust side owns operating-system access and long-running work. There is one workspace folder per window. All paths stored in project files are relative to that folder.
+
+Design principles:
+
+1. Keep typing and navigation independent of TeX, grammar, network, or build process latency.
+2. Keep document content local. External update checks request metadata only; TeX package installation uses the user's chosen policy.
+3. Treat the workspace as user data. Preserve original files, make destructive edits reviewable, and retain the last successful preview.
+4. Use bounded, typed backend operations. The webview cannot invoke arbitrary executables or read arbitrary disk paths.
+5. Make the internal architecture portable even though Windows 10/11 x64 is the first release target.
+
+## Runtime shape
+
+~~~mermaid
+flowchart LR
+  UI["React shell and design system"]
+  Editor["CodeMirror 6 editor groups"]
+  Views["PDF.js / isolated HTML views"]
+  Bridge["Typed Tauri command and event bridge"]
+  Workspace["Rust workspace, files, index, settings"]
+  Build["Rust build scheduler and toolchain adapters"]
+  Services["Rust LSP, SyncTeX, Zotero, terminal, updater"]
+  TeX["Installed MiKTeX or TeX Live"]
+  Sidecars["Bundled TexLab and LTeX+"]
+
+  UI --- Editor
+  UI --- Views
+  UI --> Bridge
+  Editor --> Bridge
+  Views --> Bridge
+  Bridge --> Workspace
+  Bridge --> Build
+  Bridge --> Services
+  Build --> TeX
+  Services --> TeX
+  Services --> Sidecars
+~~~
+
+The frontend is split into feature modules for workspace navigation, editor groups, search, previews, diagnostics, bibliography, assistants, settings, and the terminal. Shared UI primitives and tokens are specified in [the design system](design-system.md). Feature modules never call Tauri filesystem or shell plugins directly; they use a single typed application bridge.
+
+Rust services:
+
+| Service | Responsibility |
+| --- | --- |
+| Workspace and document | Open one folder, normalize paths, read/write atomically, watch external changes, track buffer revisions, restore recovery copies |
+| Project index | Incrementally discover files, roots, image and bibliography links; stream search and tree results without blocking the UI |
+| Build coordinator | Select toolchain/profile, coalesce and serialize requests, spawn and cancel process trees, parse logs, promote successful artifacts |
+| TeX adapters | Detect MiKTeX or TeX Live/TinyTeX, inspect available programs, manage missing packages according to policy |
+| Language-service supervisor | Run bundled TexLab and LTeX+ over LSP/stdio, restart on failure, merge source-tagged diagnostics |
+| Preview and SyncTeX | Expose approved build artifacts; map source/PDF coordinates through the distribution's `synctex` utility |
+| Local integrations | Read-only Zotero HTTP client, user-opened project terminal, signed update metadata and install flow |
+
+## Persistence and precedence
+
+The shareable file `.open-latex-ide/project.json` uses a versioned schema. Version 1 contains: `schemaVersion`, `mainDocument`, a selected PDF engine/profile, HTML profile, optional bibliography file, document language override, custom build profiles, and optional output-directory override. Paths are project-relative and validated when loaded; unknown future fields are preserved when possible. An invalid file is left untouched and reported with a repair action rather than overwritten.
+
+Generated output defaults to `.open-latex-ide/build/pdf/` and `.open-latex-ide/build/html/`. The IDE creates `.open-latex-ide/.gitignore` to ignore only the build directory, without editing the project's root ignore rules. Output folders are hidden from the normal tree but can be revealed on request.
+
+User app data holds the selected TeX installation path, preview mode and timing, auto-save setting, package-install mode, UI language, theme, keybindings, window layout, recent projects, recovery buffers, and trust decisions. An explicit IDE project profile takes precedence over a detected default. A project `.latexmkrc` is loaded for compatible latexmk settings; an output or engine conflict is shown before the first build, with the IDE's explicit project choice taking precedence. The app never silently rewrites `.latexmkrc`.
+
+The defaults are: auto-save enabled; idle preview after 1,200 ms; interval preview every 30 seconds when selected; missing-package mode `confirm`; format-on-save disabled; system theme with graphite accent; automatic metadata-only update checks. All auto-preview modes are scoped to the current project's saved revision. Manual build remains available.
+
+## Typed application contract
+
+The frontend and backend share generated or checked request/response types. Every command returns a typed success result or an `AppError` with stable code, user-facing localization key, optional diagnostic detail, and retryability. Rust validates requests independently of frontend validation.
+
+Core identifiers are `WorkspaceId`, `DocumentUri`, `DocumentRevision`, `WorkspaceRevision`, `BuildId`, `ArtifactId`, and `ProfileId`. A document revision changes when one buffer changes; a workspace revision increases whenever any project file relevant to a build changes. Events carry the workspace and relevant revision/build ID so the UI can reject stale messages. The minimum wire contract is:
+
+~~~ts
+type BuildTarget = "pdf" | "html";
+type BuildReason = "idle" | "save" | "interval" | "manual";
+type PdfEngine = "pdflatex" | "xelatex" | "lualatex";
+type PackageInstallMode = "confirm" | "automatic" | "never";
+
+interface CustomProfile {
+  id: string;
+  target: BuildTarget;
+  executable: string;
+  args: string[];
+  workingDirectory: string; // relative to workspace
+  environment: Record<string, string>;
+  outputPath: string; // relative to workspace
+}
+
+interface ProjectConfigV1 {
+  schemaVersion: 1;
+  mainDocument: string | null;
+  bibliographyFile: string | null;
+  documentLanguage: "auto" | string;
+  pdfProfile: { kind: "latexmk"; engine: PdfEngine } | { kind: "custom"; id: string };
+  htmlProfile: { kind: "make4ht" } | { kind: "custom"; id: string };
+  customProfiles: CustomProfile[];
+  outputDirectory: string | null; // null means .open-latex-ide/build
+}
+
+interface BuildRequest {
+  workspaceId: string;
+  mainDocument: string; // relative to workspace
+  target: BuildTarget;
+  profileId: string; // latexmk:pdflatex, latexmk:xelatex, latexmk:lualatex, make4ht, or a custom ID
+  reason: BuildReason;
+  workspaceRevision: number;
+}
+
+interface BuildEvent {
+  workspaceId: string;
+  buildId: string;
+  workspaceRevision: number;
+  target: BuildTarget;
+  profileId: string;
+  state: "queued" | "running" | "succeeded" | "failed" | "canceled" | "superseded";
+  artifactId?: string;
+  message?: string;
+}
+
+interface Diagnostic {
+  source: "texlab" | "ltex" | "latexmk" | "make4ht";
+  uri: string;
+  range?: { startLine: number; startColumn: number; endLine: number; endColumn: number };
+  severity: "error" | "warning" | "information";
+  message: string;
+}
+
+interface AppError {
+  code: string; // stable code from the list below
+  localizationKey: string;
+  detail?: string;
+  retryable: boolean;
+}
+~~~
+
+The exact transport may follow Tauri conventions, but these fields and meanings must remain stable across the frontend/backend boundary. Versioned project configuration is the only shareable persistence schema; personal preview timing and package-install mode are not copied into it.
+
+| Command group | Operations |
+| --- | --- |
+| Workspace | open/focus/close, get tree page, search, read document, save revision, apply reviewed multi-file edit, rename/move/delete |
+| Project and settings | read/update versioned project config, read/update user settings, record/revoke project trust, import/export theme |
+| Build and preview | start/cancel build, get build log/diagnostics/artifact, SyncTeX forward/inverse, open/export/print PDF |
+| Research | search local Zotero, preview/import selected citation, preview/apply index/glossary/nomenclature changes |
+| Terminal and update | create/resize/close a user-opened PTY, check/download/install signed update |
+
+The corresponding events include `treeChanged`, `externalDocumentChanged`, `buildProgress`, `buildFinished`, `diagnosticsChanged`, `artifactReady`, `languageServiceState`, `terminalOutput`, and `updateAvailable`. A build result identifies target (`pdf` or `html`), source revision, profile, status, artifact path, and diagnostics. A diagnostic identifies source (`texlab`, `ltex`, `latexmk`, or `make4ht`), file, range when available, severity, and message.
+
+Document saves use a revision precondition: if the on-disk version changed since read, the backend returns `EXTERNAL_CHANGE` with both versions instead of overwriting. Reviewed multi-file edits validate all preconditions, stage changes, and either commit every file or leave the originals intact. The backend refuses workspace-relative paths that resolve outside the folder for ordinary file operations; explicit external resources require a separate user selection.
+
+Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `PACKAGE_INSTALL_DENIED`, `PACKAGE_INSTALL_FAILED`, `PROJECT_UNTRUSTED`, `PATH_OUTSIDE_WORKSPACE`, `EXTERNAL_CHANGE`, `BUILD_FAILED`, `BUILD_CANCELED`, `STALE_BUILD`, `LSP_UNAVAILABLE`, `ZOTERO_UNAVAILABLE`, `THEME_INVALID`, and `UPDATE_SIGNATURE_INVALID`. Errors retain technical logs for inspection and offer a localized next action.
+
+## Build and preview data flow
+
+1. CodeMirror reports a document revision. Auto-save writes it atomically after the chosen pause; manual save is also supported. A successful save advances the workspace revision. A watcher detects outside edits and triggers conflict handling when needed.
+2. The preview policy submits a PDF request, or an HTML request while its view is active. A request includes workspace, main document, target, saved workspace revision, and profile. Requests for the same workspace are coalesced; only one build process tree runs at a time. If both previews need refresh, PDF is queued first.
+3. The coordinator resolves the selected distribution and profile. Built-in PDF profiles invoke `latexmk` with SyncTeX and the chosen engine; `latexmk` handles BibTeX/Biber as needed. HTML invokes `make4ht`. Custom profiles receive explicit executable and argument arrays, working directory, environment, and declared output path. No shell string interpolation is used.
+4. Logs stream to the build panel and are mapped into diagnostics. Missing-package detection is routed through the selected adapter. In `confirm` mode, the user sees the package and source before installation; in `automatic` mode progress remains visible; in `never` mode the app provides manual instructions. The adapter must respect the distribution's own prompts and permissions rather than show duplicate approval dialogs.
+5. On success, artifacts are validated and atomically promoted to the current preview. On failure, cancel, or superseded revision, the prior successful artifact remains visible with a stale marker. No failed or older build overwrites it.
+6. PDF.js renders approved PDF bytes. Forward and inverse search use the installed `synctex` tool and normalize its coordinates to the viewer/editor. The HTML view can load only the generated output directory and bundled assets; it blocks remote requests and arbitrary scripts. HTML conversion limitations are shown as make4ht diagnostics rather than presented as PDF-equivalent fidelity.
+
+Custom commands and shell escape are disabled for untrusted project configuration. Built-in profiles keep shell escape off by default. Trust is tied to the normalized folder and its project configuration fingerprint so an altered recipe asks again. The integrated terminal opens only by a direct user action, starts in the project folder, and never auto-runs project instructions.
+
+## Language and research data flow
+
+TexLab starts for an opened workspace and receives open/change/save notifications. It supplies cross-file completion, labels, citations, references, symbols, and diagnostics. LTeX+ is bundled with its local runtime and starts lazily when a supported text document opens; it checks open documents incrementally and cannot block editor input. Its German/English language setting follows LaTeX hints unless overridden. If either server stops, the editor and build remain usable and the UI shows a restart action. `latexindent` runs only through the selected TeX installation or an explicitly configured path.
+
+The Zotero client talks only to `http://localhost:23119/api/`, after the user enables Zotero's local API. It uses read requests and the supported BibTeX/BibLaTeX export format. Results are paged or incrementally cached for large libraries; cache data is partitioned by Zotero server identity and never uploaded. Import previews the generated entry, detects a duplicate citation key, and writes only the selected project `.bib` file after confirmation. No Zotero write permission or account credential is requested. If Zotero is closed or disabled, ordinary `.bib` editing and citation completion continue.
+
+Index, glossary, and nomenclature assistants operate on a project snapshot. They propose package declarations, definition/use/print commands, and build-profile steps; the user sees a file-by-file diff and can accept or cancel. Existing custom macros or incompatible package choices cause an explanation rather than an automatic rewrite.
+
+## Operational and release constraints
+
+The Windows installer targets x64 and bundles TexLab plus the offline grammar runtime, but no TeX distribution. Grammar starts after the editor is usable. Signed updater artifacts are mandatory; installation remains optional. There is no telemetry. Logs and diagnostics are local and redact document text from update-related requests.
+
+Future platform work must implement path, terminal, installer, and toolchain adapters without changing the project schema or frontend domain contract. Before the first release, review licenses and attribution for bundled code and binaries. See the [implementation plan](implementation-plan.md) for test gates.
+
+## Primary references
+
+- [Tauri 2 architecture and security](https://v2.tauri.app/concept/architecture/)
+- [Tauri Windows installer](https://v2.tauri.app/distribute/windows-installer/) and [updater](https://v2.tauri.app/plugin/updater/)
+- [TexLab language server](https://github.com/latex-lsp/texlab) and [LTeX+ language server](https://github.com/ltex-plus/ltex-ls-plus)
+- [PDF.js viewer guidance](https://mozilla.github.io/pdf.js/getting_started/), [SyncTeX manual](https://texdoc.org/serve/synctex.man1.pdf/0), and [make4ht documentation](https://ctan.org/tex-archive/support/make4ht?lang=en)
+- [Zotero Local API](https://www.zotero.org/support/dev/web_api/v3/local_api)

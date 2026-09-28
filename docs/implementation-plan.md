@@ -1,0 +1,76 @@
+# Implementation plan
+
+## Delivery rule
+
+The repository begins with documentation only. Development may use internal milestones, but the first **public** release is a complete Windows 10/11 x64 product with every version-1 workflow in [the product specification](product.md). Do not label an incomplete milestone as the first release. Each stage below has an exit gate; later stages may start only when their dependencies are stable enough to support integration.
+
+The technical contracts are in [architecture.md](architecture.md), visual contracts in [design-system.md](design-system.md), and decisions in [the ADR index](adr/README.md). A change to one contract updates the other affected documents before implementation drifts.
+
+## Stage 0 — documented foundation
+
+**Deliver:** README, product specification, architecture, design system, this plan, AGENTS.md, and accepted ADRs. No application code.
+
+**Exit gate:** All version-1 functions and deliberate boundaries are represented, internal links resolve, ADRs agree with the specifications, and the docs make current repository status clear. Review project format, process trust, local privacy, and release assumptions before scaffolding.
+
+## Stage 1 — app shell and shared UI
+
+**Deliver:** Tauri 2/Rust backend, React/TypeScript frontend, strict type checking, typed command bridge, DE/EN localization, settings storage, token engine, theme import/export validation, shared component library, and a component catalog. Add the window shell, rail, splitters, tabs, command palette, status bar, and settings view. The app opens with placeholder content; no TeX build is claimed.
+
+**Exit gate:** The shell runs on Windows 10/11 x64; light/dark/system and imported themes switch safely; all shared components show their states and are keyboard-operable; 200% zoom and reduced motion work. An invalid theme keeps the active theme. Build and test commands are documented in README when they first exist.
+
+## Stage 2 — projects, files, and editing
+
+**Deliver:** One-folder-per-window management, project configuration migration/validation, file tree, tabs and editor groups, CodeMirror LaTeX/BibTeX modes, auto-save and recovery, external-change conflicts, templates, project-wide search/replace, outline placeholder, file previews, file operations, and reviewed path updates. Add the user-opened project terminal and configurable shortcuts.
+
+**Exit gate:** An existing multi-file project opens without destructive restructuring; create/rename/move/delete and reviewed import-path edits work; a dirty external-edit conflict preserves both versions; recovery survives an abnormal shutdown. A 5,000-file fixture keeps tree and search responsive.
+
+## Stage 3 — TeX builds and previews
+
+**Deliver:** MiKTeX and TeX Live/TinyTeX detection and override, built-in latexmk profiles, custom-profile trust, package policy adapters, serialized/cancelable builds, logs and diagnostics, PDF.js viewer, SyncTeX forward/inverse navigation, make4ht HTML output, and isolated HTML preview. Add artifact retention and PDF export/print.
+
+**Exit gate:** Test real installations of both distributions with pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and make4ht. All three automatic preview modes and manual build work. Missing package/tool, canceled build, broken TeX, and stale result preserve the last good artifact. Untrusted recipes and shell escape do not run.
+
+## Stage 4 — language and writing assistance
+
+**Deliver:** Bundled TexLab and LTeX+ supervision, project-aware completion and navigation, references/citations/outline, merged diagnostics, snippets, math symbol search and formula preview, German/English local spelling and grammar, personal dictionary, and latexindent integration.
+
+**Exit gate:** Included files and large bibliographies produce useful completion without blocking typing. Grammar starts lazily, remains offline, and survives server restart. Formatting is manual by default; format-on-save requires an explicit setting. The editor/build continue when either language server is unavailable.
+
+## Stage 5 — research and guided project changes
+
+**Deliver:** BibTeX/Biber project workflow, read-only local Zotero search and selective citation import, key-collision review, and index, glossary, and nomenclature assistants with file diffs and build-step proposals.
+
+**Exit gate:** Zotero import changes only the selected project `.bib` and citation location; Zotero-unavailable projects remain fully editable. Assistants support a complete example for each feature and cancel without changing files. Multi-file application is transactional and rejects stale snapshots.
+
+## Stage 6 — hardening and release
+
+**Deliver:** Performance tuning, accessibility and localization review, release fixtures, installer and updater pipeline, signed updater artifacts, privacy and license audit, user documentation, and support diagnostics that stay local. Publish through GitHub Releases only after the full gate passes.
+
+**Exit gate:** Every acceptance case in [product.md](product.md) passes on Windows 10/11 x64. Test cold start, typing, tree, search, 1,000-page PDF behavior, and grammar memory/startup on the 16-GB reference machine. Verify installer/uninstaller, first-run TeX detection, update-signature rejection, offline editing, all bundled-component notices, and absence of document text in update requests.
+
+## Test strategy
+
+| Layer | Examples | First required |
+| --- | --- | --- |
+| Unit | Project-schema validation, path containment, root detection, recipe parsing, build coalescing, theme contrast, citation-key collision | Stages 1–3 |
+| Component | Shared states, focus behavior, panel resizing, DE/EN expansion, theme fallback | Stage 1 |
+| Integration | Atomic save/conflict, MiKTeX/TeX Live adapters, LSP restart, SyncTeX mapping, make4ht assets, Zotero local API, assistant transaction | Stages 2–5 |
+| End to end | Create/open/write/build/preview/export; missing package; failed build; untrusted recipe; offline Zotero; signed update | Stages 3–6 |
+| Performance | 5,000-file tree, 10,000-entry bibliography, 1,000-page PDF, cold start and typing on the reference machine | Stages 2–6 |
+
+CI should run formatting, type checks, unit/component tests, and documentation link checks on every change. Windows integration fixtures run when a stage introduces the relevant TeX dependency. Release candidates run the full matrix on clean Windows 10 and 11 x64 environments with MiKTeX and TeX Live/TinyTeX.
+
+## Risks and controls
+
+| Risk | Control |
+| --- | --- |
+| Bundled offline grammar increases installer size and RAM use | Start LTeX+ lazily; measure core startup separately; document installer size before release |
+| HTML conversion differs from PDF for custom packages | Keep make4ht errors isolated; show its log and preserve prior HTML; test representative documents |
+| TeX package installation needs rights or a configured repository | Prompt by default, respect native managers, and give manual steps after failure |
+| Large projects overload indexing or grammar checking | Virtualize tree, stream search, debounce language checks, and run book-sized fixtures from Stage 2 onward |
+| Custom recipes or generated HTML execute unsafe content | Require project trust, pass argument arrays, isolate HTML assets and scripts, test path containment |
+| Third-party bundle obligations or updater signing block release | Audit and record licenses early; keep signing material outside the repository and verify signed artifacts in the release gate |
+
+## Handoff for each implementation stage
+
+Every stage ends with a short record of completed behavior, relevant files, test commands/results, unresolved risks, and documentation/ADR changes. The next stage uses this record and the current specifications rather than assuming an earlier milestone is complete.

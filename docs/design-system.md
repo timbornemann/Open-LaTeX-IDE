@@ -1,0 +1,128 @@
+# Design system
+
+## Purpose and source of truth
+
+The interface should feel like a calm writing workspace: neutral surfaces, legible text, restrained controls, and a graphite default accent. The visual system is shared across the entire app. Feature views consume tokens and central components; they do not define their own button, panel, dialog, or theme rules. This specification applies to both German and English UI copy.
+
+The design system has three layers:
+
+1. **Tokens** — colors, typography, spacing, radii, borders, elevation, icon sizes, and motion.
+2. **Primitives** — accessible buttons, inputs, menus, dialogs, tabs, splitters, tree rows, and status elements.
+3. **Compositions** — explorer, editor group, preview host, command palette, problems/build panel, settings, and assistants.
+
+The eventual code layout should have one token source and one shared component package consumed by all feature modules. A component catalog should show every state in both built-in themes, DE/EN, keyboard focus, and reduced-motion mode.
+
+## Color tokens
+
+Colors below are the initial reference values. Every component uses semantic names rather than literal hex values. The app supports light, dark, and system selection. System mode selects the corresponding built-in or imported variant on OS theme changes.
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `canvas` | `#F7F7F5` | `#121416` | Window background |
+| `surface` | `#FFFFFF` | `#1B1E21` | Editor chrome, panels, menus |
+| `surfaceRaised` | `#EFEFEC` | `#252A2E` | Hover and raised controls |
+| `text` | `#1C2125` | `#F4F5F6` | Primary text |
+| `textMuted` | `#59636B` | `#B7BEC4` | Secondary text |
+| `border` | `#D5D9DC` | `#3D444A` | One-pixel dividers |
+| `accent` | `#4E5B66` | `#C8D0D7` | Active selection and focus |
+| `onAccent` | `#FFFFFF` | `#182027` | Text on accent |
+| `error` | `#A92828` | `#FF9691` | Errors |
+| `warning` | `#805400` | `#F2CB75` | Warnings |
+| `success` | `#16623D` | `#8ED9A8` | Success |
+| `selection` | `#DDE3E6` | `#38444C` | Active text or tree selection |
+| `searchMatch` | `#F3E6BD` | `#665329` | Search match background |
+| `errorSurface` | `#F8E9E8` | `#3D2525` | Error background |
+| `warningSurface` | `#F8F2DF` | `#3F3522` | Warning background |
+| `successSurface` | `#E6F2EA` | `#23392E` | Success background |
+
+The default editor syntax palette uses sparing color to distinguish concepts while leaving prose visually dominant:
+
+| Syntax token | Light | Dark |
+| --- | --- | --- |
+| `syntax.command` | `#385D73` | `#A9C8D7` |
+| `syntax.environment` | `#6A4B7C` | `#C9ADD9` |
+| `syntax.math` | `#8B4B23` | `#E7B991` |
+| `syntax.comment` | `#6A737B` | `#A7B0B8` |
+| `syntax.path` | `#356653` | `#A9D4BB` |
+
+Normal text uses `text`. The focus ring uses `accent`; the SyncTeX highlight uses `selection` plus an outline. Do not use color alone to distinguish severity: add icons and labels. The listed primary, muted, status, and syntax text colors have at least 4.5:1 contrast against their reference surface; imported themes must meet the same minimum for normal text and 3:1 for non-text UI boundaries.
+
+A user-selectable accent changes `accent` and `onAccent` in both variants only after contrast validation. The initial choice is graphite. The semantic severity colors remain independent of accent.
+
+## Typography, dimensions, and motion
+
+- UI font: Windows system UI font (Segoe UI Variable, then Segoe UI, then system sans-serif). Editor font: Cascadia Code when available, then Consolas, then system monospace. Do not require a downloadable font.
+- Base UI text: 13 px with 19 px line height. Compact metadata: 12/17. Section title: 15/22, medium weight. Editor: 14/22 by default, user-adjustable from 11 to 24 px.
+- Spacing scale: 4, 8, 12, 16, 24, and 32 px; 2 px only for icon alignment. Standard control height: 30 px; dense tree row: 28 px; tabs: 34 px; toolbar: 40 px. Hit targets for small icons extend to at least 28 by 28 px.
+- Corner radii: 4 px for fields and controls, 8 px for dialogs and menus. Dividers: 1 px. Use elevation mainly through surface contrast and border, not large shadows.
+- Animation: 120–180 ms for small transitions; no motion for core typing, scrolling, preview refresh, or diagnostics. Respect OS reduced-motion preference and remove nonessential transitions.
+- Keep panel density adjustable between comfortable and compact without changing component structure.
+
+## Shell and layout
+
+Default desktop layout at 1366 by 768:
+
+~~~text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Project name     Quick command/search                         Window actions │
+├────┬─────────────────┬───────────────────────────┬─────────────────────────┤
+│Rail│ Explorer /      │ Source tabs               │ PDF or HTML tabs        │
+│    │ Outline / Search├───────────────────────────┼─────────────────────────┤
+│    │                 │ CodeMirror editor         │ Preview                 │
+│    │                 │                           │                         │
+├────┴─────────────────┴───────────────────────────┴─────────────────────────┤
+│ Problems | Build log | Terminal                              Panel actions  │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Branch-free project status | Main file | Engine | Build state | Cursor | Lang │
+└──────────────────────────────────────────────────────────────────────────────┘
+~~~
+
+The initial sidebar is 248 px, the source/preview split is 55/45, and the optional bottom panel is 220 px high. All pane boundaries are keyboard- and pointer-resizable and persist per window. The rail switches Explorer, Search, and Outline. Panels can collapse so that the editor remains usable at the minimum window size of 1024 by 680. Several editor groups may contain source or preview tabs; opening PDF beside source is the default, not a fixed restriction. A second project opens in another window.
+
+The status bar shows only actionable state: main document, TeX engine, build progress/result, SyncTeX availability, cursor position, and document language. Errors link to the Problems panel. The terminal never opens automatically.
+
+## Component contract
+
+Every component documents appearance, keyboard behavior, accessible name, loading/empty/error states, and theme tokens. The shared library begins with:
+
+| Layer | Components |
+| --- | --- |
+| Primitives | Button, IconButton, TextField, SearchField, Select, Toggle, Checkbox, Menu, Tooltip, Dialog, Toast, Progress, Badge, Tabs, TreeRow, Splitter, StatusItem |
+| Shell | AppShell, ActivityRail, Sidebar, EditorGroup, PreviewHost, BottomPanel, StatusBar, CommandPalette |
+| Workflows | FileExplorer, OutlineTree, SearchResults, ProblemsList, BuildLog, PdfToolbar, HtmlToolbar, BibEntryPicker, DiffReview, AssistantStep, SettingsSection |
+
+Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `disabled`, `busy`, `error`, `empty`, `dirty`, and `stale`. A stale preview shows a visible but quiet marker and retains its last successful content. A dirty tab has a shape marker and accessible label. A busy build reports progress in text as well as animation. Dialogs have predictable initial focus, Escape handling, and focus restoration.
+
+Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
+
+## Themes
+
+Theme files are declarative JSON, not arbitrary CSS. The public theme contract is versioned:
+
+~~~json
+{
+  "schemaVersion": 1,
+  "id": "example.theme",
+  "name": "Example Theme",
+  "variants": {
+    "light": { "colors": {}, "syntax": {} },
+    "dark": { "colors": {}, "syntax": {} }
+  }
+}
+~~~
+
+The actual file must include every UI and syntax token listed in the two tables above. Values are opaque `#RRGGBB` colors. Import rejects malformed JSON, missing tokens, duplicate IDs, unsupported versions, and insufficient required contrast, with a localized explanation. It never executes theme content. Export writes the same schema. A failed theme load preserves the active theme; startup failure falls back to the built-in graphite theme. User font size and panel density remain personal settings rather than theme-file fields.
+
+## Interaction and accessibility rules
+
+- All primary actions have command-palette entries. Standard shortcuts are VS Code-like and user-remappable; shortcut conflicts are detected before saving.
+- Keyboard users can reach the rail, tree, tabs, editor, preview controls, Problems panel, and status actions. Splitters expose keyboard resize controls. Focus is always visible and never hidden under a panel.
+- File operations, Zotero insertion, and assistant-generated edits show a preview when they can alter several source locations. Confirmations name the files and the action; cancel leaves files unchanged.
+- Search and indexing stream results. Large folders use virtualized rows; no interaction waits for the entire project scan.
+- PDF and HTML preview toolbars share control placement where functions match, but HTML never suggests SyncTeX. Zoom, search, and active page/section are visible without persistent toolbars covering content.
+- All icons have labels or accessible names. Error and success messages use plain language and include a direct action when possible. DE/EN text is designed for expansion without truncating essential information.
+- Validate the built-in palettes and imported themes to WCAG 2.2 AA contrast criteria, test at 200% UI zoom, and honor reduced motion.
+
+## Design review checklist
+
+Before a component or view is accepted, verify token-only styling; all documented states; keyboard focus and Escape behavior; DE/EN strings; light, dark, and system appearance; 200% zoom; reduced motion; narrow-window layout; and a large-project loading state. Use screenshots of the component catalog and main workspace for visual review.
