@@ -104,7 +104,7 @@ export function SettingsView({
     }
   };
   const bind = (action: KeybindingAction, value: string) => {
-    const duplicate = (
+    const duplicate = !!value && (
       Object.keys(defaultKeybindings) as KeybindingAction[]
     ).some(
       (other) =>
@@ -185,6 +185,13 @@ export function SettingsView({
           checked={settings.autoSave}
           onChange={(value) =>
             void onSettings({ ...settings, autoSave: value })
+          }
+        />
+        <Toggle
+          label={t(language, "restoreLastWorkspace")}
+          checked={settings.restoreLastWorkspace}
+          onChange={(value) =>
+            void onSettings({ ...settings, restoreLastWorkspace: value })
           }
         />
         <Select
@@ -326,7 +333,8 @@ export function SettingsView({
                   if (event.key === "Backspace" || event.key === "Delete") {
                     event.preventDefault();
                     const next = { ...settings.keybindings };
-                    delete next[action];
+                    if (event.key === "Backspace") next[action] = "";
+                    else delete next[action];
                     void onSettings({ ...settings, keybindings: next });
                     return;
                   }

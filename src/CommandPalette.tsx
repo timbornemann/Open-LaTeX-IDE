@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { t, type Language } from "./i18n";
 import { Button, Dialog, TextField } from "./ui";
 
-export type PaletteCommand = { label: string; action: () => unknown };
+export type PaletteCommand = { label: string; enabled?: boolean; action: () => unknown };
 
 export function CommandPalette({
   language,
@@ -42,7 +42,7 @@ export function CommandPalette({
     } else if (event.key === "End" && matches.length) {
       event.preventDefault();
       setSelected(matches.length - 1);
-    } else if (event.key === "Enter" && matches[active]) {
+    } else if (event.key === "Enter" && matches[active] && matches[active].enabled !== false) {
       event.preventDefault();
       onExecute(matches[active].action);
     }
@@ -80,6 +80,8 @@ export function CommandPalette({
               className={index === active ? "selected" : ""}
               role="option"
               aria-selected={index === active}
+              aria-disabled={command.enabled === false}
+              disabled={command.enabled === false}
               tabIndex={-1}
               onMouseMove={() => setSelected(index)}
               onClick={() => onExecute(command.action)}

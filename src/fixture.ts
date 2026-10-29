@@ -56,6 +56,7 @@ let settings: UserSettings = {
   appearance: "system",
   accent: "#4E5B66",
   autoSave: true,
+  restoreLastWorkspace: true,
   previewMode: "idle",
   previewIdleMs: 1200,
   previewIntervalSeconds: 30,
@@ -102,6 +103,27 @@ export async function fixtureCall<T>(
     case "pick_workspace":
     case "current_workspace":
       result = workspace;
+      break;
+    case "restore_last_workspace":
+      result = workspace;
+      break;
+    case "list_recent_workspaces":
+      result = { workspaces: [{ path: workspace.rootPath, rootName: workspace.rootName }] };
+      break;
+    case "prepare_workspace_open":
+      result = { token: "fixture-open", target: { rootName: workspace.rootName, rootPath: workspace.rootPath, requestedFile: null }, replacesCurrent: false, currentWorkspaceId: workspace.workspaceId, focusedElsewhere: false, windowLabel: null };
+      break;
+    case "complete_workspace_open":
+      result = workspace;
+      break;
+    case "cancel_workspace_open":
+      result = { canceled: true };
+      break;
+    case "acknowledge_requested_file":
+      result = { acknowledged: true };
+      break;
+    case "close_workspace":
+      result = { closed: true };
       break;
     case "list_tree": {
       const directory = String(r.directory ?? "");

@@ -77,7 +77,9 @@ Default desktop layout at 1366 by 768:
 └──────────────────────────────────────────────────────────────────────────────┘
 ~~~
 
-The initial sidebar is 248 px, the source/preview split is 55/45, and the optional bottom panel is 220 px high. All pane boundaries are keyboard- and pointer-resizable and persist per window. The rail switches Explorer, Search, and Outline. Panels can collapse so that the editor remains usable at the minimum window size of 1024 by 680. Several editor groups may contain source or preview tabs; opening PDF beside source is the default, not a fixed restriction. A second project opens in another window.
+The initial sidebar is 248 px, the source/preview split is 55/45, and the optional bottom panel is 220 px high. All pane boundaries are keyboard- and pointer-resizable and persist per window. The rail switches Explorer, Search, and Outline. Panels can collapse so that the editor remains usable at the minimum window size of 1024 by 680. Several editor groups may contain source or preview tabs; opening PDF beside source is the default, not a fixed restriction. Opening another project folder switches the current window by default; the explicit new-window action opens it in another window.
+
+The top bar includes an application-themed **File/Datei** menu at its left edge while Windows retains its native title bar and window controls. The menu uses the shared Menu primitive and the same action definitions, enabled states, shortcuts, and callbacks as the command palette and keybindings. It groups creation/opening, recent projects, saving, closing, and settings. Recent projects show a name and distinguishing path, with the full path exposed to assistive technology and a tooltip. A submenu contains at most ten recent folders; long paths may ellipsize visually. The menu fits the viewport at 1024-pixel minimum width and 200% zoom, including its submenu.
 
 The status bar shows only actionable state: main document, TeX engine, build progress/result, SyncTeX availability, cursor position, and document language. Errors link to the Problems panel. The terminal never opens automatically.
 
@@ -118,6 +120,7 @@ The actual file must include every UI and syntax token listed in the two tables 
 ## Interaction and accessibility rules
 
 - All primary actions have command-palette entries. Standard shortcuts are VS Code-like and user-remappable; shortcut conflicts are detected before saving.
+- The File/Datei menu opens from its trigger, F10, or Alt+F in English / Alt+D in German. Arrow keys move among enabled menu items and open or return from a submenu; Home/End move to the first/last enabled item, Enter/Space activates, Escape closes and restores focus, and an outside click dismisses. Disabled items remain announced but are skipped by keyboard navigation. The menu closes before an action opens a native picker or dialog so its focus restoration cannot take focus away. Modal dialogs take precedence over menu mnemonics.
 - Keyboard users can reach the rail, tree, tabs, editor, preview controls, Problems panel, and status actions. Splitters expose keyboard resize controls. Focus is always visible and never hidden under a panel.
 - File operations, Zotero insertion, and assistant-generated edits show a preview when they can alter several source locations. Confirmations name the files and the action; cancel leaves files unchanged.
 - Search and indexing stream results. Large folders use virtualized rows; no interaction waits for the entire project scan.

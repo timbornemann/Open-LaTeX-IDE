@@ -82,6 +82,7 @@ export type UserSettings = {
   appearance: "system" | "light" | "dark";
   accent: string;
   autoSave: boolean;
+  restoreLastWorkspace: boolean;
   previewMode: "idle" | "save" | "interval" | "manual";
   previewIdleMs: number;
   previewIntervalSeconds: number;
@@ -102,6 +103,7 @@ export const defaultSettings: UserSettings = {
   appearance: "system",
   accent: "#4E5B66",
   autoSave: true,
+  restoreLastWorkspace: true,
   previewMode: "idle",
   previewIdleMs: 1200,
   previewIntervalSeconds: 30,
@@ -135,6 +137,16 @@ export type Workspace = {
   candidates: string[];
   focusedElsewhere?: boolean;
   windowLabel?: string;
+  requestedFile?: { requestId: string; path: string } | null;
+  sessionWarning?: AppError | null;
+};
+export type PreparedWorkspaceOpen = {
+  token: string;
+  target: { rootName: string; rootPath: string; requestedFile: string | null };
+  replacesCurrent: boolean;
+  currentWorkspaceId: string | null;
+  focusedElsewhere: boolean;
+  windowLabel: string | null;
 };
 export type DocumentData = {
   path: string;
@@ -226,6 +238,17 @@ const call = <T>(name: string, request?: object): Promise<T> =>
     ? fixtureCall<T>(name, request as Record<string, unknown>)
     : invoke<T>(name, request ? { request } : undefined);
 export const api = {
+  prepareWorkspaceOpen: (kind: "folder" | "file" | "recent", mode: "current" | "new", path?: string) =>
+    call<PreparedWorkspaceOpen | null>("prepare_workspace_open", { kind, mode, path }),
+  completeWorkspaceOpen: (token: string) =>
+    call<Workspace>("complete_workspace_open", { token }),
+  cancelWorkspaceOpen: (token: string) =>
+    call<{ canceled: boolean }>("cancel_workspace_open", { token }),
+  restoreLastWorkspace: () => call<Workspace | null>("restore_last_workspace"),
+  listRecentWorkspaces: () =>
+    call<{ workspaces: { path: string; rootName: string }[] }>("list_recent_workspaces"),
+  acknowledgeRequestedFile: (workspaceId: string, requestId: string) =>
+    call<{ acknowledged: boolean }>("acknowledge_requested_file", { workspaceId, requestId }),
   pickWorkspace: () => call<Workspace | null>("pick_workspace"),
   currentWorkspace: () => call<Workspace | null>("current_workspace"),
   openWorkspace: (path: string) => call<Workspace>("open_workspace", { path }),
@@ -235,7 +258,8 @@ export const api = {
     parentPath: string,
     name: string,
     template: "empty" | "article" | "report" | "thesis",
-  ) => call<Workspace>("create_workspace", { parentPath, name, template }),
+    expectedCurrentWorkspaceId: string | null = null,
+  ) => call<Workspace>("create_workspace", { parentPath, name, template, mode: "current", expectedCurrentWorkspaceId }),
   closeWorkspace: (workspaceId: string) =>
     call<{ closed: boolean }>("close_workspace", { workspaceId }),
   listTree: (workspaceId: string, directory = "", cursor = 0, limit = 200) =>

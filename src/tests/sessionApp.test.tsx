@@ -1,0 +1,304 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, defaultSettings, type UserSettings, type Workspace } from "../bridge";
+
+vi.mock("../fixture", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../fixture")>()),
+  fixtureEnabled: true,
+}));
+vi.mock("../Editor", () => ({
+  Editor: ({ path, value, onChange }: { path: string; value: string; onChange: (value: string) => void }) =>
+    <textarea aria-label={`Editor ${path}`} value={value} onChange={(event) => onChange(event.target.value)} />,
+}));
+vi.mock("../Preview", () => ({ Preview: () => <div>Preview</div> }));
+import { App } from "../App";
+
+const first: Workspace = {
+  workspaceId: "first", rootName: "First", rootPath: "C:\\First", workspaceRevision: 1,
+  projectConfig: {
+    schemaVersion: 1, mainDocument: "main.tex", bibliographyFile: null,
+    documentLanguage: "auto", pdfProfile: { kind: "latexmk", engine: "pdflatex" },
+    htmlProfile: { kind: "make4ht" }, customProfiles: [], outputDirectory: null,
+  }, candidates: ["main.tex"],
+};
+const second: Workspace = { ...first, workspaceId: "second", rootName: "Second", rootPath: "C:\\Second" };
+let settings: UserSettings;
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe() { this.callback([{ contentRect: { height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+    disconnect() {}
+    unobserve() {}
+  });
+  settings = structuredClone(defaultSettings);
+  vi.spyOn(api, "getUserSettings").mockImplementation(async () => settings);
+  vi.spyOn(api, "setUserSettings").mockImplementation(async (next) => { settings = next; return next; });
+  vi.spyOn(api, "currentWorkspace").mockResolvedValue(null);
+  vi.spyOn(api, "restoreLastWorkspace").mockResolvedValue(null);
+  vi.spyOn(api, "listRecentWorkspaces").mockResolvedValue({ workspaces: [] });
+  vi.spyOn(api, "checkUpdate").mockResolvedValue({ available: false });
+  vi.spyOn(api, "listThemes").mockResolvedValue({ themes: [], selectedTheme: null, fallback: false });
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function choosePaletteCommand(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: /Command palette/i }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Type a command" }), { target: { value: name } });
+  fireEvent.click(screen.getByRole("option", { name }));
+}
+function restoredEditorSession() {
+  settings.workspaceSessions[first.workspaceId] = {
+    tabs: ["main.tex"], active: "main.tex", splitTabs: [], splitActive: null,
+    groups: [
+      { id: "source", tabs: [{ kind: "source", path: "main.tex" }], active: "source:main.tex" },
+      { id: "preview", tabs: [{ kind: "pdf" }], active: "pdf" },
+    ], activeGroup: "source", groupSizes: [60, 40],
+  };
+}
+function prepared(replacesCurrent = true) {
+  return {
+    token: "switch-1", target: { rootName: "Second", rootPath: second.rootPath, requestedFile: null },
+    replacesCurrent, currentWorkspaceId: first.workspaceId, focusedElsewhere: false, windowLabel: null,
+  };
+}
+
+describe("App project session flow", () => {
+  it("restores source tabs and groups from personal settings", async () => {
+    restoredEditorSession();
+    vi.mocked(api.restoreLastWorkspace).mockResolvedValue(first);
+    render(<App />);
+    expect(await screen.findByRole("textbox", { name: "Editor main.tex" })).toBeInTheDocument();
+    expect(screen.getAllByText("First").length).toBeGreaterThan(0);
+    expect(api.restoreLastWorkspace).toHaveBeenCalledOnce();
+  });
+
+  it("shows an actionable notice when startup restoration is unavailable", async () => {
+    vi.mocked(api.restoreLastWorkspace).mockRejectedValue({ code: "WORKSPACE_UNAVAILABLE", localizationKey: "operationFailed", retryable: true });
+    render(<App />);
+    expect(await screen.findByText(/last project could not be reopened/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Open folder" }).length).toBeGreaterThan(0);
+  });
+
+  it("does not restore when the startup setting is disabled", async () => {
+    settings.restoreLastWorkspace = false;
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    expect(api.restoreLastWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("prepares a folder before asking to save and cancels without replacing the project", async () => {
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    restoredEditorSession();
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(prepared());
+    const complete = vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue(second);
+    const cancel = vi.spyOn(api, "cancelWorkspaceOpen").mockResolvedValue({ canceled: true });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Editor main.tex" });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Editor main.tex" }), { target: { value: "changed" } });
+    await choosePaletteCommand("Open folder");
+    expect(await screen.findByText("Unsaved changes in this project")).toBeInTheDocument();
+    expect(api.prepareWorkspaceOpen).toHaveBeenCalledWith("folder", "current", undefined);
+    expect(complete).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes in this project" })).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("switch-1"));
+    expect(screen.getAllByText("First").length).toBeGreaterThan(0);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("saves dirty text and the latest tab layout before completing a switch", async () => {
+    settings.autoSave = false;
+    restoredEditorSession();
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(prepared());
+    const complete = vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue(second);
+    const save = vi.spyOn(api, "saveDocument");
+    render(<App />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Editor main.tex" }), { target: { value: "new content" } });
+    await choosePaletteCommand("Open folder");
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Unsaved changes in this project" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledWith("switch-1"));
+    expect(save).toHaveBeenCalledWith("first", "main.tex", "new content", expect.any(String));
+    expect(settings.workspaceSessions.first.groups?.[0].tabs[0].path).toBe("main.tex");
+    expect(screen.getAllByText("Second").length).toBeGreaterThan(0);
+  });
+
+  it("preserves recovery when requested, and retains the first project if save fails", async () => {
+    settings.autoSave = false;
+    restoredEditorSession();
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(prepared());
+    const complete = vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue(second);
+    const recovery = vi.spyOn(api, "storeRecovery");
+    const save = vi.spyOn(api, "saveDocument").mockRejectedValue({ code: "PERMISSION_DENIED", localizationKey: "operationFailed", retryable: false });
+    render(<App />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Editor main.tex" }), { target: { value: "unsaved" } });
+    await choosePaletteCommand("Open folder");
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Unsaved changes in this project" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(complete).not.toHaveBeenCalled();
+    expect(screen.getAllByText("First").length).toBeGreaterThan(0);
+    await choosePaletteCommand("Open folder");
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Unsaved changes in this project" })).getByRole("button", { name: "Preserve recovery copy" }));
+    await waitFor(() => expect(complete).toHaveBeenCalled());
+    expect(recovery).toHaveBeenCalledWith("first", "main.tex", "unsaved");
+  });
+
+  it("opens a selected file in the current project and acknowledges its request", async () => {
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue({ ...prepared(false), target: { ...prepared(false).target, requestedFile: "main.tex" } });
+    vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue({ ...first, requestedFile: { requestId: "file-1", path: "main.tex" } });
+    const acknowledge = vi.spyOn(api, "acknowledgeRequestedFile").mockResolvedValue({ acknowledged: true });
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText("First").length).toBeGreaterThan(0));
+    await choosePaletteCommand("Open file…");
+    await waitFor(() => expect(acknowledge).toHaveBeenCalledWith("first", "file-1"));
+    expect(await screen.findByRole("textbox", { name: "Editor main.tex" })).toBeInTheDocument();
+  });
+
+  it("places a startup file request into the restored group before acknowledging it", async () => {
+    settings.workspaceSessions.first = {
+      tabs: [], active: null, splitTabs: [], splitActive: null,
+      groups: [
+        { id: "draft", tabs: [], active: null },
+        { id: "preview", tabs: [{ kind: "pdf" }], active: "pdf" },
+      ], activeGroup: "draft", groupSizes: [65, 35],
+    };
+    vi.mocked(api.currentWorkspace).mockResolvedValue({ ...first, requestedFile: { requestId: "startup-file", path: "main.tex" } });
+    const acknowledge = vi.spyOn(api, "acknowledgeRequestedFile").mockResolvedValue({ acknowledged: true });
+    render(<App />);
+    expect(await screen.findByRole("textbox", { name: "Editor main.tex" })).toBeInTheDocument();
+    await waitFor(() => expect(acknowledge).toHaveBeenCalledWith("first", "startup-file"));
+    expect(screen.getAllByText("First").length).toBeGreaterThan(0);
+  });
+
+  it("uses the selected external file's new workspace and opens the relative path", async () => {
+    vi.mocked(api.currentWorkspace).mockResolvedValueOnce(first)
+      .mockImplementation(async () => ({ ...second, requestedFile: { requestId: "external-file", path: "paper.tex" } }));
+    const prepare = vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue({
+      ...prepared(), target: { rootName: "Second", rootPath: second.rootPath, requestedFile: "paper.tex" },
+    });
+    vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue({ ...second, requestedFile: { requestId: "external-file", path: "paper.tex" } });
+    const read = vi.spyOn(api, "readDocument").mockImplementation(async (_workspaceId, path) => ({
+      path, content: "external", revision: "r1", workspaceRevision: 1,
+    }));
+    const acknowledge = vi.spyOn(api, "acknowledgeRequestedFile").mockResolvedValue({ acknowledged: true });
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText("First").length).toBeGreaterThan(0));
+    await choosePaletteCommand("Open file…");
+    expect(await screen.findByRole("textbox", { name: "Editor paper.tex" })).toBeInTheDocument();
+    expect(prepare).toHaveBeenCalledWith("file", "current", undefined);
+    expect(read).toHaveBeenCalledWith("second", "paper.tex");
+    await waitFor(() => expect(acknowledge).toHaveBeenCalledWith("second", "external-file"));
+  });
+
+  it("closes a project to the welcome view after persisting its session", async () => {
+    restoredEditorSession();
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    const close = vi.spyOn(api, "closeWorkspace").mockResolvedValue({ closed: true });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Editor main.tex" });
+    await choosePaletteCommand("Close project");
+    await waitFor(() => expect(close).toHaveBeenCalledWith("first"));
+    expect(await screen.findByRole("heading", { name: "Open a folder to start writing" })).toBeInTheDocument();
+    expect(settings.workspaceSessions.first.active).toBe("main.tex");
+  });
+
+  it("opens another window without prompting for the dirty current project", async () => {
+    settings.autoSave = false;
+    restoredEditorSession();
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    const prepare = vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue({ ...prepared(false), focusedElsewhere: true });
+    const complete = vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue({ ...second, focusedElsewhere: true });
+    render(<App />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Editor main.tex" }), { target: { value: "dirty" } });
+    await choosePaletteCommand("Open folder in new window…");
+    await waitFor(() => expect(complete).toHaveBeenCalled());
+    expect(prepare).toHaveBeenCalledWith("folder", "new", undefined);
+    expect(screen.queryByRole("dialog", { name: "Unsaved changes in this project" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("First").length).toBeGreaterThan(0);
+  });
+
+  it("serializes duplicate folder actions during native selection", async () => {
+    let finish!: (value: Awaited<ReturnType<typeof api.prepareWorkspaceOpen>>) => void;
+    const waiting = new Promise<Awaited<ReturnType<typeof api.prepareWorkspaceOpen>>>((resolve) => { finish = resolve; });
+    const prepare = vi.spyOn(api, "prepareWorkspaceOpen").mockReturnValue(waiting);
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    const folder = screen.getAllByRole("button", { name: "Open folder" })[0];
+    fireEvent.click(folder);
+    fireEvent.click(folder);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    finish(null);
+  });
+
+  it("lets an in-flight startup restoration finish when the native picker is canceled", async () => {
+    restoredEditorSession();
+    let finishRestore!: (value: Workspace | null) => void;
+    vi.mocked(api.restoreLastWorkspace).mockReturnValue(new Promise((resolve) => { finishRestore = resolve; }));
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(null);
+    render(<App />);
+    await waitFor(() => expect(api.restoreLastWorkspace).toHaveBeenCalled());
+    fireEvent.click(screen.getAllByRole("button", { name: "Open folder" })[0]);
+    await waitFor(() => expect(api.prepareWorkspaceOpen).toHaveBeenCalled());
+    finishRestore(first);
+    expect(await screen.findByRole("textbox", { name: "Editor main.tex" })).toBeInTheDocument();
+  });
+
+  it("finishes an in-flight startup session when a selected switch fails", async () => {
+    restoredEditorSession();
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    const originalListTree = api.listTree;
+    let releaseTree!: () => void;
+    const treeGate = new Promise<void>((resolve) => { releaseTree = resolve; });
+    let firstPage = true;
+    vi.spyOn(api, "listTree").mockImplementation(async (...args) => {
+      if (firstPage) { firstPage = false; await treeGate; }
+      return originalListTree(...args);
+    });
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(prepared());
+    const complete = vi.spyOn(api, "completeWorkspaceOpen").mockRejectedValue({ code: "OPEN_STALE", localizationKey: "operationFailed", retryable: true });
+    const cancel = vi.spyOn(api, "cancelWorkspaceOpen").mockResolvedValue({ canceled: false });
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText("First").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole("button", { name: "Open folder" })[0]);
+    await waitFor(() => expect(complete).toHaveBeenCalled());
+    releaseTree();
+    expect(await screen.findByRole("textbox", { name: "Editor main.tex" })).toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledWith("switch-1");
+  });
+
+  it("routes file shortcuts through the enabled action state and keeps dialog capture isolated", async () => {
+    const prepare = vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(null);
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    fireEvent.click(screen.getByRole("button", { name: "File" }));
+    expect(screen.getByRole("menuitem", { name: /New file/i })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(document, { key: "o", ctrlKey: true });
+    await waitFor(() => expect(prepare).toHaveBeenCalledWith("file", "current", undefined));
+    fireEvent.click(screen.getByRole("button", { name: /Command palette/i }));
+    fireEvent.keyDown(document, { key: "o", ctrlKey: true });
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it("remaps an unassigned File action and dispatches it through the same registry", async () => {
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    const close = vi.spyOn(api, "closeWorkspace").mockResolvedValue({ closed: true });
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText("First").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const field = within(dialog).getByRole("textbox", { name: "Close project" });
+    expect(field).toHaveValue("");
+    fireEvent.keyDown(field, { key: "x", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(settings.keybindings.closeProject).toBe("Ctrl+Alt+X"));
+    fireEvent.keyDown(field, { key: "Backspace" });
+    await waitFor(() => expect(settings.keybindings.closeProject).toBe(""));
+    fireEvent.keyDown(field, { key: "x", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(settings.keybindings.closeProject).toBe("Ctrl+Alt+X"));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument());
+    fireEvent.keyDown(document, { key: "x", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(close).toHaveBeenCalledWith("first"));
+  });
+});

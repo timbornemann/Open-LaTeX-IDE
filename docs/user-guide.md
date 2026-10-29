@@ -14,7 +14,11 @@ TexLab and LTeX+ are bundled with the planned app package for source completion 
 
 ## Start a project
 
-Use **Open folder** to keep an existing folder as it is, or **New project** to create an empty project or a local article, report, or thesis template. Each folder has one app window. Opening the same folder again focuses its window.
+The app normally restores your last used project. Turn off **Restore last project on startup** in Settings if you prefer the welcome screen. A project folder passed as `--open <folder>` takes priority over restoration. If the saved restoration folder is unavailable, the app shows the welcome screen and explains how to choose another location.
+
+Use **File/Datei** > **Open project folder** to keep an existing folder as it is, or **New project** to create an empty project or a local article, report, or thesis template. **Open project folder** switches the current window to the chosen project; **Open project folder in new window** keeps this project window open. Each folder has one app window, so opening the same folder again focuses its existing window. **Recent projects** lists up to ten folders. The File menu also offers New file, Open file, Save, Save all, Close file, Close project, Settings, and Close window. You can open it with F10 or Alt+F in English / Alt+D in German, then use arrow keys and Enter; Escape closes it.
+
+Opening a file outside the current project switches to the file's immediate parent folder. Before switching projects or closing a project with unsaved work, choose **Save**, **Preserve recovery**, or **Cancel**. A failed save or Cancel leaves the current project open. **Close project** keeps this window on the welcome screen and removes that project as the automatic restoration target. If another project remains open, the most recently active one becomes the next restoration target. Ordinary **Close window** keeps its project available for restoration on the next launch.
 
 The app detects files containing `\documentclass` as possible main documents. Choose the main file from the project controls if detection finds more than one. The choice is saved in `.open-latex-ide/project.json` for the project. Other personal choices, such as the window layout and theme, stay in your user app data.
 

@@ -30,6 +30,13 @@ struct AppState {
     workspaces: Workspaces,
     open_lock: Mutex<()>,
     selected_roots: Mutex<HashSet<PathBuf>>,
+    pending_opens: Mutex<HashMap<String, PendingWorkspaceOpen>>,
+    requested_files: Mutex<HashMap<String, (String, RequestedFile)>>,
+    manual_open_epoch: std::sync::atomic::AtomicU64,
+    restore_started: AtomicBool,
+    active_order: Mutex<Vec<String>>,
+    activity_sequence: std::sync::atomic::AtomicU64,
+    resume_event_lock: Mutex<()>,
     build_coordinator: Arc<latex_services::BuildCoordinator>,
     builds: Arc<Mutex<HashMap<String, Value>>>,
     package_actions: Mutex<HashMap<String, PendingPackageAction>>,
@@ -271,12 +278,59 @@ struct PathRequest {
 struct OpenRequest {
     path: String,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenMode {
+    Current,
+    New,
+}
+fn target_label_for_mode(window_label: &str, workspace_id: &str, mode: OpenMode) -> String {
+    if mode == OpenMode::Current {
+        window_label.to_owned()
+    } else {
+        format!("workspace-{}", &workspace_id[..12])
+    }
+}
+
+#[derive(Debug)]
+struct PendingWorkspaceOpen {
+    caller: String,
+    current_workspace_id: Option<String>,
+    root: PathBuf,
+    requested_file: Option<String>,
+    mode: OpenMode,
+    target_owner: Option<String>,
+}
+fn take_pending_workspace_open(
+    opens: &mut HashMap<String, PendingWorkspaceOpen>,
+    token: &str,
+    caller: &str,
+) -> AppResult<PendingWorkspaceOpen> {
+    if opens
+        .get(token)
+        .is_some_and(|pending| pending.caller != caller)
+    {
+        return Err(AppError::new("OPEN_STALE", "wrong window"));
+    }
+    opens
+        .remove(token)
+        .ok_or_else(|| AppError::new("OPEN_STALE", "open token expired"))
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CreateWorkspaceRequest {
     parent_path: String,
     name: String,
     template: String,
+    #[serde(default)]
+    expected_current_workspace_id: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestedFile {
+    request_id: String,
+    path: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -290,6 +344,8 @@ struct WorkspaceInfo {
     candidates: Vec<String>,
     focused_elsewhere: bool,
     window_label: String,
+    requested_file: Option<RequestedFile>,
+    session_warning: Option<AppError>,
 }
 
 fn owned(
@@ -330,6 +386,8 @@ fn info(
         candidates,
         focused_elsewhere,
         window_label: window_label.into(),
+        requested_file: None,
+        session_warning: None,
     })
 }
 
@@ -377,6 +435,30 @@ fn open_root(
     state: &AppState,
     path: &Path,
 ) -> AppResult<WorkspaceInfo> {
+    open_root_mode(
+        app,
+        window,
+        state,
+        path,
+        OpenMode::Current,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+
+fn open_root_mode(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    state: &AppState,
+    path: &Path,
+    mode: OpenMode,
+    requested_file: Option<&str>,
+    expected_current: Option<Option<&str>>,
+    expected_epoch: Option<u64>,
+    required_target_owner: Option<&str>,
+) -> AppResult<WorkspaceInfo> {
     // Owner lookup, window creation, and binding must be one process-wide operation.
     let _open_guard = state
         .open_lock
@@ -388,16 +470,59 @@ fn open_root(
             "an update is being installed",
         ));
     }
+    if expected_epoch.is_some_and(|epoch| state.manual_open_epoch.load(Ordering::SeqCst) != epoch) {
+        return Err(AppError::new(
+            "OPEN_STALE",
+            "a newer workspace choice was made",
+        ));
+    }
+    if let Some(expected) = expected_current {
+        let actual = state.workspaces.for_window(window.label())?;
+        if actual.as_ref().map(|ws| ws.id.as_str()) != expected {
+            return Err(AppError::new("OPEN_STALE", "window workspace changed"));
+        }
+    }
     let ws = state.workspaces.open(path)?;
-    config::record_recent(&ws.root)?;
+    if let Some(expected_owner) = required_target_owner {
+        if state.workspaces.owner(&ws.id)?.as_deref() != Some(expected_owner) {
+            return Err(AppError::new("OPEN_STALE", "target owner changed"));
+        }
+    }
     if let Some(owner) = state.workspaces.owner(&ws.id)? {
+        let mut result = info(&ws, owner != window.label(), &owner)?;
         if let Some(existing) = app.get_webview_window(&owner) {
             let _ = existing.unminimize();
             let _ = existing.set_focus();
         }
-        return info(&ws, owner != window.label(), &owner);
+        if let Some(file) = requested_file {
+            queue_requested_file(app, state, &owner, &ws.id, file)?;
+        }
+        let recent_error = config::record_recent(&ws.root)
+            .err()
+            .map(|error| AppError::new("RESUME_SAVE_FAILED", error.detail.unwrap_or_default()));
+        let resume_error = mark_active(state, &ws.id)
+            .ok()
+            .and_then(|sequence| persist_active(state, sequence, Some(&ws.root)));
+        result.session_warning = recent_error.or(resume_error);
+        result.requested_file = pending_requested_file(state, &owner, &ws.id).ok().flatten();
+        return Ok(result);
     }
-    let label = if state.workspaces.for_window(window.label())?.is_none() {
+    let old = state.workspaces.for_window(window.label())?;
+    let replacing = mode == OpenMode::Current && old.is_some();
+    let target_label = target_label_for_mode(window.label(), &ws.id, mode);
+    // Resolve config and scanner errors before touching the current owner.
+    let mut result = match info(&ws, target_label != window.label(), &target_label) {
+        Ok(info) => info,
+        Err(error) => {
+            let _ = state.workspaces.close(&ws.id);
+            return Err(error);
+        }
+    };
+    let label = if mode == OpenMode::Current {
+        if let Err(error) = start_watcher(app, state, &ws, window.label()) {
+            let _ = state.workspaces.close(&ws.id);
+            return Err(error);
+        }
         window
             .set_title(
                 ws.root
@@ -406,13 +531,43 @@ fn open_root(
                     .to_string_lossy()
                     .as_ref(),
             )
-            .map_err(|e| AppError::new("WINDOW_ERROR", e.to_string()))?;
+            .map_err(|e| {
+                let _ = state
+                    .watchers
+                    .lock()
+                    .map(|mut watchers| watchers.remove(&ws.id));
+                let _ = state.workspaces.close(&ws.id);
+                AppError::new("WINDOW_ERROR", e.to_string())
+            })?;
         let label = window.label().to_owned();
-        state.workspaces.bind(&ws.id, &label)?;
+        if let Err(error) = state.workspaces.replace_binding(
+            &ws.id,
+            &label,
+            if replacing {
+                old.as_ref().map(|ws| ws.id.as_str())
+            } else {
+                None
+            },
+        ) {
+            let _ = state
+                .watchers
+                .lock()
+                .map(|mut watchers| watchers.remove(&ws.id));
+            let _ = state.workspaces.close(&ws.id);
+            if let Some(old) = old.as_ref() {
+                let _ = window.set_title(
+                    old.root
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .as_ref(),
+                );
+            }
+            return Err(error);
+        }
         label
     } else {
-        let label = format!("workspace-{}", &ws.id[..12]);
-        state.workspaces.bind(&ws.id, &label)?;
+        let label = target_label;
         let created = tauri::WebviewWindowBuilder::new(
             app,
             &label,
@@ -433,28 +588,136 @@ fn open_root(
             state.workspaces.close(&ws.id)?;
             return Err(AppError::new("WINDOW_ERROR", error.to_string()));
         }
-        label
-    };
-    if let Err(error) = start_watcher(app, state, &ws, &label) {
-        state.workspaces.close(&ws.id)?;
-        if label != window.label() {
+        if let Err(error) = start_watcher(app, state, &ws, &label) {
+            state.workspaces.close(&ws.id)?;
             if let Some(created) = app.get_webview_window(&label) {
                 let _ = created.destroy();
             }
+            return Err(error);
         }
-        return Err(error);
-    }
+        if let Err(error) = state.workspaces.replace_binding(&ws.id, &label, None) {
+            let _ = state
+                .watchers
+                .lock()
+                .map(|mut watchers| watchers.remove(&ws.id));
+            let _ = state.workspaces.close(&ws.id);
+            if let Some(created) = app.get_webview_window(&label) {
+                let _ = created.destroy();
+            }
+            return Err(error);
+        }
+        label
+    };
     if label != window.label() {
         let created = app
             .get_webview_window(&label)
             .ok_or_else(|| AppError::new("WINDOW_ERROR", "created workspace window is missing"))?;
         if let Err(error) = created.show() {
-            state.workspaces.close(&ws.id)?;
+            let _ = close_workspace_state(state, &ws.id);
             let _ = created.destroy();
             return Err(AppError::new("WINDOW_ERROR", error.to_string()));
         }
     }
-    info(&ws, label != window.label(), &label)
+    if let Some(old) = old.filter(|_| replacing) {
+        let _ = close_workspace_state(state, &old.id);
+    }
+    if let Some(file) = requested_file {
+        queue_requested_file(app, state, &label, &ws.id, file)?;
+    }
+    let recent_error = config::record_recent(&ws.root)
+        .err()
+        .map(|error| AppError::new("RESUME_SAVE_FAILED", error.detail.unwrap_or_default()));
+    let resume_error = mark_active(state, &ws.id)
+        .ok()
+        .and_then(|sequence| persist_active(state, sequence, Some(&ws.root)));
+    result.session_warning = recent_error.or(resume_error);
+    result.requested_file = pending_requested_file(state, &label, &ws.id).ok().flatten();
+    Ok(result)
+}
+
+fn pending_requested_file(
+    state: &AppState,
+    label: &str,
+    workspace_id: &str,
+) -> AppResult<Option<RequestedFile>> {
+    Ok(state
+        .requested_files
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "requested file lock"))?
+        .get(label)
+        .filter(|(id, _)| id == workspace_id)
+        .map(|(_, request)| request.clone()))
+}
+
+fn acknowledge_file_intent(
+    files: &mut HashMap<String, (String, RequestedFile)>,
+    label: &str,
+    workspace_id: &str,
+    request_id: &str,
+) -> bool {
+    let matched = files
+        .get(label)
+        .is_some_and(|(id, pending)| id == workspace_id && pending.request_id == request_id);
+    if matched {
+        files.remove(label);
+    }
+    matched
+}
+
+fn queue_requested_file(
+    app: &AppHandle,
+    state: &AppState,
+    label: &str,
+    workspace_id: &str,
+    path: &str,
+) -> AppResult<()> {
+    let request = RequestedFile {
+        request_id: uuid::Uuid::new_v4().to_string(),
+        path: path.to_owned(),
+    };
+    state
+        .requested_files
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "requested file lock"))?
+        .insert(label.to_owned(), (workspace_id.to_owned(), request.clone()));
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.emit_to(tauri::EventTarget::webview_window(label), "workspaceFileRequested",
+            json!({"workspaceId": workspace_id, "requestId": request.request_id, "path": request.path}));
+    }
+    Ok(())
+}
+
+fn mark_active(state: &AppState, workspace_id: &str) -> AppResult<u64> {
+    let mut order = state
+        .active_order
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "active order lock"))?;
+    order.retain(|id| id != workspace_id);
+    order.push(workspace_id.to_owned());
+    Ok(state.activity_sequence.fetch_add(1, Ordering::SeqCst) + 1)
+}
+
+fn persist_active(state: &AppState, sequence: u64, root: Option<&Path>) -> Option<AppError> {
+    if let Ok(_guard) = state.resume_event_lock.lock() {
+        if state.activity_sequence.load(Ordering::SeqCst) == sequence {
+            return config::record_resume(root).err().map(|error| {
+                AppError::new("RESUME_SAVE_FAILED", error.detail.unwrap_or_default())
+            });
+        }
+    }
+    None
+}
+
+fn resume_after_explicit_close(
+    workspaces: &Workspaces,
+    order: &mut Vec<String>,
+    closed_id: &str,
+) -> Option<PathBuf> {
+    order.retain(|id| id != closed_id);
+    order
+        .iter()
+        .rev()
+        .find_map(|id| workspaces.get(id).ok().map(|ws| ws.root.clone()))
 }
 
 fn start_watcher(
@@ -658,11 +921,271 @@ async fn open_workspace(
     .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrepareWorkspaceOpenRequest {
+    kind: String,
+    mode: String,
+    path: Option<String>,
+}
+#[derive(Deserialize)]
+struct OpenTokenRequest {
+    token: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AcknowledgeRequestedFileRequest {
+    workspace_id: String,
+    request_id: String,
+}
+
+fn validated_open_target(
+    selection: &Path,
+    kind: &str,
+    current: Option<&workspace::Workspace>,
+) -> AppResult<(PathBuf, Option<String>)> {
+    let canonical = selection.canonicalize()?;
+    let (root, requested) = if kind == "file" {
+        if !canonical.is_file() {
+            return Err(AppError::new("NOT_FILE", canonical.display().to_string()));
+        }
+        let root = current
+            .filter(|ws| canonical.starts_with(&ws.root))
+            .map(|ws| ws.root.clone())
+            .or_else(|| canonical.parent().map(Path::to_path_buf))
+            .ok_or_else(|| AppError::new("NOT_DIRECTORY", canonical.display().to_string()))?;
+        let relative = canonical
+            .strip_prefix(&root)
+            .map_err(|_| AppError::new("PATH_OUTSIDE_WORKSPACE", canonical.display().to_string()))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        (root, Some(relative))
+    } else {
+        (canonical, None)
+    };
+    if !root.is_dir() {
+        return Err(AppError::new("NOT_DIRECTORY", root.display().to_string()));
+    }
+    fs::read_dir(&root).map_err(|e| AppError::new("WORKSPACE_UNREADABLE", e.to_string()))?;
+    Ok((root, requested))
+}
+
 #[tauri::command]
-fn list_recent_workspaces() -> AppResult<Value> {
-    Ok(
-        json!({"workspaces":config::recent_workspaces()?.into_iter().filter_map(|path| { let root = PathBuf::from(&path); if !root.is_dir() { return None; } Some(json!({"path":path,"rootName":root.file_name()?.to_string_lossy()})) }).collect::<Vec<_>>() }),
-    )
+async fn prepare_workspace_open(
+    request: PrepareWorkspaceOpenRequest,
+    app: AppHandle,
+    window: WebviewWindow,
+) -> AppResult<Option<Value>> {
+    let mode = match request.mode.as_str() {
+        "current" => OpenMode::Current,
+        "new" => OpenMode::New,
+        _ => return Err(AppError::new("INVALID_ARGUMENT", "mode")),
+    };
+    if !["folder", "file", "recent"].contains(&request.kind.as_str()) {
+        return Err(AppError::new("INVALID_ARGUMENT", "kind"));
+    }
+    let selected = match request.kind.as_str() {
+        "folder" => {
+            if request.path.is_some() {
+                return Err(AppError::new(
+                    "PATH_NOT_SELECTED",
+                    "folder path cannot be supplied",
+                ));
+            }
+            app.dialog()
+                .file()
+                .set_parent(&window)
+                .blocking_pick_folder()
+        }
+        "file" => {
+            if request.path.is_some() {
+                return Err(AppError::new(
+                    "PATH_NOT_SELECTED",
+                    "file path cannot be supplied",
+                ));
+            }
+            app.dialog().file().set_parent(&window).blocking_pick_file()
+        }
+        _ => None,
+    };
+    let path = if request.kind == "recent" {
+        let supplied = request
+            .path
+            .ok_or_else(|| AppError::new("PATH_NOT_SELECTED", "recent path missing"))?;
+        PathBuf::from(supplied)
+    } else {
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        selected
+            .into_path()
+            .map_err(|e| AppError::new("DIALOG_ERROR", e.to_string()))?
+    };
+    let kind = request.kind;
+    tauri::async_runtime::spawn_blocking(move || {
+        if kind == "recent" && !config::recent_workspaces()?.iter().any(|recent| Path::new(recent) == path) {
+            return Err(AppError::new("PATH_NOT_SELECTED", "path is not a recent workspace"));
+        }
+        let state = app.state::<AppState>();
+        state.manual_open_epoch.fetch_add(1, Ordering::SeqCst);
+        let current = state.workspaces.for_window(window.label())?;
+        let (root, requested_file) = validated_open_target(&path, &kind, current.as_deref())?;
+        let id = workspace::fingerprint(root.to_string_lossy().to_lowercase().as_bytes());
+        let owner = state.workspaces.owner(&id)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let current_workspace_id = current.as_ref().map(|ws| ws.id.clone());
+        {
+            let mut opens = state.pending_opens.lock().map_err(|_| AppError::new("INTERNAL", "pending open lock"))?;
+            opens.retain(|_, pending| pending.caller != window.label());
+            opens.insert(token.clone(), PendingWorkspaceOpen {
+                caller: window.label().into(), current_workspace_id: current_workspace_id.clone(), root: root.clone(),
+                requested_file: requested_file.clone(), mode, target_owner: owner.clone(),
+            });
+        }
+        Ok(Some(json!({"token":token,"target":{"rootName":root.file_name().unwrap_or_default().to_string_lossy(),"rootPath":root.to_string_lossy(),"requestedFile":requested_file},
+            "replacesCurrent": mode == OpenMode::Current && current_workspace_id.is_some() && owner.is_none(),
+            "currentWorkspaceId":current_workspace_id,"focusedElsewhere":owner.as_deref().is_some_and(|owner|owner != window.label()),"windowLabel":owner})))
+    }).await.map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+}
+
+#[tauri::command]
+async fn complete_workspace_open(
+    request: OpenTokenRequest,
+    app: AppHandle,
+    window: WebviewWindow,
+) -> AppResult<WorkspaceInfo> {
+    let state = app.state::<AppState>();
+    let pending = {
+        let mut opens = state
+            .pending_opens
+            .lock()
+            .map_err(|_| AppError::new("INTERNAL", "pending open lock"))?;
+        take_pending_workspace_open(&mut opens, &request.token, window.label())?
+    };
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_clone.state::<AppState>();
+        let kind = if pending.requested_file.is_some() {
+            "file"
+        } else {
+            "folder"
+        };
+        let selected = pending
+            .requested_file
+            .as_ref()
+            .map_or_else(|| pending.root.clone(), |file| pending.root.join(file));
+        let current = state.workspaces.for_window(window.label())?;
+        let (root, requested) = validated_open_target(&selected, kind, current.as_deref())?;
+        if root != pending.root || requested != pending.requested_file {
+            return Err(AppError::new("OPEN_STALE", "selected path changed"));
+        }
+        open_root_mode(
+            &app_clone,
+            &window,
+            &state,
+            &pending.root,
+            pending.mode,
+            pending.requested_file.as_deref(),
+            Some(pending.current_workspace_id.as_deref()),
+            None,
+            pending.target_owner.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+}
+
+#[tauri::command]
+fn cancel_workspace_open(
+    request: OpenTokenRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<Value> {
+    let mut pending = state
+        .pending_opens
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "pending open lock"))?;
+    if pending
+        .get(&request.token)
+        .is_some_and(|pending| pending.caller != window.label())
+    {
+        return Err(AppError::new("OPEN_STALE", "wrong window"));
+    }
+    Ok(json!({"canceled":pending.remove(&request.token).is_some()}))
+}
+
+#[tauri::command]
+fn acknowledge_requested_file(
+    request: AcknowledgeRequestedFileRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<Value> {
+    owned(&state, &window, &request.workspace_id)?;
+    let mut files = state
+        .requested_files
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "requested file lock"))?;
+    let matched = acknowledge_file_intent(
+        &mut files,
+        window.label(),
+        &request.workspace_id,
+        &request.request_id,
+    );
+    Ok(json!({"acknowledged":matched}))
+}
+
+#[tauri::command]
+async fn restore_last_workspace(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> AppResult<Option<WorkspaceInfo>> {
+    if window.label() != "main" {
+        return Ok(None);
+    }
+    let state = app.state::<AppState>();
+    if state.restore_started.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    if state.workspaces.for_window(window.label())?.is_some() {
+        return Ok(None);
+    }
+    let epoch = state.manual_open_epoch.load(Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let settings = config::read_user()?;
+        let Some(path) = config::startup_resume_target(&settings, epoch != 0)? else {
+            return Ok(None);
+        };
+        validated_open_target(&path, "folder", None)
+            .map_err(|e| AppError::new("RESUME_UNAVAILABLE", e.detail.unwrap_or_default()))?;
+        match open_root_mode(
+            &app,
+            &window,
+            &state,
+            &path,
+            OpenMode::Current,
+            None,
+            Some(None),
+            Some(epoch),
+            None,
+        ) {
+            Ok(info) => Ok(Some(info)),
+            Err(error) if error.code == "OPEN_STALE" => Ok(None),
+            Err(error) => Err(AppError::new(
+                "RESUME_UNAVAILABLE",
+                error.detail.unwrap_or_default(),
+            )),
+        }
+    })
+    .await
+    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+}
+
+#[tauri::command]
+async fn list_recent_workspaces() -> AppResult<Value> {
+    tauri::async_runtime::spawn_blocking(|| {
+        Ok(json!({"workspaces":config::recent_workspaces()?.into_iter().filter_map(|path| { let root = PathBuf::from(&path); if !root.is_dir() { return None; } Some(json!({"path":path,"rootName":root.file_name()?.to_string_lossy()})) }).collect::<Vec<_>>() }))
+    }).await.map_err(|e| AppError::new("INTERNAL", e.to_string()))?
 }
 
 #[tauri::command]
@@ -672,9 +1195,21 @@ async fn current_workspace(
 ) -> AppResult<Option<WorkspaceInfo>> {
     let ws = state.workspaces.for_window(window.label())?;
     let label = window.label().to_owned();
-    tauri::async_runtime::spawn_blocking(move || ws.map(|ws| info(&ws, false, &label)).transpose())
-        .await
-        .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+    let requested = ws
+        .as_ref()
+        .map(|ws| pending_requested_file(&state, &label, &ws.id))
+        .transpose()?
+        .flatten();
+    tauri::async_runtime::spawn_blocking(move || {
+        ws.map(|ws| {
+            let mut value = info(&ws, false, &label)?;
+            value.requested_file = requested;
+            Ok(value)
+        })
+        .transpose()
+    })
+    .await
+    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
 }
 
 fn create_workspace_inner(
@@ -687,6 +1222,16 @@ fn create_workspace_inner(
         return Err(AppError::new("INVALID_TEMPLATE", request.template));
     }
     validate_workspace_name(&request.name)?;
+    let actual = state.workspaces.for_window(window.label())?;
+    if actual.as_ref().map(|ws| ws.id.as_str()) != request.expected_current_workspace_id.as_deref()
+    {
+        return Err(AppError::new("OPEN_STALE", "window workspace changed"));
+    }
+    let mode = match request.mode.as_deref().unwrap_or("current") {
+        "current" => OpenMode::Current,
+        "new" => OpenMode::New,
+        _ => return Err(AppError::new("INVALID_ARGUMENT", "mode")),
+    };
     let parent = PathBuf::from(request.parent_path).canonicalize()?;
     let (root, main) =
         create_authorized_project_files(state, &parent, &request.name, &request.template)?;
@@ -698,7 +1243,17 @@ fn create_workspace_inner(
         };
         config::set_project(&ws, project)?;
     }
-    open_root(app, window, state, &root)
+    open_root_mode(
+        app,
+        window,
+        state,
+        &root,
+        mode,
+        None,
+        Some(request.expected_current_workspace_id.as_deref()),
+        None,
+        None,
+    )
 }
 
 fn create_authorized_project_files(
@@ -3062,6 +3617,19 @@ fn close_workspace(
 ) -> AppResult<Value> {
     owned(&state, &window, &request.workspace_id)?;
     close_workspace_state(&state, &request.workspace_id)?;
+    if let Ok(mut order) = state.active_order.lock() {
+        let next =
+            resume_after_explicit_close(&state.workspaces, &mut order, &request.workspace_id);
+        let sequence = state.activity_sequence.fetch_add(1, Ordering::SeqCst) + 1;
+        drop(order);
+        if let Some(error) = persist_active(&state, sequence, next.as_deref()) {
+            let _ = window.emit_to(
+                tauri::EventTarget::webview_window(window.label()),
+                "workspaceSessionWarning",
+                error,
+            );
+        }
+    }
     let _ = window.set_title("Open LaTeX IDE");
     Ok(json!({"closed":true}))
 }
@@ -3131,6 +3699,9 @@ fn close_workspace_state(state: &AppState, workspace_id: &str) -> AppResult<()> 
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "watcher lock"))?
         .remove(workspace_id);
+    if let Ok(mut requested) = state.requested_files.lock() {
+        requested.retain(|_, (id, _)| id != workspace_id);
+    }
     state
         .pending_trust
         .lock()
@@ -4591,7 +5162,18 @@ pub fn run() {
                     match path {
                         Ok(Some(path)) => {
                             let state = app.state::<AppState>();
-                            if let Err(error) = open_root(&app, &window, &state, &path) {
+                            state.manual_open_epoch.fetch_add(1, Ordering::SeqCst);
+                            if let Err(error) = open_root_mode(
+                                &app,
+                                &window,
+                                &state,
+                                &path,
+                                OpenMode::New,
+                                None,
+                                None,
+                                None,
+                                None,
+                            ) {
                                 eprintln!(
                                     "single-instance open failed: {} {:?}",
                                     error.code, error.detail
@@ -4618,6 +5200,34 @@ pub fn run() {
     };
     builder
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                let app = window.app_handle();
+                let state = app.state::<AppState>();
+                if let Ok(Some(ws)) = state.workspaces.for_window(window.label()) {
+                    if let Ok(sequence) = mark_active(&state, &ws.id) {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let state = app.state::<AppState>();
+                            if let Some(error) = persist_active(&state, sequence, Some(&ws.root)) {
+                                if let Some(window) = app.get_webview_window(
+                                    &state
+                                        .workspaces
+                                        .owner(&ws.id)
+                                        .ok()
+                                        .flatten()
+                                        .unwrap_or_default(),
+                                ) {
+                                    let _ = window.emit_to(
+                                        tauri::EventTarget::webview_window(window.label()),
+                                        "workspaceSessionWarning",
+                                        error,
+                                    );
+                                }
+                            }
+                        });
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.app_handle().state::<AppState>();
                 let approved = state
@@ -4635,6 +5245,9 @@ pub fn run() {
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let state = window.app_handle().state::<AppState>();
+                if let Ok(mut pending) = state.pending_opens.lock() {
+                    pending.retain(|_, item| item.caller != window.label());
+                }
                 if let Ok(Some(ws)) = state.workspaces.for_window(window.label()) {
                     let _ = close_workspace_state(&state, &ws.id);
                 }
@@ -4648,6 +5261,7 @@ pub fn run() {
             if let Some(path) = path {
                 if let Some(window) = app.get_webview_window("main") {
                     let state = app.state::<AppState>();
+                    state.manual_open_epoch.fetch_add(1, Ordering::SeqCst);
                     open_root(app.handle(), &window, &state, &path).map_err(|e| {
                         Box::<dyn std::error::Error>::from(format!("{}: {:?}", e.code, e.detail))
                     })?;
@@ -4659,6 +5273,11 @@ pub fn run() {
             pick_workspace,
             pick_parent_directory,
             open_workspace,
+            prepare_workspace_open,
+            complete_workspace_open,
+            cancel_workspace_open,
+            restore_last_workspace,
+            acknowledge_requested_file,
             current_workspace,
             list_recent_workspaces,
             create_workspace,
@@ -4733,6 +5352,198 @@ pub fn run() {
 
 #[cfg(test)]
 mod host_tests {
+    #[test]
+    fn session_commands_match_bridge_handler_manifest_and_capability() {
+        let commands = [
+            "prepare_workspace_open",
+            "complete_workspace_open",
+            "cancel_workspace_open",
+            "restore_last_workspace",
+            "acknowledge_requested_file",
+        ];
+        let build_source = include_str!("../build.rs");
+        let manifest = build_source
+            .split("const COMMANDS: &[&str] = &[")
+            .nth(1)
+            .unwrap()
+            .split("];")
+            .next()
+            .unwrap();
+        let handler_source = include_str!("lib.rs");
+        let handler = handler_source
+            .split("tauri::generate_handler![")
+            .nth(1)
+            .unwrap()
+            .split("])")
+            .next()
+            .unwrap();
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let permissions = capability["permissions"].as_array().unwrap();
+        assert!(
+            permissions
+                .iter()
+                .any(|value| value.as_str() == Some("core:window:allow-close")),
+            "File > Close window requires the scoped Tauri close permission"
+        );
+        let bridge = include_str!("../../src/bridge.ts");
+        for command in commands {
+            assert!(
+                manifest.contains(&format!("\"{command}\"")),
+                "missing build manifest: {command}"
+            );
+            assert!(
+                handler
+                    .lines()
+                    .any(|line| line.trim() == format!("{command},")),
+                "missing handler: {command}"
+            );
+            assert!(
+                permissions.iter().any(|value| value.as_str()
+                    == Some(format!("allow-{}", command.replace('_', "-")).as_str())),
+                "missing capability: {command}"
+            );
+            assert!(
+                bridge.contains(&format!("\"{command}\"")),
+                "missing bridge invoke: {command}"
+            );
+        }
+    }
+
+    #[test]
+    fn old_file_ack_does_not_erase_newer_request() {
+        let mut files = std::collections::HashMap::new();
+        files.insert(
+            "main".into(),
+            (
+                "workspace".into(),
+                super::RequestedFile {
+                    request_id: "new".into(),
+                    path: "chapter.tex".into(),
+                },
+            ),
+        );
+        assert!(!super::acknowledge_file_intent(
+            &mut files,
+            "main",
+            "workspace",
+            "old"
+        ));
+        assert!(files.contains_key("main"));
+        assert!(super::acknowledge_file_intent(
+            &mut files,
+            "main",
+            "workspace",
+            "new"
+        ));
+        assert!(files.is_empty());
+    }
+
+    #[test]
+    fn current_mode_reuses_welcome_and_new_mode_allocates_project_window() {
+        let id = "0123456789abcdef";
+        assert_eq!(
+            super::target_label_for_mode("main", id, super::OpenMode::Current),
+            "main"
+        );
+        assert_eq!(
+            super::target_label_for_mode("main", id, super::OpenMode::New),
+            "workspace-0123456789ab"
+        );
+    }
+
+    #[test]
+    fn explicit_close_selects_most_recent_remaining_open_workspace() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let third = tempfile::tempdir().unwrap();
+        let spaces = crate::workspace::Workspaces::default();
+        let a = spaces.open(first.path()).unwrap();
+        let b = spaces.open(second.path()).unwrap();
+        let c = spaces.open(third.path()).unwrap();
+        let mut order = vec![a.id.clone(), b.id.clone(), c.id.clone()];
+        spaces.close(&c.id).unwrap();
+        assert_eq!(
+            super::resume_after_explicit_close(&spaces, &mut order, &c.id),
+            Some(b.root.clone())
+        );
+        spaces.close(&b.id).unwrap();
+        assert_eq!(
+            super::resume_after_explicit_close(&spaces, &mut order, &b.id),
+            Some(a.root.clone())
+        );
+        spaces.close(&a.id).unwrap();
+        assert_eq!(
+            super::resume_after_explicit_close(&spaces, &mut order, &a.id),
+            None
+        );
+    }
+
+    #[test]
+    fn open_token_is_single_use_and_wrong_window_cannot_consume_it() {
+        let mut tokens = std::collections::HashMap::new();
+        tokens.insert(
+            "secret".into(),
+            super::PendingWorkspaceOpen {
+                caller: "main".into(),
+                current_workspace_id: None,
+                root: std::path::PathBuf::from("C:/test"),
+                requested_file: None,
+                mode: super::OpenMode::Current,
+                target_owner: None,
+            },
+        );
+        assert_eq!(
+            super::take_pending_workspace_open(&mut tokens, "secret", "other")
+                .unwrap_err()
+                .code,
+            "OPEN_STALE"
+        );
+        assert!(tokens.contains_key("secret"));
+        super::take_pending_workspace_open(&mut tokens, "secret", "main").unwrap();
+        assert_eq!(
+            super::take_pending_workspace_open(&mut tokens, "secret", "main")
+                .unwrap_err()
+                .code,
+            "OPEN_STALE"
+        );
+    }
+
+    #[test]
+    fn selected_file_uses_current_root_or_immediate_parent() {
+        let project = tempfile::tempdir().unwrap();
+        let nested = project.path().join("chapters");
+        std::fs::create_dir(&nested).unwrap();
+        let inside = nested.join("intro.tex");
+        std::fs::write(&inside, "test").unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let external = outside.path().join("outside.tex");
+        std::fs::write(&external, "test").unwrap();
+        let spaces = crate::workspace::Workspaces::default();
+        let current = spaces.open(project.path()).unwrap();
+        let (root, file) = super::validated_open_target(&inside, "file", Some(&current)).unwrap();
+        assert_eq!(root, current.root);
+        assert_eq!(file.as_deref(), Some("chapters/intro.tex"));
+        let (root, file) = super::validated_open_target(&external, "file", Some(&current)).unwrap();
+        assert_eq!(root, outside.path().canonicalize().unwrap());
+        assert_eq!(file.as_deref(), Some("outside.tex"));
+    }
+
+    #[test]
+    fn invalid_open_target_leaves_existing_owner_untouched() {
+        let project = tempfile::tempdir().unwrap();
+        let spaces = crate::workspace::Workspaces::default();
+        let current = spaces.open(project.path()).unwrap();
+        spaces.bind(&current.id, "main").unwrap();
+        assert!(super::validated_open_target(
+            &project.path().join("missing"),
+            "folder",
+            Some(&current)
+        )
+        .is_err());
+        assert_eq!(spaces.for_window("main").unwrap().unwrap().id, current.id);
+    }
+
     use super::{
         bounded_build_log, cancel_active_package_install, cancel_pending_package_action,
         choose_zotero_key, ensure_matching_failed_build, ensure_package_context_current,

@@ -594,12 +594,40 @@ impl Workspaces {
             .get(id)
             .cloned())
     }
+    #[cfg(test)]
     pub fn bind(&self, id: &str, window_label: &str) -> AppResult<()> {
         self.get(id)?;
         self.owners
             .lock()
             .map_err(|_| AppError::new("INTERNAL", "owner lock"))?
             .insert(id.into(), window_label.into());
+        Ok(())
+    }
+    pub fn replace_binding(
+        &self,
+        id: &str,
+        window_label: &str,
+        expected_old: Option<&str>,
+    ) -> AppResult<()> {
+        self.get(id)?;
+        let mut owners = self
+            .owners
+            .lock()
+            .map_err(|_| AppError::new("INTERNAL", "owner lock"))?;
+        let actual_old = owners
+            .iter()
+            .find(|(_, owner)| owner.as_str() == window_label)
+            .map(|(id, _)| id.as_str());
+        if actual_old != expected_old {
+            return Err(AppError::new("OPEN_STALE", "window workspace changed"));
+        }
+        if owners.contains_key(id) {
+            return Err(AppError::new("WORKSPACE_OWNED", id));
+        }
+        if let Some(old) = expected_old {
+            owners.remove(old);
+        }
+        owners.insert(id.into(), window_label.into());
         Ok(())
     }
     pub fn get_for(&self, id: &str, window_label: &str) -> AppResult<Arc<Workspace>> {
@@ -685,6 +713,28 @@ pub struct ReviewedChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replace_binding_checks_current_owner_and_preserves_old_on_failure() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let spaces = Workspaces::default();
+        let old = spaces.open(first.path()).unwrap();
+        let target = spaces.open(second.path()).unwrap();
+        spaces.bind(&old.id, "main").unwrap();
+        assert_eq!(
+            spaces
+                .replace_binding(&target.id, "main", None)
+                .unwrap_err()
+                .code,
+            "OPEN_STALE"
+        );
+        assert_eq!(spaces.for_window("main").unwrap().unwrap().id, old.id);
+        spaces
+            .replace_binding(&target.id, "main", Some(&old.id))
+            .unwrap();
+        assert_eq!(spaces.for_window("main").unwrap().unwrap().id, target.id);
+        assert_eq!(spaces.owner(&old.id).unwrap(), None);
+    }
     #[test]
     fn missing_document_has_distinct_error_from_other_read_failures() {
         let root = tempfile::tempdir().unwrap();

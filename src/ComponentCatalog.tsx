@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { applyTheme, graphite } from "./theme";
 import { t, type Language } from "./i18n";
 import { PackageInstallDialog } from "./PackageInstallDialog";
+import { FileMenu, type FileMenuAction } from "./FileMenu";
 import type { PackageProposal } from "./model";
 import {
   Button,
@@ -33,6 +34,8 @@ export function ComponentCatalog() {
   const [value, setValue] = useState("");
   const [pressed, setPressed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [catalogProjectOpen, setCatalogProjectOpen] = useState(true);
+  const [catalogAction, setCatalogAction] = useState<string | null>(null);
   const samplePackages = ["babel-german", "csquotes", "geometry", "hyperref", "microtype"];
   const sampleProposal: PackageProposal = {
     workspaceId: "catalog",
@@ -48,6 +51,38 @@ export function ComponentCatalog() {
     target: "pdf",
     canInstall: packageState !== "never",
   };
+  const menuAction = (
+    id: string,
+    key: Parameters<typeof t>[1],
+    enabled = true,
+    separatorBefore = false,
+  ): FileMenuAction => ({
+    id,
+    label: t(language, key),
+    enabled,
+    separatorBefore,
+    onSelect: () => setCatalogAction(t(language, key)),
+  });
+  const catalogMenuActions: FileMenuAction[] = [
+    menuAction("new-file", "newFile", catalogProjectOpen),
+    menuAction("new-project", "newProject"),
+    menuAction("open-file", "openFile", true, true),
+    menuAction("open-project", "openProject"),
+    menuAction("open-new-window", "openProjectNewWindow"),
+    {
+      ...menuAction("recent", "recent"),
+      children: [
+        { ...menuAction("recent-thesis", "recent"), label: "Thesis", description: "D:\\Research\\Thesis" },
+        { ...menuAction("recent-report", "recent"), label: "Report", description: "D:\\Projects\\Report" },
+      ],
+    },
+    { ...menuAction("save", "save", catalogProjectOpen, true), shortcut: "Ctrl+S" },
+    menuAction("save-all", "saveAll", catalogProjectOpen),
+    menuAction("close-file", "closeFile", catalogProjectOpen, true),
+    menuAction("close-project", "closeProject", catalogProjectOpen),
+    menuAction("settings", "settings", true, true),
+    menuAction("close-window", "closeWindow"),
+  ];
 
   useEffect(() => {
     applyTheme(graphite, mode);
@@ -110,6 +145,16 @@ export function ComponentCatalog() {
             <Button onClick={() => setDialogOpen(true)}>
               {t(language, "settings")}
             </Button>
+          </div>
+        </section>
+        <section>
+          <h2>{t(language, "fileMenu")}</h2>
+          <div className="catalog-row">
+            <FileMenu language={language} label={t(language, "fileMenu")} actions={catalogMenuActions} />
+            <Button onClick={() => setCatalogProjectOpen(!catalogProjectOpen)}>
+              {catalogProjectOpen ? t(language, "closeProject") : t(language, "openProject")}
+            </Button>
+            {catalogAction && <Notice>{catalogAction}</Notice>}
           </div>
         </section>
         <section>

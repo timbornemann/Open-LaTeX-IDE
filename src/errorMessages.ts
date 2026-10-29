@@ -32,6 +32,9 @@ const codeMessages: Record<string, Key> = {
   PACKAGE_INVALID: "packageInvalid",
   PACKAGE_INSTALL_LIMIT: "packageInstallLimit",
   PACKAGE_ACTION_STALE: "packageActionStale",
+  RESUME_SAVE_FAILED: "resumeSaveFailed",
+  RESUME_INVALID: "restoredProjectUnavailable",
+  RESUME_UNAVAILABLE: "restoredProjectUnavailable",
 };
 
 /** Stable host codes are the primary user message; raw host details belong in logs. */

@@ -12,9 +12,12 @@ The app manages **one folder per window**. Different projects can have separate 
 
 - Create an empty project or use bundled, institution-neutral article, report, and thesis templates.
 - Open an existing folder without restructuring it. Detect files with `\documentclass` as possible main documents, then let the user choose and remember one.
+- On launch, restore the last used project by default unless a project folder was explicitly passed as `--open <folder>`. A personal setting can disable automatic restoration. If the saved restoration target is missing or inaccessible, show the welcome state with an actionable explanation.
+- Use the application-themed **File/Datei** menu for creating and opening files or projects, recent projects, saving, closing, and settings. Opening another folder in the current window switches projects after pending work is saved or preserved; **Open project folder in new window** explicitly creates another project window. Opening a file outside the current folder switches to its immediate parent folder. Opening a folder that already has a window focuses that window.
 - Show all project files in a virtualized tree. Create, rename, move, delete, and open files and folders; edit `.tex`, `.ltx`, `.sty`, `.cls`, `.bib`, and other text files with an appropriate language mode or plain-text fallback; preview common images and PDFs. Confirm destructive file operations.
 - Before renaming or moving a referenced source, bibliography, or image, show a diff of recognized `\input`, `\include`, bibliography, and image-path updates. Leave unrecognized macros untouched and warn about them.
 - Restore open tabs and layout. Split the work area into multiple resizable editor groups, with source or preview tabs in either group. Provide a command palette, configurable VS Code-like shortcuts, an outline, and project-wide search and replace.
+- **Close project** shows the welcome state in the current window and clears that project's restoration target. If another project remains open, remember the most recently active one as the next restoration target. Ordinary **Close window** preserves its project as the resume target. Closing or switching a project with dirty files offers Save, Preserve recovery, and Cancel; a canceled or failed save leaves the current project available.
 
 ### Write and review
 

@@ -37,6 +37,7 @@ import {
   type SearchProgress,
   type TreeEntry,
   type UserSettings,
+  type PreparedWorkspaceOpen,
 } from "./bridge";
 import { diagnosticSeverityLabel, t, type Key, type Language } from "./i18n";
 import { graphite, validateTheme, applyTheme, type Theme } from "./theme";
@@ -81,9 +82,11 @@ import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette } from "./CommandPalette";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { PackageInstallDialog } from "./PackageInstallDialog";
+import { FileMenu, type FileMenuAction } from "./FileMenu";
 
 type Sidebar = "explorer" | "search" | "outline";
 type Bottom = "problems" | "log" | "terminal";
+type AppAction = FileMenuAction;
 type Modal =
   | "settings"
   | "newProject"
@@ -122,6 +125,15 @@ export function App() {
   settingsRef.current = settings;
   const settingsQueue = useRef<Promise<void>>(Promise.resolve());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [recentProjects, setRecentProjects] = useState<{ path: string; rootName: string }[]>([]);
+  const recentRequestSequence = useRef(0);
+  const [transitionBusy, setTransitionBusy] = useState(false);
+  const transitionInFlight = useRef(false);
+  const [transitionGuard, setTransitionGuard] = useState(false);
+  const transitionResolver = useRef<((choice: "save" | "preserve" | null) => void) | null>(null);
+  const requestedFileIds = useRef(new Set<string>());
+  const actionsRef = useRef<AppAction[]>([]);
+  const startupSequence = useRef(0);
   const [theme, setTheme] = useState<Theme>(graphite);
   const [updateInfo, setUpdateInfo] = useState<{
     available: boolean;
@@ -191,7 +203,11 @@ export function App() {
   groupsRef.current = groups;
   const missingRecoveryPreferredGroup = useRef<Record<string, string>>({});
   const [sessionReady, setSessionReady] = useState(false);
+  const sessionReadyRef = useRef(sessionReady);
+  sessionReadyRef.current = sessionReady;
   const [activeGroup, setActiveGroup] = useState("source");
+  const activeGroupRef = useRef(activeGroup);
+  activeGroupRef.current = activeGroup;
   const [groupSizes, setGroupSizes] = useState([55, 45]);
   const [search, setSearch] = useState("");
   const [replace, setReplace] = useState("");
@@ -332,11 +348,49 @@ export function App() {
     },
     [],
   );
+  const flushVisibleSettings = async () => {
+    const currentWorkspace = modelRef.current.workspace;
+    const layout = {
+      sidebarWidth, sidebarCollapsed, workSplit, panelHeight,
+      bottomOpen, sidebar, bottom, rightTab,
+    };
+    const session = currentWorkspace && sessionReadyRef.current ? {
+      tabs: modelRef.current.tabs,
+      active: modelRef.current.active,
+      splitTabs: [],
+      splitActive: null,
+      groups: groupsRef.current,
+      activeGroup,
+      groupSizes,
+    } : null;
+    await persistSettings((current) => ({
+      ...current,
+      layout,
+      workspaceSessions: session && currentWorkspace
+        ? { ...current.workspaceSessions, [currentWorkspace.workspaceId]: session }
+        : current.workspaceSessions,
+    }));
+    await settingsQueue.current;
+  };
+  const flushVisibleSettingsRef = useRef(flushVisibleSettings);
+  flushVisibleSettingsRef.current = flushVisibleSettings;
+  const refreshRecentProjects = async () => {
+    const sequence = ++recentRequestSequence.current;
+    try {
+      const listed = await api.listRecentWorkspaces();
+      if (sequence === recentRequestSequence.current)
+        setRecentProjects(listed.workspaces.slice(0, 10));
+    } catch (error) {
+      if (sequence === recentRequestSequence.current)
+        report(displayAppError(error, settingsRef.current.language));
+    }
+  };
 
   useEffect(() => {
     void api
       .getUserSettings()
       .then(async (loaded) => {
+        settingsRef.current = loaded;
         setSettings(loaded);
         setSidebarWidth(loaded.layout.sidebarWidth);
         setSidebarCollapsed(loaded.layout.sidebarCollapsed ?? false);
@@ -357,6 +411,7 @@ export function App() {
           /* Built-in theme remains available. */
         }
         setSettingsLoaded(true);
+        void refreshRecentProjects();
       })
       .catch((error) =>
         report(displayAppError(error, settingsRef.current.language)),
@@ -411,13 +466,39 @@ export function App() {
     };
   }, []);
   useEffect(() => {
+    const listener = onNative<{ code: string; localizationKey: string; detail?: string; retryable: boolean }>(
+      "workspaceSessionWarning",
+      (error) => report(displayAppError(error, settingsRef.current.language)),
+    );
+    return () => { void listener.then((stop) => stop()); };
+  }, [report]);
+  useEffect(() => {
     if (!settingsLoaded) return;
-    void api
-      .currentWorkspace()
-      .then((current) => {
-        if (current && !current.focusedElsewhere) void enterWorkspace(current);
-      })
-      .catch(() => {});
+    const sequence = ++startupSequence.current;
+    void (async () => {
+      try {
+        const current = await api.currentWorkspace();
+        if (sequence !== startupSequence.current) return;
+        if (current && !current.focusedElsewhere) {
+          await enterWorkspace(current);
+          await refreshRecentProjects();
+          return;
+        }
+        if (settingsRef.current.restoreLastWorkspace) {
+          const restored = await api.restoreLastWorkspace();
+          if (sequence !== startupSequence.current) return;
+          if (restored && !restored.focusedElsewhere) {
+            await enterWorkspace(restored);
+            await refreshRecentProjects();
+          }
+        }
+      } catch (error) {
+        if (sequence !== startupSequence.current) return;
+        if (asAppError(error).code === "OPEN_STALE" && transitionInFlight.current) return;
+        report(displayAppError(error, settingsRef.current.language, "restoredProjectUnavailable"));
+      }
+    })();
+    return () => { startupSequence.current += 1; };
   }, [settingsLoaded]);
   useEffect(() => {
     let alive = true;
@@ -426,6 +507,10 @@ export function App() {
       (event) => {
         if (!alive) return;
         if (event.windowLabel !== getCurrentWindow().label) return;
+        if (transitionInFlight.current) {
+          void api.completeWindowClose("cancel");
+          return;
+        }
         if (
           Object.values(modelRef.current.documents).some(
             (document) => document.dirty,
@@ -436,7 +521,10 @@ export function App() {
           void modelRef.current
             .flushForClose("preserve")
             .then(async (ready) => {
-              if (ready) await api.completeWindowClose("close");
+              if (ready) {
+                await flushVisibleSettingsRef.current();
+                await api.completeWindowClose("close");
+              }
             })
             .catch((error) =>
               report(
@@ -588,37 +676,20 @@ export function App() {
         );
         return;
       }
-      const binding = (action: keyof typeof defaultKeybindings) =>
-        matchesShortcut(
-          event,
-          settings.keybindings[action] ?? defaultKeybindings[action],
-        );
-      if (binding("palette")) {
-        event.preventDefault();
-        setModal("palette");
-      } else if (binding("save") && model.active) {
-        event.preventDefault();
-        void model.saveDocument(model.active);
-      } else if (binding("buildPdf")) {
-        event.preventDefault();
-        void model.startBuild("pdf", "manual");
-      } else if (binding("buildHtml")) {
-        event.preventDefault();
-        void model.startBuild("html", "manual");
-      } else if (binding("search")) {
-        event.preventDefault();
-        setSidebar("search");
-      } else if (binding("settings")) {
-        event.preventDefault();
-        setModal("settings");
+      for (const id of Object.keys(defaultKeybindings) as (keyof typeof defaultKeybindings)[]) {
+        if (matchesShortcut(event, settings.keybindings[id] ?? defaultKeybindings[id])) {
+          const action = actionsRef.current.find((item) => item.id === id);
+          if (action?.enabled) {
+            event.preventDefault();
+            void action.onSelect();
+          }
+          return;
+        }
       }
     };
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, [
-    model.active,
-    model.saveDocument,
-    model.startBuild,
     settings.keybindings,
   ]);
   useEffect(() => {
@@ -778,15 +849,22 @@ export function App() {
     }
   }
   async function enterWorkspace(opened: NonNullable<typeof w>) {
+    const sequence = ++startupSequence.current;
+    if (opened.sessionWarning && !transitionInFlight.current)
+      report(displayAppError(opened.sessionWarning, settingsRef.current.language));
     setSessionReady(false);
+    sessionReadyRef.current = false;
     missingRecoveryPreferredGroup.current = {};
     setAssetPreviews({});
     setAssetErrors({});
     assetRequests.current.clear();
     await model.loadWorkspace(opened);
+    if (sequence !== startupSequence.current) return;
     if (opened.projectConfigError) {
       try {
-        setConfigRepair(await api.readProjectConfigSource(opened.workspaceId));
+        const repair = await api.readProjectConfigSource(opened.workspaceId);
+        if (sequence !== startupSequence.current) return;
+        setConfigRepair(repair);
         setModal("repairConfig");
       } catch (error) {
         report(displayAppError(error, language));
@@ -804,8 +882,11 @@ export function App() {
         ),
       ]);
       const openedPaths = new Set<string>();
-      for (const path of sourcePaths)
+      for (const path of sourcePaths) {
+        if (sequence !== startupSequence.current) return;
         if ((await model.openDocument(path)) === "opened") openedPaths.add(path);
+      }
+      if (sequence !== startupSequence.current) return;
       if (session.active && openedPaths.has(session.active))
         model.setActive(session.active);
       if (session.groups?.length) {
@@ -857,43 +938,162 @@ export function App() {
     setRightTab(selectedPreviewTarget);
     model.setPreviewTarget(selectedPreviewTarget);
     setSessionReady(true);
+    sessionReadyRef.current = true;
   }
-  async function openSource(path: string) {
-    const outcome = await model.openDocument(path);
-    if (outcome === "binary") {
-      await openAsset(path);
-      return;
-    }
-    if (outcome !== "opened") return;
-    const current = groupsRef.current;
-    const destination = sourceGroupForPath(current, path, activeGroup);
-    if (!destination) return;
-    setGroups((old) => addTab(old, destination, { kind: "source", path }));
-    setActiveGroup(destination);
-  }
-  async function openWorkspace() {
+  async function openRequestedFile(workspaceId: string, intent: { requestId: string; path: string }) {
+    if (!sessionReadyRef.current || requestedFileIds.current.has(intent.requestId) || modelRef.current.workspace?.workspaceId !== workspaceId) return;
+    requestedFileIds.current.add(intent.requestId);
     try {
-      const opened = await api.pickWorkspace();
-      if (opened && !opened.focusedElsewhere) await enterWorkspace(opened);
+      if (await openSource(intent.path) && modelRef.current.workspace?.workspaceId === workspaceId && sessionReadyRef.current)
+        await api.acknowledgeRequestedFile(workspaceId, intent.requestId);
     } catch (error) {
-      report(displayAppError(error, language));
+      report(displayAppError(error, settingsRef.current.language));
+    } finally {
+      requestedFileIds.current.delete(intent.requestId);
+    }
+  }
+  async function openSource(path: string): Promise<boolean> {
+    const workspaceId = modelRef.current.workspace?.workspaceId;
+    const outcome = await modelRef.current.openDocument(path);
+    if (modelRef.current.workspace?.workspaceId !== workspaceId) return false;
+    if (outcome === "binary") {
+      return openAsset(path);
+    }
+    if (outcome !== "opened") return false;
+    const current = groupsRef.current;
+    const destination = sourceGroupForPath(current, path, activeGroupRef.current);
+    if (!destination) return false;
+    const next = addTab(current, destination, { kind: "source", path });
+    if (!next.some((group) => group.id === destination && group.tabs.some((tab) => tab.kind === "source" && tab.path === path))) return false;
+    groupsRef.current = next;
+    setGroups(next);
+    setActiveGroup(destination);
+    return true;
+  }
+  useEffect(() => {
+    if (!w?.workspaceId || !sessionReady) return;
+    let live = true;
+    const workspaceId = w.workspaceId;
+    const listener = onNative<{ workspaceId: string; requestId: string; path: string }>(
+      "workspaceFileRequested",
+      (intent) => {
+        if (live && intent.workspaceId === workspaceId)
+          void openRequestedFile(workspaceId, intent);
+      },
+    );
+    void listener.then(async () => {
+      try {
+        const current = await api.currentWorkspace();
+        if (live && current?.workspaceId === workspaceId && current.requestedFile)
+          await openRequestedFile(workspaceId, current.requestedFile);
+      } catch (error) {
+        if (live) report(displayAppError(error, settingsRef.current.language));
+      }
+    });
+    return () => { live = false; void listener.then((stop) => stop()); };
+  }, [w?.workspaceId, sessionReady]);
+  function askTransitionChoice(): Promise<"save" | "preserve" | null> {
+    return new Promise((resolve) => {
+      transitionResolver.current = resolve;
+      setTransitionGuard(true);
+    });
+  }
+  function answerTransitionChoice(choice: "save" | "preserve" | null) {
+    setTransitionGuard(false);
+    transitionResolver.current?.(choice);
+    transitionResolver.current = null;
+  }
+  async function flushForTransition(replacesCurrent: boolean): Promise<boolean> {
+    if (replacesCurrent && modelRef.current.workspace) {
+      const dirty = Object.values(modelRef.current.documents).some((doc) => doc.dirty);
+      const choice = dirty ? await askTransitionChoice() : "preserve";
+      if (!choice) return false;
+      setTransitionBusy(true);
+      if (!(await modelRef.current.flushForClose(choice))) {
+        report(t(settingsRef.current.language, "operationFailed"));
+        return false;
+      }
+    }
+    setTransitionBusy(true);
+    await flushVisibleSettingsRef.current();
+    return true;
+  }
+  async function openWorkspace(kind: "folder" | "file" | "recent" = "folder", mode: "current" | "new" = "current", path?: string) {
+    if (transitionInFlight.current) return;
+    transitionInFlight.current = true;
+    let prepared: PreparedWorkspaceOpen | null = null;
+    try {
+      prepared = await api.prepareWorkspaceOpen(kind, mode, path);
+      if (!prepared) return;
+      if (!(await flushForTransition(prepared.replacesCurrent && !prepared.focusedElsewhere))) return;
+      const opened = await api.completeWorkspaceOpen(prepared.token);
+      prepared = null;
+      if (!opened.focusedElsewhere) {
+        if (modelRef.current.workspace?.workspaceId !== opened.workspaceId)
+          await enterWorkspace(opened);
+        else if (opened.requestedFile)
+          await openRequestedFile(opened.workspaceId, opened.requestedFile);
+      }
+      if (opened.sessionWarning)
+        report(displayAppError(opened.sessionWarning, settingsRef.current.language));
+      await refreshRecentProjects();
+    } catch (error) {
+      report(displayAppError(error, settingsRef.current.language));
+    } finally {
+      if (prepared) {
+        try { await api.cancelWorkspaceOpen(prepared.token); }
+        catch (error) { report(displayAppError(error, settingsRef.current.language)); }
+      }
+      transitionInFlight.current = false;
+      setTransitionBusy(false);
+    }
+  }
+  async function closeProject() {
+    const current = modelRef.current.workspace;
+    if (!current || transitionInFlight.current) return;
+    transitionInFlight.current = true;
+    try {
+      if (!(await flushForTransition(true))) return;
+      const closed = await api.closeWorkspace(current.workspaceId);
+      if (!closed.closed) throw new Error("Project could not be closed");
+      startupSequence.current += 1;
+      await modelRef.current.loadWorkspace(null);
+      setSessionReady(false);
+      sessionReadyRef.current = false;
+      setGroups(initialGroups);
+      setActiveGroup("source");
+      setAssetPreviews({});
+      setAssetErrors({});
+      setModal(null);
+    } catch (error) {
+      report(displayAppError(error, settingsRef.current.language));
+    } finally {
+      transitionInFlight.current = false;
+      setTransitionBusy(false);
     }
   }
   async function createProject() {
-    if (projectCreationPending.current) return;
+    if (projectCreationPending.current || transitionInFlight.current) return;
     projectCreationPending.current = true;
+    transitionInFlight.current = true;
     setProjectCreating(true);
     try {
+      setModal(null);
+      if (!(await flushForTransition(!!modelRef.current.workspace))) return;
       const result = await api.createWorkspace(
         parentPath,
         projectName,
         template,
+        modelRef.current.workspace?.workspaceId ?? null,
       );
       if (!result.focusedElsewhere) await enterWorkspace(result);
-      setModal(null);
+      if (result.sessionWarning) report(displayAppError(result.sessionWarning, settingsRef.current.language));
+      await refreshRecentProjects();
     } finally {
       projectCreationPending.current = false;
+      transitionInFlight.current = false;
       setProjectCreating(false);
+      setTransitionBusy(false);
     }
   }
   async function chooseParent() {
@@ -1073,16 +1273,20 @@ export function App() {
     await openSource(path);
     setNavigation({ path, line, column, id: Date.now() });
   }
-  async function openAsset(path: string) {
-    if (!w) return;
+  async function openAsset(path: string): Promise<boolean> {
+    if (!modelRef.current.workspace) return false;
     const destination = groupsRef.current.some(
-      (group) => group.id === activeGroup,
+      (group) => group.id === activeGroupRef.current,
     )
-      ? activeGroup
+      ? activeGroupRef.current
       : groupsRef.current[0]?.id;
-    if (!destination) return;
-    setGroups((old) => addTab(old, destination, { kind: "asset", path }));
+    if (!destination) return false;
+    const next = addTab(groupsRef.current, destination, { kind: "asset", path });
+    if (!next.some((group) => group.id === destination && group.tabs.some((tab) => tab.kind === "asset" && tab.path === path))) return false;
+    groupsRef.current = next;
+    setGroups(next);
     setActiveGroup(destination);
+    return true;
   }
   useEffect(() => {
     if (!w) return;
@@ -1311,58 +1515,85 @@ export function App() {
       report(displayAppError(error, language));
     }
   }
-  const commands = useMemo(
-    () => [
-      { label: t(language, "openProject"), action: openWorkspace },
-      {
-        label: t(language, "newProject"),
-        action: () => setModal("newProject"),
-      },
-      {
-        label: t(language, "save"),
-        action: () => model.active && model.saveDocument(model.active),
-      },
-      {
-        label: t(language, "buildPdf"),
-        action: () => model.startBuild("pdf", "manual"),
-      },
-      {
-        label: t(language, "buildHtml"),
-        action: () => model.startBuild("html", "manual"),
-      },
-      { label: t(language, "settings"), action: () => setModal("settings") },
-      { label: t(language, "search"), action: () => setSidebar("search") },
-      {
-        label: t(language, "zoomIn"),
-        action: () => setAppZoom((value) => Math.min(2, value + 0.25)),
-      },
-      {
-        label: t(language, "zoomOut"),
-        action: () => setAppZoom((value) => Math.max(0.75, value - 0.25)),
-      },
-      { label: t(language, "zoomReset"), action: () => setAppZoom(1) },
-      { label: t(language, "format"), action: format },
-      {
-        label: t(language, "formula"),
-        action: () =>
-          model.active ? setModal("math") : report(t(language, "selectFile")),
-      },
-      { label: t(language, "terminalOpen"), action: openTerminal },
-      { label: t(language, "zotero"), action: () => setModal("zotero") },
-      {
-        label: t(language, "assistants"),
-        action: () => setModal("assistants"),
-      },
-    ],
-    [
-      language,
-      model.active,
-      model.saveDocument,
-      model.startBuild,
-      w,
-      activeDocument,
-    ],
+  async function closeActiveFile() {
+    const current = groupsRef.current;
+    const group = current.find((item) => item.id === activeGroup);
+    const key = group?.active;
+    const tab = group?.tabs.find((item) => tabKey(item) === key);
+    if (!group || !key || !tab) return;
+    if (tab.kind === "source" && tab.path) {
+      const elsewhere = current.some((item) => item.id !== group.id && item.tabs.some((other) => tabKey(other) === key));
+      if (!elsewhere && !(await requestSourceClose(tab.path))) return;
+    }
+    setGroups((old) => old.map((item) => {
+      if (item.id !== group.id) return item;
+      const tabs = item.tabs.filter((other) => tabKey(other) !== key);
+      return { ...item, tabs, active: tabs[0] ? tabKey(tabs[0]) : null };
+    }));
+  }
+  async function saveAll() {
+    await Promise.all(Object.entries(modelRef.current.documents)
+      .filter(([, document]) => document.dirty)
+      .map(([path]) => modelRef.current.saveDocument(path)));
+    if (Object.values(modelRef.current.documents).some((document) => document.dirty || document.conflict))
+      report(t(settingsRef.current.language, "operationFailed"));
+  }
+  const busyActions = transitionInFlight.current || transitionBusy;
+  const activeTab = groups.find((group) => group.id === activeGroup)?.tabs.find(
+    (tab) => tabKey(tab) === groups.find((group) => group.id === activeGroup)?.active,
   );
+  const action = (id: string, key: Key, enabled: boolean, onSelect: () => void | Promise<void>, shortcut?: string): AppAction => ({
+    id, label: t(language, key), shortcut, enabled: enabled && !busyActions,
+    onSelect: () => {
+      if (!enabled || transitionInFlight.current) return;
+      try { void Promise.resolve(onSelect()).catch((error) => report(displayAppError(error, settingsRef.current.language))); }
+      catch (error) { report(displayAppError(error, settingsRef.current.language)); }
+    },
+  });
+  const shortcut = (id: keyof typeof defaultKeybindings) => settings.keybindings[id] ?? defaultKeybindings[id];
+  const appActions: AppAction[] = [
+    action("newFile", "newFile", !!w, () => { setEntryName(""); setModal("newFile"); }, shortcut("newFile")),
+    action("newProject", "newProject", true, () => setModal("newProject"), shortcut("newProject")),
+    action("openFile", "openFile", true, () => openWorkspace("file"), shortcut("openFile")),
+    action("openProject", "openProject", true, () => openWorkspace("folder"), shortcut("openProject")),
+    action("openProjectNewWindow", "openProjectNewWindow", true, () => openWorkspace("folder", "new"), shortcut("openProjectNewWindow")),
+    action("save", "save", !!activeTab && activeTab.kind === "source" && !!activeTab.path && !!model.documents[activeTab.path]?.dirty,
+      () => activeTab?.path ? model.saveDocument(activeTab.path) : undefined, shortcut("save")),
+    action("saveAll", "saveAll", Object.values(model.documents).some((doc) => doc.dirty), saveAll, shortcut("saveAll")),
+    action("closeFile", "closeFile", !!activeTab, closeActiveFile, shortcut("closeFile")),
+    action("closeProject", "closeProject", !!w, closeProject, shortcut("closeProject")),
+    action("settings", "settings", true, () => setModal("settings"), shortcut("settings")),
+    action("closeWindow", "closeWindow", true, () => isTauri() ? getCurrentWindow().close() : window.close(), shortcut("closeWindow")),
+    action("palette", "commandPalette", true, () => setModal("palette"), shortcut("palette")),
+    action("buildPdf", "buildPdf", !!w, () => model.startBuild("pdf", "manual"), shortcut("buildPdf")),
+    action("buildHtml", "buildHtml", !!w, () => model.startBuild("html", "manual"), shortcut("buildHtml")),
+    action("search", "search", !!w, () => setSidebar("search"), shortcut("search")),
+    action("zoomIn", "zoomIn", true, () => setAppZoom((value) => Math.min(2, value + 0.25))),
+    action("zoomOut", "zoomOut", true, () => setAppZoom((value) => Math.max(0.75, value - 0.25))),
+    action("zoomReset", "zoomReset", true, () => setAppZoom(1)),
+    action("format", "format", !!model.active, format),
+    action("formula", "formula", !!model.active, () => setModal("math")),
+    action("terminalOpen", "terminalOpen", !!w, openTerminal),
+    action("zotero", "zotero", !!w, () => setModal("zotero")),
+    action("assistants", "assistants", !!w, () => setModal("assistants")),
+  ];
+  actionsRef.current = appActions;
+  const byId = (id: string) => appActions.find((item) => item.id === id)!;
+  const recentActions: FileMenuAction[] = recentProjects.slice(0, 10).map((project, index) => ({
+    id: `recent-${index}`, label: project.rootName, description: project.path,
+    enabled: !busyActions, onSelect: () => { void openWorkspace("recent", "current", project.path); },
+  }));
+  const fileActions: FileMenuAction[] = [
+    byId("newFile"), byId("newProject"),
+    { ...byId("openFile"), separatorBefore: true }, byId("openProject"), byId("openProjectNewWindow"),
+    { id: "recent", label: t(language, "recent"), enabled: recentActions.length > 0 && !busyActions, onSelect: () => {}, children: recentActions },
+    { ...byId("save"), separatorBefore: true }, byId("saveAll"),
+    { ...byId("closeFile"), separatorBefore: true }, byId("closeProject"),
+    { ...byId("settings"), separatorBefore: true }, byId("closeWindow"),
+  ];
+  const commands = appActions.filter((item) => item.id !== "closeWindow" || isTauri()).map((item) => ({
+    label: item.label, enabled: item.enabled, action: item.onSelect,
+  }));
   const visibleTree = useMemo(
     () =>
       model.tree
@@ -1387,6 +1618,7 @@ export function App() {
           <div className="fixture-banner">{t(language, "fixture")}</div>
         )}
         <header className="topbar">
+          <FileMenu language={language} label={t(language, "fileMenu")} actions={fileActions} />
           <IconButton
             icon={<ListTree size={17} />}
             label={t(
@@ -1405,7 +1637,8 @@ export function App() {
           <IconButton
             icon={<FolderOpen size={17} />}
             label={t(language, "openProject")}
-            onClick={() => void openWorkspace()}
+            disabled={!byId("openProject").enabled}
+            onClick={() => void byId("openProject").onSelect()}
           />
           <IconButton
             icon={<Settings2 size={17} />}
@@ -1430,11 +1663,11 @@ export function App() {
               <h1>{t(language, "noProject")}</h1>
               <p>{t(language, "noProjectDetail")}</p>
               <div className="welcome-actions">
-                <Button kind="primary" onClick={() => void openWorkspace()}>
+                <Button kind="primary" onClick={() => void byId("openProject").onSelect()}>
                   <FolderOpen size={16} />
                   {t(language, "openProject")}
                 </Button>
-                <Button onClick={() => setModal("newProject")}>
+                <Button onClick={() => void byId("newProject").onSelect()}>
                   <FilePlus2 size={16} />
                   {t(language, "newProject")}
                 </Button>
@@ -2550,6 +2783,24 @@ export function App() {
             )}
           </Dialog>
         )}
+        {transitionGuard && (
+          <Dialog
+            title={t(language, "unsavedSwitch")}
+            onClose={() => answerTransitionChoice(null)}
+            actions={<>
+              <Button onClick={() => answerTransitionChoice(null)}>{t(language, "cancel")}</Button>
+              <Button onClick={() => answerTransitionChoice("preserve")}>{t(language, "preserveRecovery")}</Button>
+              <Button kind="primary" onClick={() => answerTransitionChoice("save")}>{t(language, "save")}</Button>
+            </>}
+          >
+            <p>{t(language, "unsavedSwitchDetail")}</p>
+          </Dialog>
+        )}
+        {transitionBusy && (
+          <Dialog title={t(language, "switchingProject")} onClose={() => {}}>
+            <p role="status">{t(language, "loading")}</p>
+          </Dialog>
+        )}
         {closeRequested && (
           <Dialog
             title={t(language, "unsavedClose")}
@@ -2571,8 +2822,11 @@ export function App() {
                   onClick={() =>
                     void model
                       .flushForClose("preserve")
-                      .then((ready) => {
-                        if (ready) return api.completeWindowClose("close");
+                      .then(async (ready) => {
+                        if (ready) {
+                          await flushVisibleSettingsRef.current();
+                          return api.completeWindowClose("close");
+                        }
                         report(t(language, "operationFailed"));
                       })
                       .catch((error) =>
@@ -2589,8 +2843,11 @@ export function App() {
                   onClick={() =>
                     void model
                       .flushForClose("save")
-                      .then((ready) => {
-                        if (ready) return api.completeWindowClose("close");
+                      .then(async (ready) => {
+                        if (ready) {
+                          await flushVisibleSettingsRef.current();
+                          return api.completeWindowClose("close");
+                        }
                         report(t(language, "operationFailed"));
                       })
                       .catch((error) =>

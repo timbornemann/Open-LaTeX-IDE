@@ -22,6 +22,8 @@ The technical contracts are in [architecture.md](architecture.md), visual contra
 
 **Deliver:** One-folder-per-window management, project configuration migration/validation, file tree, tabs and editor groups, CodeMirror LaTeX/BibTeX modes, auto-save and recovery, external-change conflicts, templates, project-wide search/replace, outline placeholder, file previews, file operations, and reviewed path updates. Add the user-opened project terminal and configurable shortcuts.
 
+Project opening in this stage also includes the guarded File menu flow and personal last-project restoration in [ADR 0013](adr/0013-workspace-resume-and-file-menu.md). An ordinary start resumes one project unless disabled; file and folder choices use prepare/complete/cancel so an unsaved-change decision precedes ownership changes. Current-window replacement is the default, with an explicit new-window option.
+
 **Exit gate:** An existing multi-file project opens without destructive restructuring; create/rename/move/delete and reviewed import-path edits work; a dirty external-edit conflict preserves both versions; recovery survives an abnormal shutdown. A 5,000-file fixture keeps tree and search responsive.
 
 ## Stage 3 — TeX builds and previews
@@ -74,3 +76,18 @@ CI should run formatting, type checks, unit/component tests, and documentation l
 ## Handoff for each implementation stage
 
 Every stage ends with a short record of completed behavior, relevant files, test commands/results, unresolved risks, and documentation/ADR changes. The next stage uses this record and the current specifications rather than assuming an earlier milestone is complete.
+
+### 2026-10-29 — Stage 2 workspace session and File menu increment
+
+Implemented [ADR 0013](adr/0013-workspace-resume-and-file-menu.md): an application-themed, localized File menu shares actions with shortcuts and the command palette; guarded file/folder opening supports current-window replacement, explicit new-window opening, recent projects, and last-project restoration. Save, recovery, and Cancel decisions precede project replacement. Explicit Close project returns the current window to welcome and clears that project's resume target. The frontend work is in `src/App.tsx`, `src/Menu.tsx`, `src/FileMenu.tsx`, `src/model.ts`, and `src/bridge.ts`; the backend contract and ownership work is in `src-tauri/src/lib.rs`, `src-tauri/src/config.rs`, and `src-tauri/src/workspace.rs`. The product, architecture, design-system, and user-guide documentation was updated.
+
+| Check | Result |
+| --- | --- |
+| `pnpm test` | 150 passed across 33 files |
+| `pnpm typecheck` | Passed |
+| `pnpm build` | Passed with a bundle-size warning |
+| `cargo test --manifest-path crates/latex-services/Cargo.toml` | 15 unit and 31 integration tests passed in the configured environment |
+| `cargo test --manifest-path src-tauri/Cargo.toml --lib` | 66 passed; 3 pre-existing ignored |
+| `cargo build --manifest-path src-tauri/Cargo.toml` and `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` | Passed with the standard target directory |
+
+Bounded native Windows checks used isolated A/B projects: launching with `--open A` opened A with its existing `main.tex` tab; F10 opened the File menu; Ctrl+Shift+O opened a native folder picker; Recent projects switched A to B in the same window (same HWND); `chapter.tex` opened; Close window preserved B as the resume target; a new no-argument launch restored B, its tab, and two editor groups; Close project showed welcome, disabled dependent actions, and cleared `resume.json`. English/light and German/dark catalog menus, submenu keyboard navigation, and Escape focus return were visually checked. The native picker was not completed by automation, and the full external-file handoff was not exercised end to end. An initial native failure exposed missing Tauri ACL entries; permissions and a regression test were added before the final host run. Isolated personal settings, recent-project data, and resume data were restored byte-for-byte after the check. This increment does not establish the Stage 2 exit gate, the TeX distribution matrix, or the full public release gate.

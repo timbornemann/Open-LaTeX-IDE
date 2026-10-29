@@ -110,6 +110,101 @@ h3 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.menu-root {
+  position: relative;
+  flex: none;
+}
+.menu-trigger {
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.menu-trigger:hover,
+.menu-trigger[aria-expanded="true"] {
+  background: var(--surfaceRaised);
+}
+.menu-panel {
+  position: fixed;
+  z-index: 40;
+  width: min(320px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: var(--elevation-overlay);
+}
+.menu-submenu {
+  position: fixed;
+  z-index: 41;
+  max-height: calc(100vh - 16px);
+}
+.menu-item-wrap {
+  position: relative;
+}
+.menu-group-start {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+.menu-item {
+  width: 100%;
+  min-height: var(--control-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+}
+.menu-item:hover,
+.menu-item:focus-visible,
+.menu-item[aria-expanded="true"] {
+  background: var(--selection);
+}
+.menu-item[aria-disabled="true"] {
+  color: var(--textMuted);
+  cursor: default;
+}
+.menu-item-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.menu-item-label,
+.menu-item-description {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.menu-item-description {
+  color: var(--textMuted);
+  font-size: var(--type-metadata);
+}
+.menu-shortcut {
+  flex: none;
+  color: var(--textMuted);
+  font: inherit;
+  font-size: var(--type-metadata);
+}
+.menu-chevron {
+  flex: none;
+  color: var(--textMuted);
+}
+:root[data-density="compact"] .menu-item {
+  min-height: var(--control-height);
+  padding-block: 2px;
+}
 .spacer {
   flex: 1;
 }

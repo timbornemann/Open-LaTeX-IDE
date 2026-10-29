@@ -661,17 +661,52 @@ const workflowDe: Record<keyof typeof workflowEn, string> = {
   serviceStarting: "Sprachdienst wird gestartet",
   serviceUnavailable: "Sprachdienst nicht verfügbar",
 };
+const sessionEn = {
+  fileMenu: "File",
+  openFile: "Open file…",
+  openProjectNewWindow: "Open folder in new window…",
+  saveAll: "Save all",
+  closeFile: "Close file",
+  closeProject: "Close project",
+  closeWindow: "Close window",
+  restoreLastWorkspace: "Restore last project at startup",
+  restoredProjectUnavailable: "The last project could not be reopened. Choose a folder to continue.",
+  resumeSaveFailed: "The last project could not be remembered. You can keep working and open it again later.",
+  unsavedSwitch: "Unsaved changes in this project",
+  unsavedSwitchDetail: "Save your changes or preserve a recovery copy before switching projects.",
+  preserveRecovery: "Preserve recovery copy",
+  switchingProject: "Opening project…",
+  noRecentProjects: "No recent projects",
+} as const;
+const sessionDe: Record<keyof typeof sessionEn, string> = {
+  fileMenu: "Datei",
+  openFile: "Datei öffnen…",
+  openProjectNewWindow: "Ordner in neuem Fenster öffnen…",
+  saveAll: "Alle speichern",
+  closeFile: "Datei schließen",
+  closeProject: "Projekt schließen",
+  closeWindow: "Fenster schließen",
+  restoreLastWorkspace: "Letztes Projekt beim Start wiederherstellen",
+  restoredProjectUnavailable: "Das letzte Projekt konnte nicht geöffnet werden. Wähle einen Ordner, um fortzufahren.",
+  resumeSaveFailed: "Das letzte Projekt konnte nicht gespeichert werden. Du kannst weiterarbeiten und es später erneut öffnen.",
+  unsavedSwitch: "Ungespeicherte Änderungen in diesem Projekt",
+  unsavedSwitchDetail: "Speichere die Änderungen oder bewahre eine Wiederherstellungskopie auf, bevor du das Projekt wechselst.",
+  preserveRecovery: "Wiederherstellungskopie aufbewahren",
+  switchingProject: "Projekt wird geöffnet…",
+  noRecentProjects: "Keine zuletzt verwendeten Projekte",
+};
 export type Key =
   | keyof typeof en
   | keyof typeof extraEn
   | keyof typeof profileEn
   | keyof typeof mathEn
-  | keyof typeof workflowEn;
+  | keyof typeof workflowEn
+  | keyof typeof sessionEn;
 export function t(language: Language, key: Key): string {
   const all =
     language === "de"
-      ? { ...de, ...extraDe, ...profileDe, ...mathDe, ...workflowDe }
-      : { ...en, ...extraEn, ...profileEn, ...mathEn, ...workflowEn };
+      ? { ...de, ...extraDe, ...profileDe, ...mathDe, ...workflowDe, ...sessionDe }
+      : { ...en, ...extraEn, ...profileEn, ...mathEn, ...workflowEn, ...sessionEn };
   return all[key];
 }
 export function diagnosticSeverityLabel(
@@ -688,6 +723,6 @@ export function diagnosticSeverityLabel(
   );
 }
 export const dictionaries = {
-  en: { ...en, ...extraEn, ...profileEn, ...mathEn, ...workflowEn },
-  de: { ...de, ...extraDe, ...profileDe, ...mathDe, ...workflowDe },
+  en: { ...en, ...extraEn, ...profileEn, ...mathEn, ...workflowEn, ...sessionEn },
+  de: { ...de, ...extraDe, ...profileDe, ...mathDe, ...workflowDe, ...sessionDe },
 };

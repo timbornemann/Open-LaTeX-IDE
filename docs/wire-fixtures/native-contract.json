@@ -16,7 +16,9 @@
     },
     "candidates": ["main.tex"],
     "focusedElsewhere": false,
-    "windowLabel": "main"
+    "windowLabel": "main",
+    "requestedFile": null,
+    "sessionWarning": null
   },
   "projectConfigResponse": {
     "workspaceRevision": 3,
@@ -43,6 +45,7 @@
     "previewIntervalSeconds": 30,
     "packageInstallMode": "confirm",
     "formatOnSave": false,
+    "restoreLastWorkspace": true,
     "texBinPath": null,
     "selectedTheme": null,
     "editorFontSize": 14,
@@ -98,5 +101,14 @@
     "method": "textDocument/definition",
     "result": { "path": "chapters/introduction.tex", "range": { "start": { "line": 2, "character": 0 }, "end": { "line": 2, "character": 8 } } },
     "error": null
-  }
+  },
+  "preparedWorkspaceOpen": {
+    "token": "prepared-open-id",
+    "target": { "rootName": "demo", "rootPath": "C:\\Projects\\demo", "requestedFile": "chapter.tex" },
+    "replacesCurrent": true,
+    "currentWorkspaceId": "previous-workspace",
+    "focusedElsewhere": false,
+    "windowLabel": null
+  },
+  "workspaceFileRequested": { "workspaceId": "demo-workspace", "requestId": "requested-file-id", "path": "chapter.tex" }
 }

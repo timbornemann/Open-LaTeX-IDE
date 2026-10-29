@@ -1,4 +1,13 @@
 export const defaultKeybindings = {
+  newFile: "",
+  newProject: "",
+  openFile: "Ctrl+O",
+  openProject: "Ctrl+Shift+O",
+  openProjectNewWindow: "",
+  saveAll: "",
+  closeFile: "Ctrl+W",
+  closeProject: "",
+  closeWindow: "",
   save: "Ctrl+S",
   palette: "Ctrl+Shift+P",
   buildPdf: "Ctrl+Alt+B",

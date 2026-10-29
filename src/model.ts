@@ -356,7 +356,7 @@ export function useWorkspace(
   }, []);
 
   const loadWorkspace = useCallback(
-    async (w: Workspace) => {
+    async (w: Workspace | null) => {
       await Promise.all(
         Object.keys(recoveryPending.current).map(flushRecovery),
       );
@@ -394,8 +394,8 @@ export function useWorkspace(
       loadedDirectories.current.clear();
       loadingDirectories.current.clear();
       treeRequests.current = {};
-      loadingDirectories.current.add("");
-      setTreeLoading({ "": true });
+      if (w) loadingDirectories.current.add("");
+      setTreeLoading(w ? { "": true } : {});
       setExpanded({ "": true });
       documentsRef.current = {};
       setDocuments({});
@@ -414,6 +414,7 @@ export function useWorkspace(
       setPackageRequest(null);
       setPackagePreparation(null);
       setPackageInstall(null);
+      if (!w) return;
       try {
         const firstPage = await api.listTree(w.workspaceId, "", 0);
         if (
@@ -776,15 +777,19 @@ export function useWorkspace(
       if (!w) return;
       markArtifactStale();
       editVersions.current[path] = (editVersions.current[path] ?? 0) + 1;
-      setDocuments((old) => ({
-        ...old,
+      const current = documentsRef.current[path];
+      if (!current) return;
+      const next = {
+        ...documentsRef.current,
         [path]: {
-          ...old[path],
+          ...current,
           content,
           dirty: true,
           editVersion: editVersions.current[path],
         },
-      }));
+      };
+      documentsRef.current = next;
+      setDocuments(next);
       clearTimeout(saveTimers.current[path]);
       recoveryPending.current[path] = { workspaceId: w.workspaceId, content };
       clearTimeout(recoveryTimers.current[path]);

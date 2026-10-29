@@ -13,6 +13,7 @@ use std::{
 
 static USER_SETTINGS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static TRUST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static RESUME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,6 +218,8 @@ pub struct UserSettings {
     pub preview_interval_seconds: u32,
     pub package_install_mode: String,
     pub format_on_save: bool,
+    #[serde(default = "default_restore_last_workspace")]
+    pub restore_last_workspace: bool,
     pub tex_bin_path: Option<String>,
     pub selected_theme: Option<String>,
     #[serde(default = "default_editor_font_size")]
@@ -253,6 +256,9 @@ fn default_editor_font_size() -> u8 {
 }
 fn default_density() -> String {
     "comfortable".into()
+}
+fn default_restore_last_workspace() -> bool {
+    true
 }
 impl Default for LayoutSettings {
     fn default() -> Self {
@@ -315,6 +321,7 @@ impl Default for UserSettings {
             preview_interval_seconds: 30,
             package_install_mode: "confirm".into(),
             format_on_save: false,
+            restore_last_workspace: true,
             tex_bin_path: None,
             selected_theme: None,
             editor_font_size: default_editor_font_size(),
@@ -476,6 +483,125 @@ pub fn record_recent(root: &std::path::Path) -> AppResult<()> {
             .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))?
             .as_bytes(),
     )
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ResumeState {
+    schema_version: u32,
+    last_workspace: Option<String>,
+}
+
+fn read_resume_at(
+    path: &std::path::Path,
+    recent_path: &std::path::Path,
+) -> AppResult<Option<String>> {
+    let _guard = RESUME_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "resume lock"))?;
+    if !path.exists() {
+        let recent: Vec<String> = if recent_path.exists() {
+            serde_json::from_slice(&read_bounded(recent_path, 64 * 1024)?)
+                .map_err(|e| AppError::new("RESUME_INVALID", e.to_string()))?
+        } else {
+            Vec::new()
+        };
+        let selected = recent.into_iter().next();
+        validate_resume_target(selected.as_deref())?;
+        write_resume_unlocked(path, selected.as_deref())?;
+        return Ok(selected);
+    }
+    let data = read_bounded(path, 64 * 1024)?;
+    let state: ResumeState = serde_json::from_slice(&data)
+        .map_err(|e| AppError::new("RESUME_INVALID", e.to_string()))?;
+    if state.schema_version != 1 {
+        return Err(AppError::new("RESUME_INVALID", "unsupported schemaVersion"));
+    }
+    validate_resume_target(state.last_workspace.as_deref())?;
+    Ok(state.last_workspace)
+}
+
+fn validate_resume_target(root: Option<&str>) -> AppResult<()> {
+    if root.is_some_and(|root| {
+        root.is_empty() || root.contains('\0') || !std::path::Path::new(root).is_absolute()
+    }) {
+        return Err(AppError::new(
+            "RESUME_INVALID",
+            "resume target must be an absolute folder",
+        ));
+    }
+    Ok(())
+}
+
+fn write_resume_unlocked(path: &std::path::Path, root: Option<&str>) -> AppResult<()> {
+    fs::create_dir_all(
+        path.parent()
+            .ok_or_else(|| AppError::new("IO_ERROR", "resume parent"))?,
+    )?;
+    let state = ResumeState {
+        schema_version: 1,
+        last_workspace: root.map(str::to_owned),
+    };
+    atomic_write(
+        path,
+        &serde_json::to_vec_pretty(&state)
+            .map_err(|e| AppError::new("RESUME_INVALID", e.to_string()))?,
+    )
+}
+
+fn startup_resume_target_at(
+    settings: &UserSettings,
+    explicit_open: bool,
+    resume_path: &std::path::Path,
+    recent_path: &std::path::Path,
+) -> AppResult<Option<PathBuf>> {
+    if !settings.restore_last_workspace || explicit_open {
+        return Ok(None);
+    }
+    let Some(root) = read_resume_at(resume_path, recent_path)? else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(root);
+    let canonical = path
+        .canonicalize()
+        .map_err(|e| AppError::new("RESUME_UNAVAILABLE", e.to_string()))?;
+    if !canonical.is_dir() {
+        return Err(AppError::new(
+            "RESUME_UNAVAILABLE",
+            canonical.display().to_string(),
+        ));
+    }
+    fs::read_dir(&canonical).map_err(|e| AppError::new("RESUME_UNAVAILABLE", e.to_string()))?;
+    Ok(Some(canonical))
+}
+
+pub fn startup_resume_target(
+    settings: &UserSettings,
+    explicit_open: bool,
+) -> AppResult<Option<PathBuf>> {
+    let data = app_data()?;
+    startup_resume_target_at(
+        settings,
+        explicit_open,
+        &data.join("resume.json"),
+        &data.join("recent.json"),
+    )
+}
+
+pub fn record_resume(root: Option<&std::path::Path>) -> AppResult<()> {
+    let _guard = RESUME_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "resume lock"))?;
+    let data = app_data()?;
+    let canonical = root
+        .map(|root| {
+            root.canonicalize()
+                .map(|path| path.to_string_lossy().into_owned())
+        })
+        .transpose()?;
+    write_resume_unlocked(&data.join("resume.json"), canonical.as_deref())
 }
 
 pub fn read_user() -> AppResult<UserSettings> {
@@ -849,6 +975,94 @@ pub fn clear_recovery(ws: &Workspace, path: &str) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_migrates_once_and_explicit_empty_does_not_fall_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let resume = temp.path().join("resume.json");
+        let recent = temp.path().join("recent.json");
+        fs::write(&recent, br#"["C:\\Recent","C:\\Older"]"#).unwrap();
+        assert_eq!(
+            read_resume_at(&resume, &recent).unwrap(),
+            Some("C:\\Recent".into())
+        );
+        write_resume_unlocked(&resume, None).unwrap();
+        assert_eq!(read_resume_at(&resume, &recent).unwrap(), None);
+        fs::write(&resume, b"{broken").unwrap();
+        assert_eq!(
+            read_resume_at(&resume, &recent).unwrap_err().code,
+            "RESUME_INVALID"
+        );
+    }
+
+    #[test]
+    fn legacy_settings_enable_restoration_by_default() {
+        let mut value = serde_json::to_value(UserSettings::default()).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("restoreLastWorkspace");
+        assert!(
+            serde_json::from_value::<UserSettings>(value.clone())
+                .unwrap()
+                .restore_last_workspace
+        );
+        value["restoreLastWorkspace"] = Value::Bool(false);
+        assert!(
+            !serde_json::from_value::<UserSettings>(value)
+                .unwrap()
+                .restore_last_workspace
+        );
+    }
+    #[test]
+    fn startup_resume_handles_disabled_explicit_missing_and_corrupt_targets() {
+        let temp = tempfile::tempdir().unwrap();
+        let resume = temp.path().join("resume.json");
+        let recent = temp.path().join("recent.json");
+        let settings = UserSettings::default();
+        write_resume_unlocked(
+            &resume,
+            Some(temp.path().join("missing").to_string_lossy().as_ref()),
+        )
+        .unwrap();
+        assert_eq!(
+            startup_resume_target_at(&settings, false, &resume, &recent)
+                .unwrap_err()
+                .code,
+            "RESUME_UNAVAILABLE"
+        );
+        let disabled = UserSettings {
+            restore_last_workspace: false,
+            ..settings.clone()
+        };
+        assert_eq!(
+            startup_resume_target_at(&disabled, false, &resume, &recent).unwrap(),
+            None
+        );
+        assert_eq!(
+            startup_resume_target_at(&settings, true, &resume, &recent).unwrap(),
+            None
+        );
+        write_resume_unlocked(&resume, Some(temp.path().to_string_lossy().as_ref())).unwrap();
+        assert_eq!(
+            startup_resume_target_at(&settings, false, &resume, &recent).unwrap(),
+            Some(temp.path().canonicalize().unwrap())
+        );
+        fs::write(&resume, b"{broken").unwrap();
+        assert_eq!(
+            startup_resume_target_at(&settings, false, &resume, &recent)
+                .unwrap_err()
+                .code,
+            "RESUME_INVALID"
+        );
+        write_resume_unlocked(&resume, Some("relative/path")).unwrap();
+        assert_eq!(
+            startup_resume_target_at(&settings, false, &resume, &recent)
+                .unwrap_err()
+                .code,
+            "RESUME_INVALID"
+        );
+    }
     use crate::workspace::Workspaces;
     #[test]
     fn project_validation_preserves_invalid_file() {
