@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "actions": {
+    "run": {
+      "steps": [
+        {
+          "id": "install-dependencies",
+          "label": "Install locked frontend dependencies",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm install --frozen-lockfile"
+          }
+        },
+        {
+          "id": "prepare-sidecars",
+          "label": "Prepare and verify TexLab and LTeX+ downloads",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-sidecars.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "prepare-curated-runtime",
+          "label": "Prepare and verify the curated offline language runtime",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-ltex-curated-runtime.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "tauri-dev",
+          "label": "Run the native IDE in development mode",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm tauri:dev"
+          }
+        }
+      ]
+    },
+    "test": {
+      "steps": [
+        {
+          "id": "install-dependencies",
+          "label": "Install locked frontend dependencies",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm install --frozen-lockfile"
+          }
+        },
+        {
+          "id": "prepare-sidecars",
+          "label": "Prepare and verify TexLab and LTeX+ downloads",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-sidecars.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "prepare-curated-runtime",
+          "label": "Prepare and verify the curated offline language runtime",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-ltex-curated-runtime.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "typescript",
+          "label": "Check TypeScript types",
+          "parser": "typescript",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm typecheck"
+          }
+        },
+        {
+          "id": "vitest",
+          "label": "Run frontend tests",
+          "parser": "vitest-jest",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm test"
+          }
+        },
+        {
+          "id": "rust-services",
+          "label": "Run Rust service tests",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "cargo test --locked --manifest-path crates/latex-services/Cargo.toml"
+          }
+        },
+        {
+          "id": "rust-host",
+          "label": "Run native host library tests",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "cargo test --locked --manifest-path src-tauri/Cargo.toml --lib"
+          }
+        },
+        {
+          "id": "documentation-links",
+          "label": "Check local documentation links",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/check-doc-links.ps1'; exit $LASTEXITCODE"
+          }
+        }
+      ]
+    },
+    "format": {
+      "steps": [
+        {
+          "id": "format-native-host",
+          "label": "Format the Rust native host",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "cargo fmt --manifest-path src-tauri/Cargo.toml -p open-latex-ide"
+          }
+        },
+        {
+          "id": "format-services",
+          "label": "Format the Rust services",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "cargo fmt --manifest-path crates/latex-services/Cargo.toml -p latex-services"
+          }
+        }
+      ]
+    },
+    "start": {
+      "steps": [
+        {
+          "id": "install-dependencies",
+          "label": "Install locked frontend dependencies",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm install --frozen-lockfile"
+          }
+        },
+        {
+          "id": "prepare-sidecars",
+          "label": "Prepare and verify TexLab and LTeX+ downloads",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-sidecars.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "prepare-curated-runtime",
+          "label": "Prepare and verify the curated offline language runtime",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-ltex-curated-runtime.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "build-native-debug",
+          "label": "Build the standalone debug application",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'src-tauri/target'; pnpm exec tauri build --debug --no-bundle --ci"
+          }
+        },
+        {
+          "id": "launch-native-debug",
+          "label": "Start the standalone debug application",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "& './src-tauri/target/debug/open-latex-ide.exe'"
+          }
+        }
+      ]
+    },
+    "build": {
+      "steps": [
+        {
+          "id": "install-dependencies",
+          "label": "Install locked frontend dependencies",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "pnpm install --frozen-lockfile"
+          }
+        },
+        {
+          "id": "prepare-sidecars",
+          "label": "Prepare and verify TexLab and LTeX+ downloads",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-sidecars.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "prepare-curated-runtime",
+          "label": "Prepare and verify the curated offline language runtime",
+          "parser": "none",
+          "windows": {
+            "shell": "powershell",
+            "command": "$ErrorActionPreference = 'Stop'; $ps7Command = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue; $ps7Candidates = @($ps7Command.Source, (Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\\PowerShell\\7\\pwsh.exe'), (Join-Path $env:USERPROFILE '.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe')); $ps7 = $ps7Candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1; if (-not $ps7) { throw 'PowerShell 7 is required. Install PowerShell 7 and restart Open Git Control, or add pwsh.exe to PATH.' }; & $ps7 -NoProfile -NonInteractive -File './scripts/prepare-ltex-curated-runtime.ps1'; exit $LASTEXITCODE"
+          }
+        },
+        {
+          "id": "build-native-debug",
+          "label": "Build the standalone debug application without an installer",
+          "parser": "diagnostic",
+          "windows": {
+            "shell": "powershell",
+            "command": "$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'src-tauri/target'; pnpm exec tauri build --debug --no-bundle --ci"
+          }
+        }
+      ]
+    }
+  }
+}

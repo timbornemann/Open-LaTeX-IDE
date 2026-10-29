@@ -969,6 +969,53 @@ describe("workspace document state", () => {
     );
   });
 
+  it("shows the MiKTeX Perl setup error and retains the last good PDF", async () => {
+    mocks.api.getArtifact.mockResolvedValue({
+      artifactId: "good",
+      target: "pdf",
+      dataBase64: "pdf",
+      mimeType: "application/pdf",
+      stale: false,
+      buildId: "good-build",
+      workspaceRevision: 1,
+    });
+    mocks.api.startBuild.mockResolvedValue({ buildId: "perl-build", state: "queued" });
+    mocks.api.getBuild.mockResolvedValue({
+      workspaceId: "one",
+      buildId: "perl-build",
+      target: "pdf",
+      workspaceRevision: 1,
+      profileId: "latexmk:pdflatex",
+      state: "failed",
+      errorCode: "MIKTEX_PERL_MISSING",
+      log: "MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'.",
+      diagnostics: [],
+    });
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.refreshArtifact("pdf"));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    act(() =>
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        buildId: "perl-build",
+        workspaceRevision: 1,
+        target: "pdf",
+        profileId: "latexmk:pdflatex",
+        state: "failed",
+        errorCode: "MIKTEX_PERL_MISSING",
+      }),
+    );
+    await waitFor(() =>
+      expect(result.current.builds.pdf?.errorCode).toBe("MIKTEX_PERL_MISSING"),
+    );
+    expect(result.current.artifacts.pdf?.artifactId).toBe("good");
+    expect(result.current.packageRequest).toBeNull();
+    expect(mocks.api.preparePackageInstall).not.toHaveBeenCalled();
+    expect(report.mock.calls.some(([message]) => message.includes("Perl"))).toBe(true);
+  });
+
   it("uses the accepted disk revision for the next save after a conflict", async () => {
     mocks.api.saveDocument.mockResolvedValue({
       path: "main.tex",

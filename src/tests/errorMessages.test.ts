@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayAppError } from "../errorMessages";
+import { displayAppError, displayErrorCode } from "../errorMessages";
 
 describe("native error presentation", () => {
   it("uses a stable localized message instead of raw English host detail", () => {
@@ -30,6 +30,18 @@ describe("native error presentation", () => {
   it("keeps unknown implementation details out of the primary toast", () => {
     expect(displayAppError(new Error("No HTTP headers"), "de")).toBe(
       "Aktion fehlgeschlagen",
+    );
+  });
+
+  it("localizes the MiKTeX Perl dependency and next action", () => {
+    expect(displayErrorCode("MIKTEX_PERL_MISSING", "en")).toContain(
+      "Install Perl",
+    );
+    expect(displayErrorCode("MIKTEX_PERL_MISSING", "de")).toContain(
+      "perl.exe",
+    );
+    expect(displayErrorCode("MIKTEX_PERL_MISSING", "de")).toContain(
+      "Starte die IDE",
     );
   });
 

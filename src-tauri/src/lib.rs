@@ -974,6 +974,22 @@ fn record_build_log(
     Some((running, sequence))
 }
 
+fn finished_build_payload(
+    result: latex_services::BuildResult,
+    workspace_id: &str,
+    build_id: &str,
+    target: &str,
+    profile_id: &str,
+    workspace_root: &Path,
+    main_document: &str,
+) -> Value {
+    let mut payload = json!({"workspaceId":workspace_id,"buildId":build_id,"workspaceRevision":result.revision,"target":target,"profileId":profile_id,"state":format!("{:?}",result.state).to_lowercase(),"artifactId":result.artifact.as_ref().map(|a|a.id.clone()),"message":result.error,"missingPackage":latex_services::missing_package(&result.log),"log":result.log,"diagnostics":result.diagnostics.iter().map(|diagnostic|wire_diagnostic(diagnostic,workspace_root,main_document)).collect::<Vec<_>>() });
+    if let Some(code) = result.error_code {
+        payload["errorCode"] = json!(code);
+    }
+    payload
+}
+
 #[tauri::command]
 fn start_build(
     request: BuildWireRequest,
@@ -1078,9 +1094,15 @@ fn start_build(
             },
         );
         let mut finished = match result {
-            Ok(result) => {
-                json!({"workspaceId":workspace_id,"buildId":id_for_task,"workspaceRevision":result.revision,"target":target,"profileId":profile_id,"state":format!("{:?}",result.state).to_lowercase(),"artifactId":result.artifact.as_ref().map(|a|a.id.clone()),"message":result.error,"missingPackage":latex_services::missing_package(&result.log),"log":result.log,"diagnostics":result.diagnostics.iter().map(|diagnostic|wire_diagnostic(diagnostic,&workspace_root,&main_document)).collect::<Vec<_>>() })
-            }
+            Ok(result) => finished_build_payload(
+                result,
+                &workspace_id,
+                &id_for_task,
+                &target,
+                &profile_id,
+                &workspace_root,
+                &main_document,
+            ),
             Err(error) => {
                 json!({"workspaceId":workspace_id,"buildId":id_for_task,"workspaceRevision":revision,"target":target,"profileId":profile_id,"state":"failed","errorCode":error.code,"message":error.detail,"log":"","diagnostics":[]})
             }
@@ -4402,11 +4424,56 @@ pub fn run() {
 mod host_tests {
     use super::{
         bounded_build_log, cancel_active_package_install, choose_zotero_key,
-        ensure_package_context_current, host_build_id_for_artifact, line_col_offset,
-        package_context, preview_reference_edits, record_build_log, record_build_started,
-        remap_moved_path, search_columns_bounded, watcher_is_own_write, ZoteroKeyChoice,
-        MAX_STORED_BUILD_LOG_BYTES,
+        ensure_package_context_current, finished_build_payload, host_build_id_for_artifact,
+        line_col_offset, package_context, preview_reference_edits, record_build_log,
+        record_build_started, remap_moved_path, search_columns_bounded, watcher_is_own_write,
+        ZoteroKeyChoice, MAX_STORED_BUILD_LOG_BYTES,
     };
+    #[test]
+    fn finished_build_forwards_miktex_perl_error_code_and_log() {
+        let log = "MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'.";
+        let payload = finished_build_payload(
+            latex_services::BuildResult {
+                build_id: "service-build".into(),
+                revision: 4,
+                state: latex_services::BuildState::Failed,
+                artifact: None,
+                diagnostics: vec![],
+                log: log.into(),
+                error: Some("Build exited 1".into()),
+                error_code: Some("MIKTEX_PERL_MISSING".into()),
+            },
+            "workspace-one",
+            "public-build",
+            "pdf",
+            "latexmk:pdflatex",
+            std::path::Path::new("."),
+            "main.tex",
+        );
+        assert_eq!(payload["buildId"], "public-build");
+        assert_eq!(payload["state"], "failed");
+        assert_eq!(payload["errorCode"], "MIKTEX_PERL_MISSING");
+        assert_eq!(payload["log"], log);
+        let ordinary = finished_build_payload(
+            latex_services::BuildResult {
+                build_id: "service-build".into(),
+                revision: 4,
+                state: latex_services::BuildState::Failed,
+                artifact: None,
+                diagnostics: vec![],
+                log: "ordinary TeX failure".into(),
+                error: Some("Build exited 1".into()),
+                error_code: None,
+            },
+            "workspace-one",
+            "public-build",
+            "pdf",
+            "latexmk:pdflatex",
+            std::path::Path::new("."),
+            "main.tex",
+        );
+        assert!(ordinary.get("errorCode").is_none());
+    }
     #[test]
     fn prepared_package_action_expires_when_policy_or_distribution_changes() {
         let mut settings = crate::config::UserSettings {

@@ -6,6 +6,7 @@ const codeMessages: Record<string, Key> = {
   ZOTERO_INVALID_RESPONSE: "zoteroUnavailableDetail",
   ZOTERO_INVALID_QUERY: "zoteroQueryTooLong",
   NO_TEX_DISTRIBUTION: "setupTexDetail",
+  MIKTEX_PERL_MISSING: "miktexPerlMissing",
   PROJECT_UNTRUSTED: "trustDetail",
   LSP_UNAVAILABLE: "serviceUnavailable",
   UPDATE_NOT_CONFIGURED: "updateUnconfigured",

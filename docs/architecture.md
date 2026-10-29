@@ -115,6 +115,7 @@ interface BuildEvent {
   profileId: string;
   state: "queued" | "running" | "succeeded" | "failed" | "canceled" | "superseded";
   artifactId?: string;
+  errorCode?: string; // stable failure code, when a specific cause is known
   message?: string;
 }
 
@@ -148,7 +149,7 @@ The corresponding events include `treeChanged`, `externalDocumentChanged`, `buil
 
 Document saves use a revision precondition: if the on-disk version changed since read, the backend returns `EXTERNAL_CHANGE` with both versions instead of overwriting. Reviewed multi-file edits validate all preconditions, stage changes, and either commit every file or leave the originals intact. The backend refuses workspace-relative paths that resolve outside the folder for ordinary file operations; explicit external resources require a separate user selection.
 
-Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `PACKAGE_INSTALL_DENIED`, `PACKAGE_INSTALL_FAILED`, `PROJECT_UNTRUSTED`, `PATH_OUTSIDE_WORKSPACE`, `EXTERNAL_CHANGE`, `BUILD_FAILED`, `BUILD_CANCELED`, `STALE_BUILD`, `LSP_UNAVAILABLE`, `ZOTERO_UNAVAILABLE`, `THEME_INVALID`, and `UPDATE_SIGNATURE_INVALID`. Errors retain technical logs for inspection and offer a localized next action.
+Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `MIKTEX_PERL_MISSING`, `PACKAGE_INSTALL_DENIED`, `PACKAGE_INSTALL_FAILED`, `PROJECT_UNTRUSTED`, `PATH_OUTSIDE_WORKSPACE`, `EXTERNAL_CHANGE`, `BUILD_FAILED`, `BUILD_CANCELED`, `STALE_BUILD`, `LSP_UNAVAILABLE`, `ZOTERO_UNAVAILABLE`, `THEME_INVALID`, and `UPDATE_SIGNATURE_INVALID`. `MIKTEX_PERL_MISSING` is emitted only for a failed built-in MiKTeX latexmk PDF build when MiKTeX reports that Perl is unavailable as its script engine. Errors retain technical logs for inspection and offer a localized next action.
 
 ## Build and preview data flow
 

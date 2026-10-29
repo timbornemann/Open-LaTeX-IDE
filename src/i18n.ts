@@ -59,6 +59,8 @@ const en = {
   buildRunning: "Build running",
   buildSucceeded: "Build succeeded",
   buildFailed: "Build failed",
+  miktexPerlMissing:
+    "MiKTeX's latexmk needs Perl. Install Perl (for example, Strawberry Perl) or add the folder containing an existing perl.exe to PATH. Restart the IDE and any app used to launch it, then retry Build PDF.",
   buildCanceled: "Build canceled",
   buildSuperseded: "Build superseded",
   statusStale: "Preview is from an earlier successful build",
@@ -217,6 +219,8 @@ const de: Record<keyof typeof en, string> = {
   buildRunning: "Build läuft",
   buildSucceeded: "Build erfolgreich",
   buildFailed: "Build fehlgeschlagen",
+  miktexPerlMissing:
+    "MiKTeX benötigt Perl für latexmk. Installiere Perl (z. B. Strawberry Perl) oder füge den Ordner einer vorhandenen perl.exe zu PATH hinzu. Starte die IDE und die App, die sie öffnet, neu und versuche den PDF-Build erneut.",
   buildCanceled: "Build abgebrochen",
   buildSuperseded: "Build überholt",
   statusStale: "Vorschau stammt aus einem früheren erfolgreichen Build",

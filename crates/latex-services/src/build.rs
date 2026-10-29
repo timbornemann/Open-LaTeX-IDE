@@ -91,6 +91,8 @@ pub struct BuildResult {
     pub diagnostics: Vec<Diagnostic>,
     pub log: String,
     pub error: Option<String>,
+    #[serde(default)]
+    pub error_code: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildLogChunk {
@@ -233,6 +235,7 @@ impl BuildCoordinator {
                         diagnostics: vec![],
                         log: String::new(),
                         error: None,
+                        error_code: None,
                     });
                 }
                 let next = schedule
@@ -620,6 +623,7 @@ impl BuildCoordinator {
             }
         }
         drop(schedule);
+        let error_code = build_failure_code(state, &distribution.kind, &request.profile, &log);
         Ok(BuildResult {
             build_id: id,
             revision: request.revision,
@@ -640,8 +644,42 @@ impl BuildCoordinator {
             } else {
                 None
             },
+            error_code,
         })
     }
+}
+
+fn build_failure_code(
+    state: BuildState,
+    distribution: &DistributionKind,
+    profile: &BuildProfile,
+    log: &str,
+) -> Option<String> {
+    (state == BuildState::Failed
+        && *distribution == DistributionKind::Miktex
+        && matches!(profile, BuildProfile::Latexmk { .. })
+        && missing_miktex_latexmk_perl(log))
+    .then(|| "MIKTEX_PERL_MISSING".into())
+}
+
+fn missing_miktex_latexmk_perl(log: &str) -> bool {
+    log.lines().any(|line| {
+        let lower = line.trim().to_ascii_lowercase();
+        let Some(message) = lower.strip_prefix("miktex ") else {
+            return false;
+        };
+        if !(message.contains("could not find the script engine")
+            || message.contains("could not find script engine"))
+            || !message.contains("required to execute")
+        {
+            return false;
+        }
+        let words: Vec<_> = message
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        words.contains(&"perl") && words.contains(&"latexmk")
+    })
 }
 fn competing_tex_bin(candidate: &Path, selected: &Path) -> bool {
     if candidate
@@ -1273,6 +1311,85 @@ fn parse_file_line_error(line: &str) -> Option<(String, u32, String)> {
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    #[test]
+    fn missing_perl_code_is_specific_to_failed_miktex_latexmk() {
+        let profile = BuildProfile::Latexmk {
+            engine: PdfEngine::Pdflatex,
+            shell_escape: false,
+            use_project_rc: false,
+        };
+        for log in [
+            "MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'.",
+            "MiKTeX could not find the script engine \"perl.exe\" which is required to execute \"latexmk.exe\".",
+            "MiKTeX could not find the script engine perl which is required to execute latexmk.",
+            "Entschuldigung, aber latexmk.exe ist aus dem folgenden Grund fehlgeschlagen:\n\n  MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'.\n\nAbhilfe:\n\n  Make sure 'perl' is installed on your system.",
+            "Sorry, but latexmk.exe did not succeed for the following reason:\n\n  MiKTeX could not find the script engine \"perl.exe\" which is required to execute \"latexmk.exe\".",
+            "MiKTeX startup warning about configuration\n\n  MiKTeX could not find the script engine perl which is required to execute latexmk.",
+        ] {
+            assert_eq!(
+                build_failure_code(BuildState::Failed, &DistributionKind::Miktex, &profile, log),
+                Some("MIKTEX_PERL_MISSING".into())
+            );
+        }
+        let log = "MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'.";
+        assert_eq!(
+            build_failure_code(
+                BuildState::Succeeded,
+                &DistributionKind::Miktex,
+                &profile,
+                log
+            ),
+            None
+        );
+        assert_eq!(
+            build_failure_code(
+                BuildState::Failed,
+                &DistributionKind::TexLive,
+                &profile,
+                log
+            ),
+            None
+        );
+        assert_eq!(
+            build_failure_code(
+                BuildState::Failed,
+                &DistributionKind::TinyTex,
+                &profile,
+                log
+            ),
+            None
+        );
+        let custom = BuildProfile::Custom {
+            executable: "latexindent".into(),
+            args: vec![],
+            working_directory: ".".into(),
+            environment: HashMap::new(),
+            output_path: "output.pdf".into(),
+        };
+        assert_eq!(
+            build_failure_code(BuildState::Failed, &DistributionKind::Miktex, &custom, log),
+            None
+        );
+        assert_eq!(
+            build_failure_code(
+                BuildState::Failed,
+                &DistributionKind::Miktex,
+                &profile,
+                "! LaTeX Error: MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'."
+            ),
+            None
+        );
+        assert_eq!(
+            build_failure_code(
+                BuildState::Failed,
+                &DistributionKind::Miktex,
+                &profile,
+                "MiKTeX could not find the script engine 'perl' which is required to execute 'latexindent'."
+            ),
+            None
+        );
+    }
     #[cfg(windows)]
     #[test]
     fn built_in_path_excludes_competing_tex_helper() {
