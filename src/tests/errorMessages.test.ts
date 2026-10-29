@@ -41,7 +41,7 @@ describe("native error presentation", () => {
       "perl.exe",
     );
     expect(displayErrorCode("MIKTEX_PERL_MISSING", "de")).toContain(
-      "Starte die IDE",
+      "Versuche den PDF-Build erneut",
     );
   });
 

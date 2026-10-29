@@ -433,6 +433,8 @@ impl BuildCoordinator {
             distribution,
             &workspace,
             matches!(&request.profile, BuildProfile::Custom { .. }),
+            matches!(&request.profile, BuildProfile::Latexmk { .. })
+                && distribution.kind == DistributionKind::Miktex,
             std::env::var_os("PATH").as_deref(),
         )?;
         command
@@ -706,20 +708,17 @@ fn configure_process_environment(
     distribution: &Distribution,
     workspace: &Path,
     custom: bool,
+    miktex_latexmk: bool,
     existing_path: Option<&std::ffi::OsStr>,
 ) -> Result<(), ServiceError> {
-    let mut paths = vec![native_path(&distribution.bin_dir)];
-    if let Some(existing) = existing_path {
-        paths.extend(std::env::split_paths(existing).filter(|path| {
-            custom
-                || (path.is_absolute()
-                    && !path
-                        .canonicalize()
-                        .ok()
-                        .is_some_and(|resolved| resolved.starts_with(workspace))
-                    && !competing_tex_bin(path, &distribution.bin_dir))
-        }));
-    }
+    let paths = build_path_entries(
+        distribution,
+        workspace,
+        custom,
+        miktex_latexmk,
+        existing_path,
+        registered_windows_paths,
+    );
     command.env(
         "PATH",
         std::env::join_paths(paths)
@@ -729,6 +728,146 @@ fn configure_process_environment(
         command.env("NoDefaultCurrentDirectoryInExePath", "1");
     }
     Ok(())
+}
+
+fn build_path_entries(
+    distribution: &Distribution,
+    workspace: &Path,
+    custom: bool,
+    miktex_latexmk: bool,
+    existing_path: Option<&std::ffi::OsStr>,
+    registered_paths: impl FnOnce() -> Vec<std::ffi::OsString>,
+) -> Vec<PathBuf> {
+    let workspace = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_path_buf());
+    let mut paths = vec![native_path(&distribution.bin_dir)];
+    if let Some(existing) = existing_path {
+        paths.extend(std::env::split_paths(existing).filter(|path| {
+            custom
+                || (path.is_absolute()
+                    && !path
+                        .canonicalize()
+                        .ok()
+                        .is_some_and(|resolved| resolved.starts_with(&workspace))
+                    && !competing_tex_bin(path, &distribution.bin_dir))
+        }));
+    }
+    if miktex_latexmk && !custom && !paths.iter().any(|path| safe_perl_exe(path, &workspace)) {
+        if let Some(path) = registered_paths()
+            .into_iter()
+            .flat_map(|raw| std::env::split_paths(&raw).collect::<Vec<_>>())
+            .find_map(|path| registered_perl_directory(&path, distribution, &workspace))
+        {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn registered_perl_directory(
+    path: &Path,
+    distribution: &Distribution,
+    workspace: &Path,
+) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let resolved = path.canonicalize().ok()?;
+    if resolved.starts_with(workspace)
+        || competing_tex_bin(&resolved, &distribution.bin_dir)
+        || !safe_perl_exe(&resolved, workspace)
+    {
+        return None;
+    }
+    Some(native_path(&resolved))
+}
+
+#[cfg(windows)]
+fn registered_windows_paths() -> Vec<std::ffi::OsString> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    [
+        (
+            HKEY_LOCAL_MACHINE,
+            "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+        ),
+        (HKEY_CURRENT_USER, "Environment"),
+    ]
+    .into_iter()
+    .filter_map(|(root, key)| registered_path(root, key))
+    .collect()
+}
+
+#[cfg(not(windows))]
+fn registered_windows_paths() -> Vec<std::ffi::OsString> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn registered_path(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+) -> Option<std::ffi::OsString> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::{
+        Foundation::ERROR_SUCCESS,
+        System::Registry::{RegGetValueW, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ},
+    };
+    let key: Vec<u16> = std::ffi::OsStr::new(key)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let value: Vec<u16> = std::ffi::OsStr::new("Path")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    let mut bytes = 0u32;
+    if unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            value.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut bytes,
+        )
+    } != ERROR_SUCCESS
+        || bytes == 0
+        || bytes > 128 * 1024
+        || !bytes.is_multiple_of(2)
+    {
+        return None;
+    }
+    let mut wide = vec![0u16; bytes as usize / 2];
+    if unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            value.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            wide.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    } != ERROR_SUCCESS
+        || bytes as usize > wide.len() * 2
+        || !bytes.is_multiple_of(2)
+    {
+        return None;
+    }
+    wide.truncate(bytes as usize / 2);
+    let end = wide.iter().position(|unit| *unit == 0)?;
+    Some(std::ffi::OsString::from_wide(&wide[..end]))
+}
+
+fn safe_perl_exe(directory: &Path, workspace: &Path) -> bool {
+    directory
+        .join("perl.exe")
+        .canonicalize()
+        .ok()
+        .is_some_and(|perl| perl.is_file() && !perl.starts_with(workspace))
 }
 
 fn ensure_nested_miktex_installer_policy(
@@ -1392,6 +1531,116 @@ mod path_tests {
     }
     #[cfg(windows)]
     #[test]
+    fn miktex_latexmk_recovers_only_safe_registered_perl_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let selected = root.path().join("miktex");
+        let workspace = root.path().join("workspace");
+        let inherited = root.path().join("inherited");
+        let competing = root.path().join("other-tex");
+        let registered = root.path().join("registered-perl");
+        let ignored = root.path().join("later-perl");
+        for path in [
+            &selected,
+            &workspace,
+            &inherited,
+            &competing,
+            &registered,
+            &ignored,
+        ] {
+            fs::create_dir(path).unwrap();
+        }
+        for path in [&workspace, &competing, &registered, &ignored] {
+            fs::write(path.join("perl.exe"), b"fixture").unwrap();
+        }
+        fs::write(competing.join("pdflatex.exe"), b"fixture").unwrap();
+        let distribution = Distribution {
+            kind: DistributionKind::Miktex,
+            bin_dir: selected.clone(),
+            programs: HashMap::new(),
+            version: "fixture".into(),
+        };
+        let inherited_path = std::env::join_paths([inherited.clone(), workspace.clone()]).unwrap();
+        let registered_path = std::env::join_paths([
+            PathBuf::new(),
+            PathBuf::from("."),
+            workspace.clone(),
+            workspace.join("..").join("workspace"),
+            competing.clone(),
+            registered.clone(),
+            ignored.clone(),
+        ])
+        .unwrap();
+        let paths = build_path_entries(
+            &distribution,
+            &workspace,
+            false,
+            true,
+            Some(&inherited_path),
+            || vec![registered_path],
+        );
+        assert_eq!(
+            paths,
+            vec![
+                selected,
+                inherited,
+                native_path(&registered.canonicalize().unwrap())
+            ]
+        );
+        assert!(registered_perl_directory(Path::new(""), &distribution, &workspace).is_none());
+        assert!(registered_perl_directory(Path::new("."), &distribution, &workspace).is_none());
+        assert!(registered_perl_directory(
+            &workspace.join("..").join("workspace"),
+            &distribution,
+            &workspace.canonicalize().unwrap(),
+        )
+        .is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn inherited_perl_precedes_registry_and_custom_or_other_profiles_skip_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let selected = root.path().join("selected");
+        let inherited = root.path().join("inherited-perl");
+        let workspace = root.path().join("workspace");
+        for path in [&selected, &inherited, &workspace] {
+            fs::create_dir(path).unwrap();
+        }
+        fs::write(inherited.join("perl.exe"), b"fixture").unwrap();
+        let distribution = Distribution {
+            kind: DistributionKind::Miktex,
+            bin_dir: selected.clone(),
+            programs: HashMap::new(),
+            version: "fixture".into(),
+        };
+        let inherited_path = std::env::join_paths([inherited.clone()]).unwrap();
+        assert_eq!(
+            build_path_entries(
+                &distribution,
+                &workspace,
+                false,
+                true,
+                Some(&inherited_path),
+                || panic!("registered PATH must not be read when inherited Perl works"),
+            ),
+            vec![selected.clone(), inherited]
+        );
+        assert_eq!(
+            build_path_entries(&distribution, &workspace, true, true, None, || panic!(
+                "custom profiles must not read registered PATH"
+            )),
+            vec![selected.clone()]
+        );
+        assert_eq!(
+            build_path_entries(&distribution, &workspace, false, false, None, || panic!(
+                "other built-in profiles must not read registered PATH"
+            )),
+            vec![selected]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn built_in_path_excludes_competing_tex_helper() {
         let root = tempfile::tempdir().unwrap();
         let selected = root.path().join("selected");
@@ -1433,8 +1682,17 @@ mod path_tests {
             version: "fake".into(),
         };
         let mut command = Command::new("cmd");
-        configure_process_environment(&mut command, &distribution, &workspace, false, Some(&path))
-            .unwrap();
+        let process_path = std::env::var_os("PATH");
+        configure_process_environment(
+            &mut command,
+            &distribution,
+            &workspace,
+            false,
+            false,
+            Some(&path),
+        )
+        .unwrap();
+        assert_eq!(std::env::var_os("PATH"), process_path);
         let status = command
             .args(["/C", "dvipng"])
             .current_dir(&workspace)

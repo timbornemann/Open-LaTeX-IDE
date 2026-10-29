@@ -176,7 +176,8 @@ pub struct PackageAction {
 }
 
 pub fn missing_package(log: &str) -> Option<String> {
-    for line in log.lines() {
+    let mut lines = log.lines().peekable();
+    while let Some(line) = lines.next() {
         if let Some(part) = line.trim().strip_prefix("! LaTeX Error: File `") {
             return part.split(['`', '\'']).next().map(str::to_owned);
         }
@@ -184,13 +185,38 @@ pub fn missing_package(log: &str) -> Option<String> {
             return part.split('\'').next().map(str::to_owned);
         }
         if let Some((_, option)) = line.split_once("Package babel Error: Unknown option '") {
-            let name = option.split('\'').next()?;
-            if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                return Some(format!("{name}.ldf"));
+            if let Some(package) = valid_babel_option(option) {
+                return Some(package);
+            }
+        }
+        if let Some(next) = lines.peek() {
+            let current = line.trim_end();
+            let next = next.trim_start();
+            for split in 1.."Package".len() {
+                let Some(prefix) = current.strip_suffix(&"Package"[..split]) else {
+                    continue;
+                };
+                if !matches!(prefix.trim_end().chars().last(), Some(':' | '!')) {
+                    continue;
+                }
+                if let Some(option) = next
+                    .strip_prefix(&"Package"[split..])
+                    .and_then(|rest| rest.strip_prefix(" babel Error: Unknown option '"))
+                {
+                    if let Some(package) = valid_babel_option(option) {
+                        return Some(package);
+                    }
+                }
             }
         }
     }
     None
+}
+
+fn valid_babel_option(option: &str) -> Option<String> {
+    let name = option.split('\'').next()?;
+    (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .then(|| format!("{name}.ldf"))
 }
 
 pub fn package_action(

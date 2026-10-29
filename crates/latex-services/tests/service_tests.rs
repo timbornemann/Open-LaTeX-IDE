@@ -213,6 +213,27 @@ fn parsing_missing_package_and_diagnostics() {
 }
 
 #[test]
+fn wrapped_babel_error_identifies_only_safe_missing_language_files() {
+    let wrapped = "C:\\Fixture\\tex\\generic\\babel\\babel.sty:4459: Pa\nckage babel Error: Unknown option 'ngerman'. Either you misspelled it\n";
+    assert_eq!(missing_package(wrapped), Some("ngerman.ldf".into()));
+    let windows_wrapped =
+        "C:\\Fixture\\babel.sty:4459: Pac\r\nkage babel Error: Unknown option 'ngerman'.\r\n";
+    assert_eq!(missing_package(windows_wrapped), Some("ngerman.ldf".into()));
+    assert_eq!(
+        missing_package("ordinary source text Pa\nckage babel Error: Unknown option 'ngerman'."),
+        None
+    );
+    assert_eq!(
+        missing_package("C:\\Fixture\\babel.sty:4459: Pa\nckage babel Error: Unknown option 'ngerman/../../other'."),
+        None
+    );
+    assert_eq!(
+        missing_package("C:\\Fixture\\babel.sty:4459: Pa\nckage unrelated error"),
+        None
+    );
+}
+
+#[test]
 fn assistant_is_pure_and_collision_is_detected() {
     let source = "\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}";
     let plan = plan_assistant(AssistantKind::Index, "main.tex", source).unwrap();
@@ -529,6 +550,62 @@ fn real_tinytex_pdf_when_installed() {
             result.log
         );
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn required_miktex_registered_perl_fallback() {
+    if std::env::var("OPEN_LATEX_REQUIRE_REGISTERED_PERL_FALLBACK")
+        .ok()
+        .as_deref()
+        != Some("1")
+    {
+        eprintln!("SKIPPED registered Perl fallback; set OPEN_LATEX_REQUIRE_REGISTERED_PERL_FALLBACK=1 and OPEN_LATEX_TEST_TEX_BIN");
+        return;
+    }
+    let bin = PathBuf::from(
+        std::env::var("OPEN_LATEX_TEST_TEX_BIN").expect("OPEN_LATEX_TEST_TEX_BIN required"),
+    );
+    let distribution = detect_distributions(Some(&bin))
+        .into_iter()
+        .find(|item| item.bin_dir == bin.canonicalize().unwrap())
+        .expect("Selected MiKTeX distribution not detected");
+    assert_eq!(distribution.kind, DistributionKind::Miktex);
+    distribution.program("latexmk").expect("latexmk missing");
+    distribution.program("pdflatex").expect("pdflatex missing");
+    assert!(
+        std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).all(|dir| !dir.join("perl.exe").is_file()))
+            .unwrap_or(true),
+        "Inherited PATH must not already contain a Perl executable"
+    );
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(
+        workspace.path().join("main.tex"),
+        "\\documentclass{article}\n\\begin{document}Registered Perl fallback\\end{document}\n",
+    )
+    .unwrap();
+    let result = BuildCoordinator::new()
+        .build(
+            BuildRequest {
+                workspace: workspace.path().into(),
+                main_document: "main.tex".into(),
+                target: BuildTarget::Pdf,
+                profile: BuildProfile::Latexmk {
+                    engine: PdfEngine::Pdflatex,
+                    shell_escape: false,
+                    use_project_rc: false,
+                },
+                revision: 1,
+                package_mode: PackageMode::Never,
+                trusted_fingerprint: None,
+                output_directory: None,
+            },
+            &distribution,
+        )
+        .unwrap();
+    assert_eq!(result.state, BuildState::Succeeded, "{}", result.log);
+    assert!(result.artifact.unwrap().path.is_file());
 }
 
 #[cfg(windows)]
