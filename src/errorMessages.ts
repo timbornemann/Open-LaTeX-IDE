@@ -1,0 +1,47 @@
+import { asAppError } from "./bridge";
+import { t, type Key, type Language } from "./i18n";
+
+const codeMessages: Record<string, Key> = {
+  ZOTERO_UNAVAILABLE: "zoteroUnavailableDetail",
+  ZOTERO_INVALID_RESPONSE: "zoteroUnavailableDetail",
+  ZOTERO_INVALID_QUERY: "zoteroQueryTooLong",
+  NO_TEX_DISTRIBUTION: "setupTexDetail",
+  PROJECT_UNTRUSTED: "trustDetail",
+  LSP_UNAVAILABLE: "serviceUnavailable",
+  UPDATE_NOT_CONFIGURED: "updateUnconfigured",
+  UPDATE_FAILED: "updateOffline",
+  SYNCTEX_FAILED: "syncUnavailable",
+  SYNCTEX_TIMEOUT: "syncTimedOut",
+  SYNCTEX_OUTPUT_LIMIT: "syncOutputLimit",
+  FORMAT_TIMEOUT: "formatTimedOut",
+  FORMAT_OUTPUT_LIMIT: "formatOutputLimit",
+  FORMAT_INPUT_LIMIT: "formatInputLimit",
+  STALE_BUILD: "statusStale",
+  EXTERNAL_CHANGE: "externalConflict",
+  CONFIG_INVALID: "operationFailed",
+  PRINT_UNAVAILABLE: "operationFailed",
+  PACKAGE_POLICY_UNSAFE: "packagePolicyUnsafe",
+  PACKAGE_INSTALL_CANCELED: "packageInstallCanceled",
+  PACKAGE_INSTALL_FAILED: "packageInstallFailed",
+  PACKAGE_ACTION_STALE: "packageActionStale",
+};
+
+/** Stable host codes are the primary user message; raw host details belong in logs. */
+export function displayAppError(
+  error: unknown,
+  language: Language,
+  fallback: Key = "operationFailed",
+): string {
+  const appError = asAppError(error);
+  const key = codeMessages[appError.code] ?? fallback;
+  return appError.code === "UNKNOWN"
+    ? t(language, key)
+    : `${t(language, key)} (${appError.code})`;
+}
+
+export function displayErrorCode(code: string, language: Language): string {
+  return displayAppError(
+    { code, localizationKey: "operationFailed", retryable: false },
+    language,
+  );
+}

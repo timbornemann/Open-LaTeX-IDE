@@ -1,0 +1,2052 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  api,
+  asAppError,
+  type Artifact,
+  type BuildEvent,
+  type BuildReason,
+  type BuildTarget,
+  type Diagnostic,
+  type DocumentData,
+  type ReviewedChange,
+  type TreeEntry,
+  type UserSettings,
+  type Workspace,
+  onNative,
+} from "./bridge";
+import {
+  normalizeBuildDiagnostics,
+  normalizeLspDiagnostics,
+} from "./diagnostics";
+import { t } from "./i18n";
+import { displayAppError, displayErrorCode } from "./errorMessages";
+
+export type OpenDocument = DocumentData & {
+  dirty: boolean;
+  editVersion: number;
+  conflict?: { diskContent: string; diskRevision: string };
+  recovered?: boolean;
+};
+export type Review = {
+  title: string;
+  changes: ReviewedChange[];
+  warnings?: string[];
+  apply: () => Promise<void>;
+};
+export type MissingRecovery = {
+  path: string;
+  content: string;
+  savedAt: string;
+};
+
+type BuildLogEvent = {
+  workspaceId: string;
+  buildId: string;
+  workspaceRevision: number;
+  stream: "stdout" | "stderr";
+  text: string;
+  truncated: boolean;
+  sequence?: number;
+};
+
+type EarlyBuildActivity = {
+  workspaceRevision: number;
+  target?: BuildTarget;
+  progress?: BuildEvent;
+  finished?: BuildEvent;
+  log: string;
+  logSequence: number;
+  needsSnapshot?: boolean;
+};
+
+function terminalBuild(state: BuildEvent["state"]): boolean {
+  return ["succeeded", "failed", "canceled", "superseded"].includes(state);
+}
+
+function buildProgressRank(state: BuildEvent["state"]): number {
+  return state === "queued" ? 0 : state === "running" ? 1 : 2;
+}
+
+function earlyActivity(
+  activity: Record<string, EarlyBuildActivity>,
+  buildId: string,
+  workspaceRevision: number,
+  target?: BuildTarget,
+): EarlyBuildActivity {
+  const existing = activity[buildId];
+  if (existing && existing.workspaceRevision === workspaceRevision) {
+    if (target) existing.target = target;
+    return existing;
+  }
+  const created = { workspaceRevision, target, log: "", logSequence: 0 };
+  activity[buildId] = created;
+  const ids = Object.keys(activity);
+  if (ids.length > 8) delete activity[ids[0]];
+  return created;
+}
+
+export function useWorkspace(
+  settings: UserSettings,
+  report: (message: string) => void,
+) {
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [tree, setTree] = useState<TreeEntry[]>([]);
+  const [treeLoading, setTreeLoading] = useState<Record<string, boolean>>({});
+  const loadedDirectories = useRef(new Set<string>());
+  const loadingDirectories = useRef(new Set<string>());
+  const treeRequests = useRef<Record<string, number>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({
+    "": true,
+  });
+  const [documents, setDocuments] = useState<Record<string, OpenDocument>>({});
+  const [missingRecovery, setMissingRecovery] = useState<MissingRecovery[]>([]);
+  const missingRecoveryPaths = useRef(new Set<string>());
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [builds, setBuilds] = useState<
+    Partial<Record<BuildTarget, BuildEvent>>
+  >({});
+  const [logs, setLogs] = useState<Partial<Record<BuildTarget, string>>>({});
+  const [artifacts, setArtifacts] = useState<
+    Partial<Record<BuildTarget, Artifact>>
+  >({});
+  const [review, setReview] = useState<Review | null>(null);
+  const [buildSaveRequest, setBuildSaveRequest] = useState<BuildTarget | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [trustRequest, setTrustRequest] = useState<{
+    request: {
+      workspaceId: string;
+      mainDocument: string;
+      target: BuildTarget;
+      profileId: string;
+      reason: BuildReason;
+      workspaceRevision: number;
+    };
+    fingerprint: string;
+    reviewText: string;
+  } | null>(null);
+  const [packageRequest, setPackageRequest] = useState<{
+    workspaceId: string;
+    packageName: string;
+    token: string;
+    manualInstruction: string;
+    target: BuildTarget;
+    canInstall: boolean;
+    installLog?: string;
+    installTruncated?: boolean;
+  } | null>(null);
+  const [packageInstall, setPackageInstall] = useState<{
+    workspaceId: string;
+    token: string;
+    packageName: string;
+    log: string;
+    truncated: boolean;
+    canceling: boolean;
+  } | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<BuildTarget>("pdf");
+  const previewTargetRef = useRef<BuildTarget>("pdf");
+  previewTargetRef.current = previewTarget;
+  const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const recoveryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>(
+    {},
+  );
+  const recoveryPending = useRef<
+    Record<string, { workspaceId: string; content: string }>
+  >({});
+  const recoveryWrites = useRef<Partial<Record<string, Promise<void>>>>({});
+  const editVersions = useRef<Record<string, number>>({});
+  const diskRevisions = useRef<Record<string, string>>({});
+  const lspVersions = useRef<Record<string, number>>({});
+  const lspTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const sessionEpoch = useRef(0);
+  const pendingSaves = useRef<Partial<Record<string, Promise<void>>>>({});
+  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const buildRequests = useRef<Record<BuildTarget, number>>({
+    pdf: 0,
+    html: 0,
+  });
+  const activeBuildIds = useRef<Partial<Record<BuildTarget, string>>>({});
+  const pendingBuildRequests = useRef<Record<BuildTarget, boolean>>({
+    pdf: false,
+    html: false,
+  });
+  const pendingBuildRevisions = useRef<Partial<Record<BuildTarget, number>>>({});
+  const activeBuildRevisions = useRef<Partial<Record<BuildTarget, number>>>({});
+  const earlyBuildActivity = useRef<Record<string, EarlyBuildActivity>>({});
+  const logCursors = useRef<
+    Partial<Record<BuildTarget, { buildId: string; revision: number; sequence: number }>>
+  >({});
+  const logRefreshes = useRef(new Set<string>());
+  const handleFinished = useRef<(event: BuildEvent) => void>(() => {});
+  const artifactRequests = useRef<Record<BuildTarget, number>>({
+    pdf: 0,
+    html: 0,
+  });
+  const artifactStale = useRef<Record<BuildTarget, boolean>>({
+    pdf: false,
+    html: false,
+  });
+  const successfulBuildIds = useRef<Partial<Record<BuildTarget, string>>>({});
+  const processedBuildIds = useRef<Set<string>>(new Set());
+
+  const markArtifactStale = useCallback((target?: BuildTarget) => {
+    const targets: BuildTarget[] = target ? [target] : ["pdf", "html"];
+    for (const item of targets) artifactStale.current[item] = true;
+    setArtifacts((old) => {
+      const next = { ...old };
+      for (const item of targets)
+        if (next[item]) next[item] = { ...next[item]!, stale: true };
+      return next;
+    });
+  }, []);
+
+  const applyLogSnapshot = useCallback(
+    (
+      target: BuildTarget,
+      buildId: string,
+      revision: number,
+      log: string,
+      sequence?: number,
+    ) => {
+      const cursor = logCursors.current[target];
+      if (
+        !cursor ||
+        cursor.buildId !== buildId ||
+        cursor.revision !== revision ||
+        typeof sequence !== "number" ||
+        sequence < cursor.sequence
+      )
+        return;
+      cursor.sequence = sequence;
+      setLogs((old) => ({ ...old, [target]: log }));
+    },
+    [],
+  );
+
+  const flushRecovery = useCallback(async (path: string): Promise<void> => {
+    clearTimeout(recoveryTimers.current[path]);
+    delete recoveryTimers.current[path];
+    const pending = recoveryPending.current[path];
+    if (!pending) {
+      await recoveryWrites.current[path];
+      return;
+    }
+    delete recoveryPending.current[path];
+    const previous = recoveryWrites.current[path];
+    const task = (previous ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => api.storeRecovery(pending.workspaceId, path, pending.content))
+      .then(() => undefined);
+    recoveryWrites.current[path] = task;
+    try {
+      await task;
+    } finally {
+      if (recoveryWrites.current[path] === task)
+        delete recoveryWrites.current[path];
+    }
+  }, []);
+
+  const dropRecovery = useCallback(async (path: string): Promise<void> => {
+    clearTimeout(recoveryTimers.current[path]);
+    delete recoveryTimers.current[path];
+    delete recoveryPending.current[path];
+    await recoveryWrites.current[path];
+  }, []);
+
+  const refreshTree = useCallback(
+    async (directory = "") => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      const epoch = sessionEpoch.current;
+      try {
+        const directories = directory
+          ? [directory]
+          : [
+              "",
+              ...Object.keys(expanded).filter((path) => path && expanded[path]),
+            ];
+        for (const folder of directories) {
+          const request = (treeRequests.current[folder] ?? 0) + 1;
+          treeRequests.current[folder] = request;
+          loadingDirectories.current.add(folder);
+          setTreeLoading((old) => ({ ...old, [folder]: true }));
+          const entries: TreeEntry[] = [];
+          let cursor: number | null = 0;
+          try {
+            while (cursor !== null) {
+              const page = await api.listTree(w.workspaceId, folder, cursor);
+              if (
+                workspaceRef.current?.workspaceId !== w.workspaceId ||
+                sessionEpoch.current !== epoch ||
+                treeRequests.current[folder] !== request
+              )
+                return;
+              entries.push(...page.entries);
+              cursor = page.nextCursor;
+              const snapshot = [...entries];
+              setTree((old) => [
+                ...old.filter((item) =>
+                  folder
+                    ? !item.path.startsWith(`${folder}/`)
+                    : item.path.includes("/"),
+                ),
+                ...snapshot,
+              ]);
+            }
+            loadedDirectories.current.add(folder);
+          } finally {
+            if (treeRequests.current[folder] === request) {
+              loadingDirectories.current.delete(folder);
+              setTreeLoading((old) => ({ ...old, [folder]: false }));
+            }
+          }
+        }
+      } catch (error) {
+        if (sessionEpoch.current === epoch)
+          report(displayAppError(error, settings.language));
+      }
+    },
+    [report, expanded, settings.language],
+  );
+  const ensureTree = useCallback(
+    async (directory: string) => {
+      if (
+        loadedDirectories.current.has(directory) ||
+        loadingDirectories.current.has(directory)
+      )
+        return;
+      await refreshTree(directory);
+    },
+    [refreshTree],
+  );
+  const cancelTreeLoad = useCallback((directory: string) => {
+    if (!loadingDirectories.current.has(directory)) return;
+    treeRequests.current[directory] =
+      (treeRequests.current[directory] ?? 0) + 1;
+    loadingDirectories.current.delete(directory);
+    setTreeLoading((old) => ({ ...old, [directory]: false }));
+  }, []);
+
+  const loadWorkspace = useCallback(
+    async (w: Workspace) => {
+      await Promise.all(
+        Object.keys(recoveryPending.current).map(flushRecovery),
+      );
+      await Promise.all(Object.values(recoveryWrites.current));
+      sessionEpoch.current += 1;
+      const epoch = sessionEpoch.current;
+      Object.values(saveTimers.current).forEach(clearTimeout);
+      Object.values(lspTimers.current).forEach(clearTimeout);
+      if (previewTimer.current) clearTimeout(previewTimer.current);
+      saveTimers.current = {};
+      recoveryTimers.current = {};
+      recoveryPending.current = {};
+      recoveryWrites.current = {};
+      lspTimers.current = {};
+      pendingSaves.current = {};
+      activeBuildIds.current = {};
+      activeBuildRevisions.current = {};
+      pendingBuildRequests.current = { pdf: false, html: false };
+      pendingBuildRevisions.current = {};
+      earlyBuildActivity.current = {};
+      logCursors.current = {};
+      logRefreshes.current.clear();
+      buildRequests.current = { pdf: 0, html: 0 };
+      artifactRequests.current = { pdf: 0, html: 0 };
+      artifactStale.current = { pdf: false, html: false };
+      successfulBuildIds.current = {};
+      processedBuildIds.current.clear();
+      setWorkspace(w);
+      workspaceRef.current = w;
+      setTree([]);
+      loadedDirectories.current.clear();
+      loadingDirectories.current.clear();
+      treeRequests.current = {};
+      loadingDirectories.current.add("");
+      setTreeLoading({ "": true });
+      setExpanded({ "": true });
+      documentsRef.current = {};
+      setDocuments({});
+      setMissingRecovery([]);
+      missingRecoveryPaths.current.clear();
+      editVersions.current = {};
+      diskRevisions.current = {};
+      lspVersions.current = {};
+      setTabs([]);
+      setActive(null);
+      setDiagnostics([]);
+      setBuilds({});
+      setBuildSaveRequest(null);
+      setArtifacts({});
+      setTrustRequest(null);
+      setPackageRequest(null);
+      setPackageInstall(null);
+      try {
+        const firstPage = await api.listTree(w.workspaceId, "", 0);
+        if (
+          workspaceRef.current?.workspaceId !== w.workspaceId ||
+          sessionEpoch.current !== epoch
+        )
+          return;
+        const treeRequest = (treeRequests.current[""] ?? 0) + 1;
+        treeRequests.current[""] = treeRequest;
+        setTree(firstPage.entries);
+        void (async () => {
+          const entries = [...firstPage.entries];
+          let cursor = firstPage.nextCursor;
+          try {
+            while (cursor !== null) {
+              const page = await api.listTree(w.workspaceId, "", cursor);
+              if (
+                workspaceRef.current?.workspaceId !== w.workspaceId ||
+                sessionEpoch.current !== epoch ||
+                treeRequests.current[""] !== treeRequest
+              )
+                return;
+              entries.push(...page.entries);
+              setTree([...entries]);
+              cursor = page.nextCursor;
+            }
+            loadedDirectories.current.add("");
+          } catch (error) {
+            if (
+              sessionEpoch.current === epoch &&
+              treeRequests.current[""] === treeRequest
+            )
+              report(displayAppError(error, settings.language));
+          } finally {
+            if (
+              sessionEpoch.current === epoch &&
+              treeRequests.current[""] === treeRequest
+            ) {
+              loadingDirectories.current.delete("");
+              setTreeLoading((old) => ({ ...old, "": false }));
+            }
+          }
+        })();
+        const recovery = await api.listRecovery(w.workspaceId);
+        for (const item of recovery.buffers) {
+          try {
+            const disk = await api.readDocument(w.workspaceId, item.path);
+            if (
+              workspaceRef.current?.workspaceId !== w.workspaceId ||
+              sessionEpoch.current !== epoch
+            )
+              return;
+            editVersions.current[item.path] = 1;
+            diskRevisions.current[item.path] = disk.revision;
+            const recovered: OpenDocument = {
+              ...disk,
+              content: item.content,
+              dirty: true,
+              editVersion: 1,
+              recovered: true,
+              conflict:
+                item.content !== disk.content
+                  ? { diskContent: disk.content, diskRevision: disk.revision }
+                  : undefined,
+            };
+            documentsRef.current = {
+              ...documentsRef.current,
+              [item.path]: recovered,
+            };
+            setDocuments(documentsRef.current);
+            setTabs((old) =>
+              old.includes(item.path) ? old : [...old, item.path],
+            );
+            setActive(item.path);
+            lspVersions.current[item.path] = 1;
+            void api
+              .lspOpenDocument(
+                w.workspaceId,
+                item.path,
+                item.path.endsWith(".bib") ? "bibtex" : "latex",
+                item.content,
+                1,
+              )
+              .catch(() => {});
+          } catch (error) {
+            if (sessionEpoch.current !== epoch) return;
+            if (asAppError(error).code === "FILE_NOT_FOUND")
+              missingRecoveryPaths.current.add(item.path);
+            else report(displayAppError(error, settings.language));
+            setMissingRecovery((old) => [...old, item]);
+          }
+        }
+      } catch (error) {
+        if (sessionEpoch.current === epoch)
+          setTreeLoading((old) => ({ ...old, "": false }));
+        report(displayAppError(error, settings.language));
+      }
+    },
+    [report, flushRecovery, settings.language],
+  );
+
+  const openDocument = useCallback(
+    async (path: string): Promise<"opened" | "binary" | "error"> => {
+      const w = workspaceRef.current;
+      if (!w) return "error";
+      if (missingRecoveryPaths.current.has(path)) return "error";
+      const epoch = sessionEpoch.current;
+      if (!documentsRef.current[path]) {
+        try {
+          const data = await api.readDocument(w.workspaceId, path);
+          if (
+            workspaceRef.current?.workspaceId !== w.workspaceId ||
+            sessionEpoch.current !== epoch
+          )
+            return "error";
+          if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(data.content))
+            return "binary";
+          diskRevisions.current[path] = data.revision;
+          setDocuments((old) => ({
+            ...old,
+            [path]: { ...data, dirty: false, editVersion: 0 },
+          }));
+          lspVersions.current[path] = 1;
+          void api
+            .lspOpenDocument(
+              w.workspaceId,
+              path,
+              path.endsWith(".bib") ? "bibtex" : "latex",
+              data.content,
+              1,
+            )
+            .catch(() => {});
+        } catch (error) {
+          if (asAppError(error).code === "NOT_TEXT") return "binary";
+          report(displayAppError(error, settings.language));
+          return "error";
+        }
+      }
+      if (sessionEpoch.current !== epoch) return "error";
+      setTabs((old) => (old.includes(path) ? old : [...old, path]));
+      setActive(path);
+      return "opened";
+    },
+    [report, settings.language],
+  );
+  const restoreMissingRecovery = useCallback(
+    async (path: string, destination: string): Promise<string | null> => {
+      const w = workspaceRef.current;
+      const item = missingRecovery.find((candidate) => candidate.path === path);
+      if (!w || !item)
+        throw new Error(t(settings.language, "recoveryUnavailable"));
+      const epoch = sessionEpoch.current;
+      const newPath = destination.trim();
+      if (!newPath || newPath === path)
+        throw new Error(t(settings.language, "recoveryDifferentPath"));
+      await api.createEntry(w.workspaceId, newPath, "file", item.content);
+      if (sessionEpoch.current !== epoch) return null;
+      const opened = await openDocument(newPath);
+      if (opened !== "opened")
+        throw new Error(t(settings.language, "recoveryOpenFailed"));
+      await api.clearRecovery(w.workspaceId, path);
+      if (sessionEpoch.current !== epoch) return null;
+      missingRecoveryPaths.current.delete(path);
+      setMissingRecovery((old) =>
+        old.filter((candidate) => candidate.path !== path),
+      );
+      await refreshTree();
+      return newPath;
+    },
+    [missingRecovery, openDocument, refreshTree, settings.language],
+  );
+  const closeDocument = useCallback(
+    async (path: string, discardDirty = false): Promise<boolean> => {
+      if (pendingSaves.current[path]) {
+        report(t(settings.language, "waitForSave"));
+        return false;
+      }
+      const doc = documentsRef.current[path];
+      if (doc?.dirty && !discardDirty) return false;
+      clearTimeout(saveTimers.current[path]);
+      clearTimeout(lspTimers.current[path]);
+      const w = workspaceRef.current;
+      await dropRecovery(path);
+      if (w && doc?.dirty) await api.clearRecovery(w.workspaceId, path);
+      delete diskRevisions.current[path];
+      setTabs((old) => old.filter((item) => item !== path));
+      setActive((old) =>
+        old === path ? (tabs.find((item) => item !== path) ?? null) : old,
+      );
+      setDocuments((old) => {
+        const next = { ...old };
+        delete next[path];
+        return next;
+      });
+      if (w) void api.lspCloseDocument(w.workspaceId, path).catch(() => {});
+      return true;
+    },
+    [tabs, report, dropRecovery, settings.language],
+  );
+  const saveDocument = useCallback(
+    (path: string): Promise<void> => {
+      const prior = pendingSaves.current[path];
+      if (prior)
+        return prior.then(() =>
+          documentsRef.current[path]?.dirty ? saveDocument(path) : undefined,
+        );
+      const w = workspaceRef.current;
+      const doc = documentsRef.current[path];
+      if (!w || !doc?.dirty) return Promise.resolve();
+      const epoch = sessionEpoch.current;
+      const snapshot = {
+        content: doc.content,
+        editVersion: editVersions.current[path] ?? doc.editVersion,
+        revision: diskRevisions.current[path] ?? doc.revision,
+      };
+      const task = (async () => {
+        try {
+          if (settings.formatOnSave) {
+            const formatted = await api.formatDocument(
+              w.workspaceId,
+              path,
+              snapshot.content,
+            );
+            if (
+              sessionEpoch.current !== epoch ||
+              editVersions.current[path] !== snapshot.editVersion
+            )
+              return;
+            snapshot.content = formatted.content;
+          }
+          const saved = await api.saveDocument(
+            w.workspaceId,
+            path,
+            snapshot.content,
+            snapshot.revision,
+          );
+          if (
+            sessionEpoch.current !== epoch ||
+            workspaceRef.current?.workspaceId !== w.workspaceId
+          )
+            return;
+          diskRevisions.current[path] = saved.revision;
+          const newerEdit = editVersions.current[path] !== snapshot.editVersion;
+          const savedDocument = (current: OpenDocument): OpenDocument => ({
+            ...current,
+            content: newerEdit ? current.content : snapshot.content,
+            revision: saved.revision,
+            workspaceRevision: saved.workspaceRevision,
+            dirty: newerEdit,
+            recovered: newerEdit,
+            conflict: undefined,
+          });
+          if (documentsRef.current[path])
+            documentsRef.current = {
+              ...documentsRef.current,
+              [path]: savedDocument(documentsRef.current[path]),
+            };
+          setDocuments((old) =>
+            old[path]
+              ? {
+                  ...old,
+                  [path]: savedDocument(old[path]),
+                }
+              : old,
+          );
+          workspaceRef.current = {
+            ...workspaceRef.current!,
+            workspaceRevision: Math.max(
+              workspaceRef.current!.workspaceRevision,
+              saved.workspaceRevision,
+            ),
+          };
+          setWorkspace((old) =>
+            old?.workspaceId === w.workspaceId
+              ? {
+                  ...old,
+                  workspaceRevision: Math.max(
+                    old.workspaceRevision,
+                    saved.workspaceRevision,
+                  ),
+                }
+              : old,
+          );
+          if (!newerEdit) {
+            await dropRecovery(path);
+            await api.clearRecovery(w.workspaceId, path);
+            if (
+              editVersions.current[path] !== snapshot.editVersion &&
+              documentsRef.current[path]
+            ) {
+              recoveryPending.current[path] = {
+                workspaceId: w.workspaceId,
+                content: documentsRef.current[path].content,
+              };
+              await flushRecovery(path);
+            }
+          } else if (settings.autoSave) {
+            saveTimers.current[path] = setTimeout(
+              () => void saveDocument(path),
+              settings.previewIdleMs,
+            );
+          }
+          if (
+            settings.previewMode === "save" ||
+            settings.previewMode === "idle"
+          ) {
+            if (previewTimer.current) clearTimeout(previewTimer.current);
+            previewTimer.current = setTimeout(() => {
+              if (sessionEpoch.current !== epoch) return;
+              if (
+                Object.values(documentsRef.current).some(
+                  (item) => item.dirty,
+                ) ||
+                Object.keys(pendingSaves.current).length > 0
+              )
+                return;
+              void startBuild(previewTargetRef.current, settings.previewMode);
+            }, 350);
+          }
+        } catch (error) {
+          if (sessionEpoch.current !== epoch) return;
+          const failure = asAppError(error);
+          if (failure.code === "EXTERNAL_CHANGE" && failure.detail) {
+            try {
+              const conflict = JSON.parse(failure.detail) as {
+                diskContent: string;
+                diskRevision: string;
+              };
+              setDocuments((old) =>
+                old[path]
+                  ? { ...old, [path]: { ...old[path], conflict } }
+                  : old,
+              );
+            } catch {
+              report(displayAppError(error, settings.language, "externalConflict"));
+            }
+          } else report(displayAppError(error, settings.language));
+        }
+      })();
+      const tracked = task.finally(() => {
+        if (pendingSaves.current[path] === tracked)
+          delete pendingSaves.current[path];
+      });
+      pendingSaves.current[path] = tracked;
+      return tracked;
+    },
+    [
+      report,
+      dropRecovery,
+      flushRecovery,
+      settings.previewMode,
+      settings.previewIdleMs,
+      settings.formatOnSave,
+      settings.autoSave,
+    ],
+  );
+  const changeDocument = useCallback(
+    (path: string, content: string) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      markArtifactStale();
+      editVersions.current[path] = (editVersions.current[path] ?? 0) + 1;
+      setDocuments((old) => ({
+        ...old,
+        [path]: {
+          ...old[path],
+          content,
+          dirty: true,
+          editVersion: editVersions.current[path],
+        },
+      }));
+      clearTimeout(saveTimers.current[path]);
+      recoveryPending.current[path] = { workspaceId: w.workspaceId, content };
+      clearTimeout(recoveryTimers.current[path]);
+      recoveryTimers.current[path] = setTimeout(
+        () => void flushRecovery(path).catch(() => {}),
+        250,
+      );
+      if (settings.autoSave)
+        saveTimers.current[path] = setTimeout(
+          () => void saveDocument(path),
+          settings.previewIdleMs,
+        );
+      clearTimeout(lspTimers.current[path]);
+      const version = (lspVersions.current[path] ?? 1) + 1;
+      lspVersions.current[path] = version;
+      lspTimers.current[path] = setTimeout(() => {
+        if (workspaceRef.current?.workspaceId === w.workspaceId)
+          void api
+            .lspChangeDocument(w.workspaceId, path, content, version)
+            .catch(() => {});
+      }, 220);
+    },
+    [
+      saveDocument,
+      flushRecovery,
+      markArtifactStale,
+      settings.autoSave,
+      settings.previewIdleMs,
+    ],
+  );
+  const resolveConflict = useCallback(
+    async (path: string, keepMine: boolean) => {
+      const w = workspaceRef.current;
+      const doc = documentsRef.current[path];
+      const conflict = doc?.conflict;
+      if (!w || !doc || !conflict) return;
+      const epoch = sessionEpoch.current;
+      const version = editVersions.current[path] ?? doc.editVersion;
+      if (!keepMine) {
+        diskRevisions.current[path] = conflict.diskRevision;
+        setDocuments((old) =>
+          old[path]
+            ? {
+                ...old,
+                [path]: {
+                  ...old[path],
+                  content: conflict.diskContent,
+                  revision: conflict.diskRevision,
+                  dirty: false,
+                  conflict: undefined,
+                },
+              }
+            : old,
+        );
+        const lspVersion = (lspVersions.current[path] ?? 1) + 1;
+        lspVersions.current[path] = lspVersion;
+        void api
+          .lspChangeDocument(
+            w.workspaceId,
+            path,
+            conflict.diskContent,
+            lspVersion,
+          )
+          .catch(() => {});
+        await dropRecovery(path);
+        await api.clearRecovery(w.workspaceId, path);
+        if (
+          sessionEpoch.current === epoch &&
+          editVersions.current[path] !== version &&
+          documentsRef.current[path]
+        ) {
+          recoveryPending.current[path] = {
+            workspaceId: w.workspaceId,
+            content: documentsRef.current[path].content,
+          };
+          await flushRecovery(path);
+        }
+        return;
+      }
+      const saved = await api.saveDocument(
+        w.workspaceId,
+        path,
+        doc.content,
+        conflict.diskRevision,
+      );
+      if (
+        sessionEpoch.current !== epoch ||
+        workspaceRef.current?.workspaceId !== w.workspaceId
+      )
+        return;
+      diskRevisions.current[path] = saved.revision;
+      workspaceRef.current = {
+        ...workspaceRef.current!,
+        workspaceRevision: Math.max(
+          workspaceRef.current!.workspaceRevision,
+          saved.workspaceRevision,
+        ),
+      };
+      setWorkspace((old) =>
+        old?.workspaceId === w.workspaceId
+          ? {
+              ...old,
+              workspaceRevision: Math.max(
+                old.workspaceRevision,
+                saved.workspaceRevision,
+              ),
+            }
+          : old,
+      );
+      const newerEdit = editVersions.current[path] !== version;
+      setDocuments((old) =>
+        old[path]
+          ? {
+              ...old,
+              [path]: {
+                ...old[path],
+                revision: saved.revision,
+                workspaceRevision: saved.workspaceRevision,
+                dirty: newerEdit,
+                conflict: undefined,
+              },
+            }
+          : old,
+      );
+      if (newerEdit) {
+        const latest = documentsRef.current[path]?.content;
+        if (latest !== undefined) {
+          recoveryPending.current[path] = {
+            workspaceId: w.workspaceId,
+            content: latest,
+          };
+          await flushRecovery(path);
+        }
+        if (settings.autoSave)
+          saveTimers.current[path] = setTimeout(
+            () => void saveDocument(path),
+            settings.previewIdleMs,
+          );
+      } else {
+        await dropRecovery(path);
+        await api.clearRecovery(w.workspaceId, path);
+        if (
+          sessionEpoch.current === epoch &&
+          editVersions.current[path] !== version &&
+          documentsRef.current[path]
+        ) {
+          recoveryPending.current[path] = {
+            workspaceId: w.workspaceId,
+            content: documentsRef.current[path].content,
+          };
+          await flushRecovery(path);
+        }
+      }
+    },
+    [
+      dropRecovery,
+      flushRecovery,
+      saveDocument,
+      settings.autoSave,
+      settings.previewIdleMs,
+    ],
+  );
+
+  const startBuild = useCallback(
+    async (
+      target: BuildTarget,
+      reason: BuildReason,
+      revision?: number,
+      saveDirty = false,
+    ) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      const epoch = sessionEpoch.current;
+      if (!w.projectConfig.mainDocument) {
+        report(t(settings.language, "mainRequired"));
+        return;
+      }
+      const dirtyPaths = Object.entries(documentsRef.current)
+        .filter(([, doc]) => doc.dirty)
+        .map(([path]) => path);
+      if (reason === "manual" && dirtyPaths.length) {
+        if (!saveDirty) {
+          setBuildSaveRequest(target);
+          return;
+        }
+        await Promise.all(dirtyPaths.map((path) => saveDocument(path)));
+      }
+      if (
+        sessionEpoch.current !== epoch ||
+        Object.values(documentsRef.current).some((doc) => doc.dirty) ||
+        Object.keys(pendingSaves.current).length > 0
+      )
+        return;
+      const profile =
+        target === "pdf"
+          ? w.projectConfig.pdfProfile
+          : w.projectConfig.htmlProfile;
+      const profileId =
+        profile.kind === "latexmk"
+          ? `latexmk:${profile.engine}`
+          : profile.kind === "make4ht"
+            ? "make4ht"
+            : profile.id;
+      const request = {
+        workspaceId: w.workspaceId,
+        mainDocument: w.projectConfig.mainDocument,
+        target,
+        profileId,
+        reason,
+        workspaceRevision:
+          revision ??
+          workspaceRef.current?.workspaceRevision ??
+          w.workspaceRevision,
+      };
+      let sequence: number | null = null;
+      try {
+        setBusy(true);
+        const trust = await api.getBuildTrustFingerprint(request);
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== w.workspaceId
+        )
+          return;
+        if (trust.recipeFingerprint && !trust.trusted) {
+          setTrustRequest({
+            request,
+            fingerprint: trust.recipeFingerprint,
+            reviewText: trust.reviewText ?? profileId,
+          });
+          return;
+        }
+        sequence = ++buildRequests.current[target];
+        delete activeBuildIds.current[target];
+        delete activeBuildRevisions.current[target];
+        delete logCursors.current[target];
+        pendingBuildRequests.current[target] = true;
+        pendingBuildRevisions.current[target] = request.workspaceRevision;
+        setLogs((old) => ({ ...old, [target]: "" }));
+        setBuilds((old) => ({
+          ...old,
+          [target]: {
+            workspaceId: w.workspaceId,
+            buildId: "",
+            workspaceRevision: request.workspaceRevision,
+            target,
+            profileId,
+            state: "queued",
+          },
+        }));
+        const result = await api.startBuild(request);
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== w.workspaceId ||
+          buildRequests.current[target] !== sequence
+        )
+          return;
+        pendingBuildRequests.current[target] = false;
+        delete pendingBuildRevisions.current[target];
+        activeBuildIds.current[target] = result.buildId;
+        activeBuildRevisions.current[target] = request.workspaceRevision;
+        const early = earlyBuildActivity.current[result.buildId];
+        delete earlyBuildActivity.current[result.buildId];
+        const matchedEarly =
+          early?.workspaceRevision === request.workspaceRevision &&
+          (!early.target || early.target === target)
+            ? early
+            : undefined;
+        logCursors.current[target] = {
+          buildId: result.buildId,
+          revision: request.workspaceRevision,
+          sequence: matchedEarly?.needsSnapshot
+            ? 0
+            : (matchedEarly?.logSequence ?? 0),
+        };
+        const initial: BuildEvent = {
+          workspaceId: w.workspaceId,
+          buildId: result.buildId,
+          workspaceRevision: request.workspaceRevision,
+          target,
+          profileId,
+          state: result.state,
+        };
+        const latest =
+          matchedEarly?.finished ??
+          (matchedEarly?.progress &&
+          buildProgressRank(matchedEarly.progress.state) >=
+            buildProgressRank(initial.state)
+            ? matchedEarly.progress
+            : initial);
+        setBuilds((old) => ({
+          ...old,
+          [target]: latest,
+        }));
+        if (matchedEarly?.log && !matchedEarly.needsSnapshot)
+          setLogs((old) => ({ ...old, [target]: matchedEarly.log }));
+        if (matchedEarly?.finished) {
+          handleFinished.current(matchedEarly.finished);
+        } else {
+          void api
+            .getBuild(w.workspaceId, result.buildId)
+            .then((snapshot) => {
+              if (
+                sessionEpoch.current === epoch &&
+                activeBuildIds.current[target] === result.buildId &&
+                activeBuildRevisions.current[target] ===
+                  snapshot.workspaceRevision
+              ) {
+                if (terminalBuild(snapshot.state)) {
+                  handleFinished.current(snapshot);
+                } else if (!processedBuildIds.current.has(result.buildId)) {
+                  setBuilds((old) => {
+                    const current = old[target];
+                    return current?.buildId === result.buildId &&
+                      buildProgressRank(current.state) >=
+                        buildProgressRank(snapshot.state)
+                      ? old
+                      : { ...old, [target]: snapshot };
+                  });
+                  applyLogSnapshot(
+                    target,
+                    result.buildId,
+                    request.workspaceRevision,
+                    snapshot.log,
+                    snapshot.logSequence,
+                  );
+                }
+              }
+            })
+            .catch(() => {});
+        }
+      } catch (error) {
+        if (
+          sessionEpoch.current === epoch &&
+          sequence !== null &&
+          buildRequests.current[target] === sequence
+        ) {
+          pendingBuildRequests.current[target] = false;
+          delete pendingBuildRevisions.current[target];
+          setBuilds((old) =>
+            old[target]?.buildId === ""
+              ? {
+                  ...old,
+                  [target]: { ...old[target]!, state: "failed" },
+                }
+              : old,
+          );
+        }
+        if (sessionEpoch.current === epoch)
+          report(displayAppError(error, settings.language));
+      } finally {
+        if (sessionEpoch.current === epoch) setBusy(false);
+      }
+    },
+    [applyLogSnapshot, report, saveDocument, settings.language],
+  );
+  const grantTrustAndBuild = useCallback(async () => {
+    const pending = trustRequest;
+    if (
+      !pending ||
+      workspaceRef.current?.workspaceId !== pending.request.workspaceId
+    )
+      return;
+    await api.grantTrust(pending.request.workspaceId, pending.fingerprint);
+    setTrustRequest(null);
+    await startBuild(
+      pending.request.target,
+      pending.request.reason,
+      pending.request.workspaceRevision,
+    );
+  }, [trustRequest, startBuild]);
+  const runPackageInstall = useCallback(
+    async (pending: NonNullable<typeof packageRequest>) => {
+      const epoch = sessionEpoch.current;
+      if (workspaceRef.current?.workspaceId !== pending.workspaceId) return;
+      setPackageInstall({
+        workspaceId: pending.workspaceId,
+        token: pending.token,
+        packageName: pending.packageName,
+        log: "",
+        truncated: false,
+        canceling: false,
+      });
+      let unlisten: (() => void) | undefined;
+      let observedLog = "";
+      let observedTruncated = false;
+      try {
+        unlisten = await onNative<{
+          workspaceId: string;
+          token: string;
+          package: string;
+          stream: "stdout" | "stderr";
+          text: string;
+          truncated: boolean;
+        }>("packageInstallProgress", (event) => {
+          if (
+            event.workspaceId !== pending.workspaceId ||
+            event.token !== pending.token
+          )
+            return;
+          observedLog = `${observedLog}${event.text}`.slice(-1024 * 1024);
+          observedTruncated ||= event.truncated;
+          setPackageInstall((current) =>
+            current?.token === event.token &&
+            current.workspaceId === event.workspaceId
+              ? {
+                  ...current,
+                  log: observedLog,
+                  truncated: observedTruncated,
+                }
+              : current,
+          );
+        });
+        const result = await api.installPackage(
+          pending.workspaceId,
+          pending.token,
+          true,
+        );
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== pending.workspaceId
+        )
+          return;
+        if (!result.installed)
+          throw {
+            code: "PACKAGE_INSTALL_FAILED",
+            localizationKey: "packageInstallFailed",
+            retryable: true,
+          };
+        setPackageRequest(null);
+        await startBuild(pending.target, "manual");
+      } catch (error) {
+        if (
+          sessionEpoch.current === epoch &&
+          workspaceRef.current?.workspaceId === pending.workspaceId
+        ) {
+          report(displayAppError(error, settings.language));
+          try {
+            const retry = await api.preparePackageInstall(
+              pending.workspaceId,
+              pending.packageName,
+            );
+            if (sessionEpoch.current === epoch)
+              setPackageRequest({
+                ...pending,
+                token: retry.token,
+                manualInstruction: retry.manualInstruction,
+                canInstall: settings.packageInstallMode !== "never",
+                installLog: observedLog,
+                installTruncated: observedTruncated,
+              });
+          } catch {
+            setPackageRequest({
+              ...pending,
+              canInstall: false,
+              installLog: observedLog,
+              installTruncated: observedTruncated,
+            });
+          }
+        }
+      } finally {
+        unlisten?.();
+        setPackageInstall((current) =>
+          current?.token === pending.token ? null : current,
+        );
+      }
+    },
+    [report, settings.language, settings.packageInstallMode, startBuild],
+  );
+  const installAndRetry = useCallback(async () => {
+    const pending = packageRequest;
+    if (
+      !pending ||
+      !pending.canInstall ||
+      workspaceRef.current?.workspaceId !== pending.workspaceId
+    )
+      return;
+    await runPackageInstall(pending);
+  }, [packageRequest, runPackageInstall]);
+  const cancelPackageInstall = useCallback(async () => {
+    if (!packageInstall) return;
+    setPackageInstall((current) =>
+      current?.token === packageInstall.token
+        ? { ...current, canceling: true }
+        : current,
+    );
+    try {
+      await api.cancelPackageInstall(
+        packageInstall.workspaceId,
+        packageInstall.token,
+      );
+    } catch (error) {
+      report(displayAppError(error, settings.language));
+    }
+  }, [packageInstall, report, settings.language]);
+  const refreshArtifact = useCallback(
+    async (target: BuildTarget) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      const epoch = sessionEpoch.current;
+      const request = ++artifactRequests.current[target];
+      try {
+        const artifact = await api.getArtifact(w.workspaceId, target);
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== w.workspaceId ||
+          artifactRequests.current[target] !== request
+        )
+          return;
+        if (artifact) {
+          const freshSuccess =
+            successfulBuildIds.current[target] === artifact.buildId;
+          if (freshSuccess) artifactStale.current[target] = false;
+          const stale =
+            artifact.stale ||
+            artifactStale.current[target] ||
+            artifact.workspaceRevision <
+              (workspaceRef.current?.workspaceRevision ?? 0);
+          setArtifacts((old) =>
+            old[target] &&
+            old[target]!.workspaceRevision > artifact.workspaceRevision
+              ? old
+              : { ...old, [target]: { ...artifact, stale } },
+          );
+        }
+      } catch (error) {
+        if (
+          sessionEpoch.current === epoch &&
+          artifactRequests.current[target] === request
+        )
+          report(displayAppError(error, settings.language));
+      }
+    },
+    [report, settings.language],
+  );
+  const cancelBuild = useCallback(
+    async (target: BuildTarget) => {
+      const w = workspaceRef.current,
+        build = builds[target];
+      if (w && build)
+        await api
+          .cancelBuild(w.workspaceId, build.buildId)
+          .catch((error) => report(displayAppError(error, settings.language)));
+    },
+    [builds, report, settings.language],
+  );
+  const updateConfig = useCallback(
+    async (next: Workspace["projectConfig"]) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      const epoch = sessionEpoch.current;
+      try {
+        const result = await api.setProjectConfig(w.workspaceId, next);
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== w.workspaceId
+        )
+          return;
+        workspaceRef.current = {
+          ...w,
+          projectConfig: result.projectConfig,
+          workspaceRevision: result.workspaceRevision,
+        };
+        setWorkspace((old) =>
+          old?.workspaceId === w.workspaceId
+            ? {
+                ...old,
+                projectConfig: result.projectConfig,
+                workspaceRevision: result.workspaceRevision,
+              }
+            : old,
+        );
+      } catch (error) {
+        if (sessionEpoch.current === epoch)
+          report(displayAppError(error, settings.language));
+      }
+    },
+    [report, settings.language],
+  );
+  const refreshConfig = useCallback(async () => {
+    const w = workspaceRef.current;
+    if (!w) return;
+    const epoch = sessionEpoch.current;
+    const result = await api.getProjectConfig(w.workspaceId);
+    if (
+      sessionEpoch.current !== epoch ||
+      workspaceRef.current?.workspaceId !== w.workspaceId
+    )
+      return;
+    workspaceRef.current = {
+      ...workspaceRef.current!,
+      projectConfig: result.projectConfig,
+      projectConfigError: undefined,
+      workspaceRevision: Math.max(
+        workspaceRef.current!.workspaceRevision,
+        result.workspaceRevision,
+      ),
+    };
+    setWorkspace((old) =>
+      old?.workspaceId === w.workspaceId
+        ? {
+            ...old,
+            projectConfig: result.projectConfig,
+            projectConfigError: undefined,
+            workspaceRevision: Math.max(
+              old.workspaceRevision,
+              result.workspaceRevision,
+            ),
+          }
+        : old,
+    );
+  }, []);
+  const affectedPaths = useCallback(
+    (path: string) =>
+      Object.keys(documentsRef.current).filter(
+        (open) => open === path || open.startsWith(`${path}/`),
+      ),
+    [],
+  );
+  const canMutatePath = useCallback(
+    (path: string) =>
+      affectedPaths(path).every(
+        (open) =>
+          !documentsRef.current[open]?.dirty && !pendingSaves.current[open],
+      ),
+    [affectedPaths],
+  );
+  const remapOpenPaths = useCallback(
+    async (from: string, to: string) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      if (!canMutatePath(from))
+        throw new Error(t(settings.language, "saveBeforeMove"));
+      const epoch = sessionEpoch.current;
+      const paths = affectedPaths(from);
+      const replacement = (path: string) => `${to}${path.slice(from.length)}`;
+      const read = await Promise.all(
+        paths.map(async (oldPath) => ({
+          oldPath,
+          newPath: replacement(oldPath),
+          data: await api.readDocument(w.workspaceId, replacement(oldPath)),
+        })),
+      );
+      if (
+        sessionEpoch.current !== epoch ||
+        workspaceRef.current?.workspaceId !== w.workspaceId
+      )
+        return;
+      for (const item of read) {
+        await dropRecovery(item.oldPath);
+        await api.clearRecovery(w.workspaceId, item.oldPath);
+        diskRevisions.current[item.newPath] = item.data.revision;
+        editVersions.current[item.newPath] =
+          editVersions.current[item.oldPath] ?? 0;
+        lspVersions.current[item.newPath] = 1;
+        delete diskRevisions.current[item.oldPath];
+        delete editVersions.current[item.oldPath];
+        delete lspVersions.current[item.oldPath];
+        void api.lspCloseDocument(w.workspaceId, item.oldPath).catch(() => {});
+        void api
+          .lspOpenDocument(
+            w.workspaceId,
+            item.newPath,
+            item.newPath.endsWith(".bib") ? "bibtex" : "latex",
+            item.data.content,
+            1,
+          )
+          .catch(() => {});
+      }
+      setDocuments((old) => {
+        const next = { ...old };
+        for (const item of read) {
+          delete next[item.oldPath];
+          next[item.newPath] = {
+            ...item.data,
+            dirty: false,
+            editVersion: editVersions.current[item.newPath],
+          };
+        }
+        return next;
+      });
+      setTabs((old) =>
+        old.map((path) =>
+          path === from || path.startsWith(`${from}/`)
+            ? replacement(path)
+            : path,
+        ),
+      );
+      setActive((old) =>
+        old && (old === from || old.startsWith(`${from}/`))
+          ? replacement(old)
+          : old,
+      );
+    },
+    [affectedPaths, canMutatePath, dropRecovery],
+  );
+  const removeOpenPaths = useCallback(
+    async (path: string) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      if (!canMutatePath(path))
+        throw new Error(t(settings.language, "saveBeforeDelete"));
+      const affected = affectedPaths(path);
+      for (const open of affected) {
+        clearTimeout(saveTimers.current[open]);
+        clearTimeout(lspTimers.current[open]);
+        await dropRecovery(open);
+        await api.clearRecovery(w.workspaceId, open);
+        delete diskRevisions.current[open];
+        delete editVersions.current[open];
+        delete lspVersions.current[open];
+        void api.lspCloseDocument(w.workspaceId, open).catch(() => {});
+      }
+      setDocuments((old) => {
+        const next = { ...old };
+        for (const open of affected) delete next[open];
+        return next;
+      });
+      setTabs((old) => old.filter((open) => !affected.includes(open)));
+      setActive((old) => (old && affected.includes(old) ? null : old));
+    },
+    [affectedPaths, canMutatePath, dropRecovery],
+  );
+  const flushForClose = useCallback(
+    async (mode: "save" | "preserve"): Promise<boolean> => {
+      const w = workspaceRef.current;
+      if (!w) return true;
+      const epoch = sessionEpoch.current;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await Promise.all(Object.values(pendingSaves.current));
+        const dirty = Object.entries(documentsRef.current).filter(
+          ([, doc]) => doc.dirty,
+        );
+        if (mode === "save") {
+          await Promise.all(dirty.map(([path]) => saveDocument(path)));
+          if (Object.values(documentsRef.current).some((doc) => doc.conflict))
+            return false;
+        } else {
+          for (const [path, doc] of dirty)
+            recoveryPending.current[path] = {
+              workspaceId: w.workspaceId,
+              content: doc.content,
+            };
+          await Promise.all(dirty.map(([path]) => flushRecovery(path)));
+        }
+        await Promise.all(Object.values(recoveryWrites.current));
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== w.workspaceId
+        )
+          return false;
+        if (
+          mode === "save"
+            ? !Object.values(documentsRef.current).some((doc) => doc.dirty)
+            : dirty.every(
+                ([path, doc]) =>
+                  documentsRef.current[path]?.content === doc.content,
+              )
+        )
+          return true;
+      }
+      return false;
+    },
+    [flushRecovery, saveDocument],
+  );
+  const applyReview = useCallback(
+    async (changes: ReviewedChange[]) => {
+      const w = workspaceRef.current;
+      if (!w) return;
+      const epoch = sessionEpoch.current;
+      if (
+        changes.some(
+          (change) =>
+            documentsRef.current[change.path]?.dirty ||
+            pendingSaves.current[change.path],
+        )
+      )
+        throw new Error(
+          "Save or resolve open files before applying this review.",
+        );
+      const versions = Object.fromEntries(
+        changes.map((change) => [
+          change.path,
+          editVersions.current[change.path] ?? 0,
+        ]),
+      );
+      const openPaths = new Set(Object.keys(documentsRef.current));
+      const result = await api.applyChanges(w.workspaceId, changes);
+      if (
+        workspaceRef.current?.workspaceId !== w.workspaceId ||
+        sessionEpoch.current !== epoch
+      )
+        return;
+      workspaceRef.current = {
+        ...w,
+        workspaceRevision: result.workspaceRevision,
+      };
+      setWorkspace((old) =>
+        old?.workspaceId === w.workspaceId
+          ? { ...old, workspaceRevision: result.workspaceRevision }
+          : old,
+      );
+      setReview(null);
+      await refreshTree();
+      for (const change of changes)
+        if (openPaths.has(change.path) && documentsRef.current[change.path]) {
+          const data = await api.readDocument(w.workspaceId, change.path);
+          if (
+            workspaceRef.current?.workspaceId !== w.workspaceId ||
+            sessionEpoch.current !== epoch
+          )
+            return;
+          const newerEdit =
+            (editVersions.current[change.path] ?? 0) !== versions[change.path];
+          if (!newerEdit) {
+            diskRevisions.current[change.path] = data.revision;
+            const lspVersion = (lspVersions.current[change.path] ?? 1) + 1;
+            lspVersions.current[change.path] = lspVersion;
+            void api
+              .lspChangeDocument(
+                w.workspaceId,
+                change.path,
+                data.content,
+                lspVersion,
+              )
+              .catch(() => {});
+          }
+          setDocuments((old) =>
+            old[change.path]
+              ? {
+                  ...old,
+                  [change.path]: newerEdit
+                    ? {
+                        ...old[change.path],
+                        conflict: {
+                          diskContent: data.content,
+                          diskRevision: data.revision,
+                        },
+                        dirty: true,
+                      }
+                    : {
+                        ...data,
+                        dirty: false,
+                        editVersion: versions[change.path],
+                      },
+                }
+              : old,
+          );
+        }
+    },
+    [refreshTree],
+  );
+  handleFinished.current = (event: BuildEvent) => {
+    if (
+      event.workspaceId !== workspaceRef.current?.workspaceId ||
+      activeBuildIds.current[event.target] !== event.buildId ||
+      activeBuildRevisions.current[event.target] !== event.workspaceRevision
+    )
+      return;
+    if (processedBuildIds.current.has(event.buildId)) return;
+    processedBuildIds.current.add(event.buildId);
+    const epoch = sessionEpoch.current;
+    setBuilds((old) => ({ ...old, [event.target]: event }));
+    void api
+      .getBuild(event.workspaceId, event.buildId)
+      .then(async (result) => {
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== event.workspaceId ||
+          activeBuildIds.current[event.target] !== event.buildId ||
+          activeBuildRevisions.current[event.target] !== event.workspaceRevision
+        )
+          return;
+        setLogs((old) => ({ ...old, [event.target]: result.log }));
+        const errorCode = result.errorCode ?? event.errorCode;
+        if (errorCode) {
+          setBuilds((old) => ({
+            ...old,
+            [event.target]: { ...event, errorCode },
+          }));
+          report(displayErrorCode(errorCode, settings.language));
+        }
+        const parsed = normalizeBuildDiagnostics(result.diagnostics);
+        if (parsed.rejected)
+          report(
+            `${parsed.rejected} invalid build diagnostic(s) were omitted.`,
+          );
+        setDiagnostics((old) => [
+          ...old.filter(
+            (item) => item.source !== "latexmk" && item.source !== "make4ht",
+          ),
+          ...parsed.diagnostics,
+        ]);
+        if (result.missingPackage && errorCode !== "PACKAGE_POLICY_UNSAFE") {
+          try {
+            const prepared = await api.preparePackageInstall(
+              event.workspaceId,
+              result.missingPackage,
+            );
+            if (
+              sessionEpoch.current !== epoch ||
+              activeBuildIds.current[event.target] !== event.buildId
+            )
+              return;
+            if (
+              settings.packageInstallMode === "automatic" &&
+              !prepared.requiresConfirmation
+            ) {
+              await runPackageInstall({
+                workspaceId: event.workspaceId,
+                packageName: result.missingPackage,
+                token: prepared.token,
+                manualInstruction: prepared.manualInstruction,
+                target: event.target,
+                canInstall: true,
+              });
+            } else {
+              setPackageRequest({
+                workspaceId: event.workspaceId,
+                packageName: result.missingPackage,
+                token: prepared.token,
+                manualInstruction: prepared.manualInstruction,
+                target: event.target,
+                canInstall: settings.packageInstallMode !== "never",
+              });
+            }
+          } catch (error) {
+            report(displayAppError(error, settings.language));
+          }
+        }
+      })
+      .catch(() => {});
+    if (event.state === "succeeded") {
+      successfulBuildIds.current[event.target] = event.buildId;
+      void refreshArtifact(event.target);
+    } else markArtifactStale(event.target);
+  };
+  useEffect(() => {
+    if (!workspace) return;
+    const reconcileLog = (
+      target: BuildTarget,
+      buildId: string,
+      revision: number,
+    ) => {
+      if (logRefreshes.current.has(buildId)) return;
+      logRefreshes.current.add(buildId);
+      const epoch = sessionEpoch.current;
+      void api
+        .getBuild(workspace.workspaceId, buildId)
+        .then((snapshot) => {
+          if (
+            sessionEpoch.current !== epoch ||
+            activeBuildIds.current[target] !== buildId ||
+            activeBuildRevisions.current[target] !== revision
+          )
+            return;
+          if (terminalBuild(snapshot.state)) handleFinished.current(snapshot);
+          else
+            applyLogSnapshot(
+              target,
+              buildId,
+              revision,
+              snapshot.log,
+              snapshot.logSequence,
+            );
+        })
+        .catch(() => {})
+        .finally(() => logRefreshes.current.delete(buildId));
+    };
+    const unlisteners: Promise<() => void>[] = [
+      onNative<{ workspaceId: string; workspaceRevision: number }>(
+        "treeChanged",
+        (event) => {
+          if (event.workspaceId === workspaceRef.current?.workspaceId) {
+            if (
+              event.workspaceRevision > workspaceRef.current.workspaceRevision
+            )
+              markArtifactStale();
+            workspaceRef.current = {
+              ...workspaceRef.current!,
+              workspaceRevision: Math.max(
+                workspaceRef.current!.workspaceRevision,
+                event.workspaceRevision,
+              ),
+            };
+            setWorkspace((old) =>
+              old?.workspaceId === event.workspaceId
+                ? {
+                    ...old,
+                    workspaceRevision: Math.max(
+                      old.workspaceRevision,
+                      event.workspaceRevision,
+                    ),
+                  }
+                : old,
+            );
+            void refreshTree();
+          }
+        },
+      ),
+      onNative<{
+        workspaceId: string;
+        path: string;
+        diskRevision: string;
+        content: string;
+      }>("externalDocumentChanged", (event) => {
+        if (event.workspaceId !== workspaceRef.current?.workspaceId) return;
+        markArtifactStale();
+        const doc = documentsRef.current[event.path];
+        if (!doc) return;
+        if (doc.dirty)
+          setDocuments((old) => ({
+            ...old,
+            [event.path]: {
+              ...old[event.path],
+              conflict: {
+                diskContent: event.content,
+                diskRevision: event.diskRevision,
+              },
+            },
+          }));
+        else {
+          diskRevisions.current[event.path] = event.diskRevision;
+          setDocuments((old) => ({
+            ...old,
+            [event.path]: {
+              ...old[event.path],
+              content: event.content,
+              revision: event.diskRevision,
+            },
+          }));
+          const version = (lspVersions.current[event.path] ?? 1) + 1;
+          lspVersions.current[event.path] = version;
+          void api
+            .lspChangeDocument(
+              event.workspaceId,
+              event.path,
+              event.content,
+              version,
+            )
+            .catch(() => {});
+        }
+      }),
+      onNative<BuildLogEvent>("buildLog", (event) => {
+        if (event.workspaceId !== workspaceRef.current?.workspaceId) return;
+        const target = (["pdf", "html"] as const).find(
+          (item) =>
+            activeBuildIds.current[item] === event.buildId &&
+            activeBuildRevisions.current[item] === event.workspaceRevision,
+        );
+        if (!target) {
+          if (
+            (["pdf", "html"] as const).some(
+              (item) =>
+                pendingBuildRequests.current[item] &&
+                pendingBuildRevisions.current[item] ===
+                  event.workspaceRevision,
+            )
+          ) {
+            const activity = earlyActivity(
+              earlyBuildActivity.current,
+              event.buildId,
+              event.workspaceRevision,
+            );
+            if (typeof event.sequence === "number") {
+              if (event.sequence <= activity.logSequence) return;
+              if (
+                activity.needsSnapshot ||
+                event.sequence !== activity.logSequence + 1
+              ) {
+                activity.needsSnapshot = true;
+                return;
+              }
+              activity.logSequence = event.sequence;
+            }
+            activity.log = `${activity.log}${event.text}`.slice(-4 * 1024 * 1024);
+          }
+          return;
+        }
+        if (processedBuildIds.current.has(event.buildId)) return;
+        const cursor = logCursors.current[target];
+        if (cursor && typeof event.sequence === "number") {
+          if (event.sequence <= cursor.sequence) return;
+          if (event.sequence !== cursor.sequence + 1) {
+            reconcileLog(target, event.buildId, event.workspaceRevision);
+            return;
+          }
+          cursor.sequence = event.sequence;
+        }
+        setLogs((old) => ({
+          ...old,
+          [target]: `${old[target] ?? ""}${event.text}`.slice(-4 * 1024 * 1024),
+        }));
+      }),
+      onNative<BuildEvent>("buildProgress", (event) => {
+        if (event.workspaceId !== workspaceRef.current?.workspaceId) return;
+        if (
+          activeBuildIds.current[event.target] !== event.buildId ||
+          activeBuildRevisions.current[event.target] !== event.workspaceRevision
+        ) {
+          if (
+            pendingBuildRequests.current[event.target] &&
+            pendingBuildRevisions.current[event.target] ===
+              event.workspaceRevision
+          ) {
+            const activity = earlyActivity(
+              earlyBuildActivity.current,
+              event.buildId,
+              event.workspaceRevision,
+              event.target,
+            );
+            if (
+              !activity.progress ||
+              buildProgressRank(event.state) >=
+                buildProgressRank(activity.progress.state)
+            )
+              activity.progress = event;
+          }
+          return;
+        }
+        if (processedBuildIds.current.has(event.buildId)) return;
+        setBuilds((old) => {
+          const current = old[event.target];
+          return current?.buildId === event.buildId &&
+            buildProgressRank(current.state) >= buildProgressRank(event.state)
+            ? old
+            : { ...old, [event.target]: event };
+        });
+      }),
+      onNative<BuildEvent>("buildFinished", (event) => {
+        if (event.workspaceId !== workspaceRef.current?.workspaceId) return;
+        if (
+          activeBuildIds.current[event.target] !== event.buildId ||
+          activeBuildRevisions.current[event.target] !== event.workspaceRevision
+        ) {
+          if (
+            pendingBuildRequests.current[event.target] &&
+            pendingBuildRevisions.current[event.target] ===
+              event.workspaceRevision
+          ) {
+            earlyActivity(
+              earlyBuildActivity.current,
+              event.buildId,
+              event.workspaceRevision,
+              event.target,
+            ).finished = event;
+          }
+          return;
+        }
+        handleFinished.current(event);
+      }),
+      onNative<{ workspaceId: string; target: BuildTarget }>(
+        "artifactReady",
+        (event) => {
+          if (event.workspaceId === workspaceRef.current?.workspaceId)
+            void refreshArtifact(event.target);
+        },
+      ),
+      onNative<{
+        workspaceId: string;
+        server?: string;
+        uri?: string;
+        diagnostics: Diagnostic[];
+      }>("diagnosticsChanged", (event) => {
+        if (event.workspaceId === workspaceRef.current?.workspaceId) {
+          const parsed = normalizeLspDiagnostics(
+            event.server,
+            event.uri,
+            event.diagnostics,
+          );
+          if (parsed.rejected)
+            report(
+              `${parsed.rejected} invalid language diagnostic(s) were omitted.`,
+            );
+          setDiagnostics((old) => [
+            ...old.filter(
+              (item) =>
+                !(item.source === event.server && item.uri === event.uri),
+            ),
+            ...parsed.diagnostics,
+          ]);
+        }
+      }),
+    ];
+    return () => {
+      for (const listener of unlisteners)
+        void listener.then((unlisten) => unlisten());
+    };
+  }, [
+    workspace?.workspaceId,
+    refreshTree,
+    refreshArtifact,
+    markArtifactStale,
+    report,
+    applyLogSnapshot,
+  ]);
+  useEffect(() => {
+    if (!workspace || settings.previewMode !== "interval") return;
+    const timer = setInterval(
+      () => void startBuild(previewTargetRef.current, "interval"),
+      settings.previewIntervalSeconds * 1000,
+    );
+    return () => clearInterval(timer);
+  }, [
+    workspace?.workspaceId,
+    settings.previewMode,
+    settings.previewIntervalSeconds,
+    startBuild,
+  ]);
+  useEffect(() => {
+    if (!workspace || tabs.length === 0) return;
+    const timer = setInterval(() => {
+      void Promise.allSettled([
+        api.lspPoll(workspace.workspaceId, "texlab"),
+        api.lspPoll(workspace.workspaceId, "ltex"),
+      ]);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [workspace?.workspaceId, tabs.length]);
+  useEffect(() => {
+    const w = workspace;
+    if (!w) return;
+    const configured = w.projectConfig.documentLanguage;
+    const language =
+      configured === "de"
+        ? "de-DE"
+        : configured === "en"
+          ? "en-US"
+          : configured;
+    if (
+      ["auto", "en-US", "en-GB", "de-DE", "de-AT", "de-CH"].includes(language)
+    )
+      void api
+        .lspSetLanguage(
+          w.workspaceId,
+          language as "auto" | "en-US" | "en-GB" | "de-DE" | "de-AT" | "de-CH",
+        )
+        .catch(() => {});
+  }, [workspace?.workspaceId, workspace?.projectConfig.documentLanguage]);
+  return {
+    workspace,
+    loadWorkspace,
+    tree,
+    treeLoading,
+    expanded,
+    setExpanded,
+    refreshTree,
+    ensureTree,
+    cancelTreeLoad,
+    documents,
+    missingRecovery,
+    restoreMissingRecovery,
+    tabs,
+    active,
+    setActive,
+    openDocument,
+    closeDocument,
+    saveDocument,
+    changeDocument,
+    resolveConflict,
+    flushForClose,
+    diagnostics,
+    lspVersion: (path: string) => lspVersions.current[path],
+    builds,
+    logs,
+    artifacts,
+    busy,
+    startBuild,
+    cancelBuild,
+    refreshArtifact,
+    updateConfig,
+    refreshConfig,
+    canMutatePath,
+    remapOpenPaths,
+    removeOpenPaths,
+    review,
+    buildSaveRequest,
+    setBuildSaveRequest,
+    setReview,
+    applyReview,
+    setDocuments,
+    trustRequest,
+    setTrustRequest,
+    grantTrustAndBuild,
+    packageRequest,
+    setPackageRequest,
+    packageInstall,
+    installAndRetry,
+    cancelPackageInstall,
+    setPreviewTarget,
+  };
+}

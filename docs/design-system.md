@@ -23,7 +23,7 @@ Colors below are the initial reference values. Every component uses semantic nam
 | `surfaceRaised` | `#EFEFEC` | `#252A2E` | Hover and raised controls |
 | `text` | `#1C2125` | `#F4F5F6` | Primary text |
 | `textMuted` | `#59636B` | `#B7BEC4` | Secondary text |
-| `border` | `#D5D9DC` | `#3D444A` | One-pixel dividers |
+| `border` | `#D5D9DC` | `#3D444A` | Decorative one-pixel panel dividers |
 | `accent` | `#4E5B66` | `#C8D0D7` | Active selection and focus |
 | `onAccent` | `#FFFFFF` | `#182027` | Text on accent |
 | `error` | `#A92828` | `#FF9691` | Errors |
@@ -45,7 +45,7 @@ The default editor syntax palette uses sparing color to distinguish concepts whi
 | `syntax.comment` | `#6A737B` | `#A7B0B8` |
 | `syntax.path` | `#356653` | `#A9D4BB` |
 
-Normal text uses `text`. The focus ring uses `accent`; the SyncTeX highlight uses `selection` plus an outline. Do not use color alone to distinguish severity: add icons and labels. The listed primary, muted, status, and syntax text colors have at least 4.5:1 contrast against their reference surface; imported themes must meet the same minimum for normal text and 3:1 for non-text UI boundaries.
+Normal text uses `text`. The focus ring uses `accent`; the SyncTeX highlight uses `selection` plus an outline. Do not use color alone to distinguish severity: add icons and labels. The listed primary, muted, status, and syntax text colors have at least 4.5:1 contrast against their reference surface. `border` is a decorative divider and may have lower contrast. Editable fields use the derived `controlBorder` token, set to the validated `textMuted` color, so their boundaries exceed the 3:1 non-text minimum on their actual surface in both built-in and imported variants. Focus rings use the separately validated `accent` token. Theme import must validate these semantic foreground/background pairs; a low-contrast decorative divider is not a substitute for a control boundary.
 
 A user-selectable accent changes `accent` and `onAccent` in both variants only after contrast validation. The initial choice is graphite. The semantic severity colors remain independent of accent.
 

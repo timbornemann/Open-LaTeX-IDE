@@ -1,0 +1,1030 @@
+use crate::{
+    error::{AppError, AppResult},
+    workspace::{atomic_write, read_bounded, Workspace, MAX_DOCUMENT_BYTES},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
+
+static USER_SETTINGS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static TRUST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomProfile {
+    pub id: String,
+    pub target: String,
+    pub executable: String,
+    pub args: Vec<String>,
+    pub working_directory: String,
+    pub environment: HashMap<String, String>,
+    pub output_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectConfig {
+    pub schema_version: u32,
+    pub main_document: Option<String>,
+    pub bibliography_file: Option<String>,
+    pub document_language: String,
+    pub pdf_profile: Value,
+    pub html_profile: Value,
+    pub custom_profiles: Vec<CustomProfile>,
+    pub output_directory: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for ProjectConfig {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            main_document: None,
+            bibliography_file: None,
+            document_language: "auto".into(),
+            pdf_profile: serde_json::json!({"kind":"latexmk","engine":"pdflatex"}),
+            html_profile: serde_json::json!({"kind":"make4ht"}),
+            custom_profiles: vec![],
+            output_directory: None,
+            extra: Map::new(),
+        }
+    }
+}
+
+impl ProjectConfig {
+    pub fn validate(&self, ws: &Workspace) -> AppResult<()> {
+        if self.schema_version != 1 {
+            return Err(AppError::new("CONFIG_INVALID", "unsupported schemaVersion"));
+        }
+        for path in [
+            self.main_document.as_deref(),
+            self.bibliography_file.as_deref(),
+            self.output_directory.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            ws.resolve(path)
+                .map_err(|e| AppError::new("CONFIG_INVALID", e.detail.unwrap_or_default()))?;
+        }
+        if self.document_language.len() > 32 || self.document_language.is_empty() {
+            return Err(AppError::new("CONFIG_INVALID", "documentLanguage"));
+        }
+        let pdf_kind = self
+            .pdf_profile
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !match pdf_kind {
+            "latexmk" => ["pdflatex", "xelatex", "lualatex"].contains(
+                &self
+                    .pdf_profile
+                    .get("engine")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            ),
+            "custom" => self.pdf_profile.get("id").and_then(Value::as_str).is_some(),
+            _ => false,
+        } {
+            return Err(AppError::new("CONFIG_INVALID", "pdfProfile"));
+        }
+        let html_kind = self
+            .html_profile
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !match html_kind {
+            "make4ht" => true,
+            "custom" => self
+                .html_profile
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some(),
+            _ => false,
+        } {
+            return Err(AppError::new("CONFIG_INVALID", "htmlProfile"));
+        }
+        let mut ids = std::collections::HashSet::new();
+        for p in &self.custom_profiles {
+            if p.id.is_empty()
+                || !ids.insert(&p.id)
+                || !["pdf", "html"].contains(&p.target.as_str())
+                || p.executable.is_empty()
+                || p.args.len() > 64
+                || p.environment.len() > 64
+            {
+                return Err(AppError::new("CONFIG_INVALID", "customProfiles"));
+            }
+            if p.working_directory != "." {
+                ws.resolve(&p.working_directory)?;
+            }
+            ws.resolve(&p.output_path)?;
+        }
+        if pdf_kind == "custom"
+            && !self.custom_profiles.iter().any(|p| {
+                p.target == "pdf"
+                    && Some(p.id.as_str()) == self.pdf_profile.get("id").and_then(Value::as_str)
+            })
+        {
+            return Err(AppError::new(
+                "CONFIG_INVALID",
+                "unknown PDF custom profile",
+            ));
+        }
+        if html_kind == "custom"
+            && !self.custom_profiles.iter().any(|p| {
+                p.target == "html"
+                    && Some(p.id.as_str()) == self.html_profile.get("id").and_then(Value::as_str)
+            })
+        {
+            return Err(AppError::new(
+                "CONFIG_INVALID",
+                "unknown HTML custom profile",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn project_path(ws: &Workspace) -> AppResult<PathBuf> {
+    ws.resolve(".open-latex-ide/project.json")
+}
+
+pub fn get_project(ws: &Workspace) -> AppResult<ProjectConfig> {
+    let path = project_path(ws)?;
+    if !path.exists() {
+        return Ok(ProjectConfig::default());
+    }
+    let bytes = read_bounded(&path, 1024 * 1024)?;
+    let config: ProjectConfig = serde_json::from_slice(&bytes)
+        .map_err(|e| AppError::new("CONFIG_INVALID", e.to_string()))?;
+    config.validate(ws)?;
+    Ok(config)
+}
+
+pub fn set_project(ws: &Workspace, mut config: ProjectConfig) -> AppResult<ProjectConfig> {
+    config.validate(ws)?;
+    let path = project_path(ws)?;
+    if path.exists() {
+        if let Ok(old) = get_project(ws) {
+            for (key, value) in old.extra {
+                config.extra.entry(key).or_insert(value);
+            }
+        } else {
+            return Err(AppError::new(
+                "CONFIG_INVALID",
+                "existing project.json must be repaired",
+            ));
+        }
+    }
+    let parent = ws.resolve(".open-latex-ide")?;
+    fs::create_dir_all(parent)?;
+    let gitignore = ws.resolve(".open-latex-ide/.gitignore")?;
+    if !gitignore.exists() {
+        atomic_write(&gitignore, b"/build/\n")?;
+    }
+    let path = project_path(ws)?;
+    let encoded = serde_json::to_vec_pretty(&config)
+        .map_err(|e| AppError::new("CONFIG_INVALID", e.to_string()))?;
+    if encoded.len() > 1024 * 1024 {
+        return Err(AppError::new(
+            "FILE_TOO_LARGE",
+            "project config exceeds 1 MiB",
+        ));
+    }
+    atomic_write(&path, &encoded)?;
+    Ok(config)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSettings {
+    #[serde(default)]
+    pub settings_revision: String,
+    pub schema_version: u32,
+    pub language: String,
+    pub appearance: String,
+    pub accent: String,
+    pub auto_save: bool,
+    pub preview_mode: String,
+    pub preview_idle_ms: u32,
+    pub preview_interval_seconds: u32,
+    pub package_install_mode: String,
+    pub format_on_save: bool,
+    pub tex_bin_path: Option<String>,
+    pub selected_theme: Option<String>,
+    #[serde(default = "default_editor_font_size")]
+    pub editor_font_size: u8,
+    #[serde(default = "default_density")]
+    pub density: String,
+    #[serde(default)]
+    pub layout: LayoutSettings,
+    #[serde(default)]
+    pub keybindings: HashMap<String, String>,
+    #[serde(default)]
+    pub personal_dictionary: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    pub workspace_sessions: HashMap<String, WorkspaceSession>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutSettings {
+    pub sidebar_width: f64,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    pub work_split: f64,
+    pub panel_height: f64,
+    pub bottom_open: bool,
+    pub sidebar: String,
+    pub bottom: String,
+    pub right_tab: String,
+}
+fn default_editor_font_size() -> u8 {
+    14
+}
+fn default_density() -> String {
+    "comfortable".into()
+}
+impl Default for LayoutSettings {
+    fn default() -> Self {
+        Self {
+            sidebar_width: 19.0,
+            sidebar_collapsed: false,
+            work_split: 55.0,
+            panel_height: 72.0,
+            bottom_open: false,
+            sidebar: "explorer".into(),
+            bottom: "problems".into(),
+            right_tab: "pdf".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSession {
+    #[serde(default)]
+    pub tabs: Vec<String>,
+    #[serde(default)]
+    pub active: Option<String>,
+    #[serde(default)]
+    pub split_tabs: Vec<String>,
+    #[serde(default)]
+    pub split_active: Option<String>,
+    #[serde(default)]
+    pub groups: Vec<EditorGroup>,
+    #[serde(default)]
+    pub active_group: String,
+    #[serde(default)]
+    pub group_sizes: Vec<f64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorGroup {
+    pub id: String,
+    pub tabs: Vec<GroupTab>,
+    pub active: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupTab {
+    pub kind: String,
+    pub path: Option<String>,
+}
+
+impl Default for UserSettings {
+    fn default() -> Self {
+        Self {
+            settings_revision: String::new(),
+            schema_version: 1,
+            language: "en".into(),
+            appearance: "system".into(),
+            accent: "#4E5B66".into(),
+            auto_save: true,
+            preview_mode: "idle".into(),
+            preview_idle_ms: 1200,
+            preview_interval_seconds: 30,
+            package_install_mode: "confirm".into(),
+            format_on_save: false,
+            tex_bin_path: None,
+            selected_theme: None,
+            editor_font_size: default_editor_font_size(),
+            density: default_density(),
+            layout: LayoutSettings::default(),
+            keybindings: HashMap::new(),
+            personal_dictionary: HashMap::new(),
+            workspace_sessions: HashMap::new(),
+            extra: Map::new(),
+        }
+    }
+}
+
+impl UserSettings {
+    pub fn validate(&self) -> AppResult<()> {
+        if self.schema_version != 1
+            || !["de", "en"].contains(&self.language.as_str())
+            || !["system", "light", "dark"].contains(&self.appearance.as_str())
+            || !["idle", "save", "interval", "manual"].contains(&self.preview_mode.as_str())
+            || !["confirm", "automatic", "never"].contains(&self.package_install_mode.as_str())
+            || !(250..=30000).contains(&self.preview_idle_ms)
+            || !(5..=3600).contains(&self.preview_interval_seconds)
+            || !(11..=24).contains(&self.editor_font_size)
+            || !["comfortable", "compact"].contains(&self.density.as_str())
+            || !valid_color(&self.accent)
+        {
+            return Err(AppError::new("SETTINGS_INVALID", "invalid user settings"));
+        }
+        if !(15.0..=85.0).contains(&self.layout.sidebar_width)
+            || !(15.0..=85.0).contains(&self.layout.work_split)
+            || !(15.0..=85.0).contains(&self.layout.panel_height)
+            || !["explorer", "search", "outline"].contains(&self.layout.sidebar.as_str())
+            || !["problems", "log", "terminal"].contains(&self.layout.bottom.as_str())
+            || !["pdf", "html"].contains(&self.layout.right_tab.as_str())
+            || self.keybindings.len() > 100
+            || self.workspace_sessions.len() > 50
+        {
+            return Err(AppError::new("SETTINGS_INVALID", "layout or keybindings"));
+        }
+        for (command, chord) in &self.keybindings {
+            if command.len() > 100
+                || chord.len() > 100
+                || !chord
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || " +-_".contains(c))
+            {
+                return Err(AppError::new("SETTINGS_INVALID", "invalid keybinding"));
+            }
+        }
+        if self
+            .personal_dictionary
+            .values()
+            .map(Vec::len)
+            .sum::<usize>()
+            > 5000
+        {
+            return Err(AppError::new("SETTINGS_INVALID", "personal dictionary"));
+        }
+        for (language, words) in &self.personal_dictionary {
+            if !["en-US", "en-GB", "de-DE", "de-AT", "de-CH"].contains(&language.as_str())
+                || words.iter().any(|word| {
+                    word.is_empty() || word.len() > 128 || word.chars().any(char::is_control)
+                })
+            {
+                return Err(AppError::new("SETTINGS_INVALID", "personal dictionary"));
+            }
+        }
+        for (id, session) in &self.workspace_sessions {
+            if id.len() > 128
+                || session.tabs.len() > 100
+                || session.split_tabs.len() > 100
+                || session
+                    .tabs
+                    .iter()
+                    .chain(&session.split_tabs)
+                    .any(|tab| tab.len() > 512)
+            {
+                return Err(AppError::new("SETTINGS_INVALID", "workspace session"));
+            }
+            if session.groups.len() > 4
+                || session.group_sizes.len() != session.groups.len()
+                || session.group_sizes.iter().any(|size| !size.is_finite())
+                || (session.groups.len() == 1 && session.group_sizes != [100.0])
+                || (session.groups.len() > 1
+                    && (session
+                        .group_sizes
+                        .iter()
+                        .any(|size| !(10.0..=90.0).contains(size))
+                        || (session.group_sizes.iter().sum::<f64>() - 100.0).abs() > 0.1))
+            {
+                return Err(AppError::new("SETTINGS_INVALID", "workspace group layout"));
+            }
+            let mut group_ids = std::collections::HashSet::new();
+            for group in &session.groups {
+                if group.id.is_empty()
+                    || group.id.len() > 64
+                    || !group_ids.insert(&group.id)
+                    || group.tabs.len() > 100
+                    || group
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| active.len() > 512)
+                {
+                    return Err(AppError::new("SETTINGS_INVALID", "workspace group"));
+                }
+                for tab in &group.tabs {
+                    if !["source", "pdf", "html", "asset"].contains(&tab.kind.as_str())
+                        || tab.path.as_ref().is_some_and(|path| path.len() > 512)
+                        || (["source", "asset"].contains(&tab.kind.as_str())
+                            && tab.path.as_ref().is_none_or(|path| {
+                                path.is_empty()
+                                    || path.contains('\\')
+                                    || path.starts_with('/')
+                                    || path.split('/').any(|part| {
+                                        part.is_empty()
+                                            || part == "."
+                                            || part == ".."
+                                            || part.contains(':')
+                                    })
+                            }))
+                    {
+                        return Err(AppError::new("SETTINGS_INVALID", "workspace group tab"));
+                    }
+                }
+            }
+            if !session.groups.is_empty() && !group_ids.contains(&session.active_group) {
+                return Err(AppError::new("SETTINGS_INVALID", "active group"));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn app_data() -> AppResult<PathBuf> {
+    let base = dirs::data_local_dir()
+        .ok_or_else(|| AppError::new("IO_ERROR", "local app data unavailable"))?;
+    Ok(base.join("Open-LaTeX-IDE"))
+}
+
+pub fn recent_workspaces() -> AppResult<Vec<String>> {
+    let file = app_data()?.join("recent.json");
+    if !file.exists() {
+        return Ok(vec![]);
+    }
+    serde_json::from_slice(&fs::read(file)?)
+        .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))
+}
+pub fn record_recent(root: &std::path::Path) -> AppResult<()> {
+    let path = root.canonicalize()?.to_string_lossy().into_owned();
+    let mut recent = recent_workspaces().unwrap_or_default();
+    recent.retain(|old| old != &path);
+    recent.insert(0, path);
+    recent.truncate(30);
+    let file = app_data()?.join("recent.json");
+    fs::create_dir_all(file.parent().unwrap())?;
+    atomic_write(
+        &file,
+        serde_json::to_string_pretty(&recent)
+            .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))?
+            .as_bytes(),
+    )
+}
+
+pub fn read_user() -> AppResult<UserSettings> {
+    read_user_at(&app_data()?.join("settings.json"))
+}
+
+fn read_user_at(path: &std::path::Path) -> AppResult<UserSettings> {
+    if !path.exists() {
+        return Ok(UserSettings {
+            settings_revision: "absent".into(),
+            ..Default::default()
+        });
+    }
+    let bytes = read_bounded(path, 1024 * 1024)?;
+    let mut settings: UserSettings = serde_json::from_slice(&bytes)
+        .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))?;
+    settings.validate()?;
+    settings.settings_revision = blake3::hash(&bytes).to_hex().to_string();
+    Ok(settings)
+}
+
+pub fn write_user(mut settings: UserSettings) -> AppResult<UserSettings> {
+    write_user_at(&app_data()?.join("settings.json"), &mut settings)
+}
+
+fn write_user_at(path: &std::path::Path, settings: &mut UserSettings) -> AppResult<UserSettings> {
+    let _guard = USER_SETTINGS_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "settings lock"))?;
+    settings.validate()?;
+    let old = read_user_at(path)?;
+    ensure_settings_revision(settings, &old)?;
+    for (key, value) in old.extra {
+        settings.extra.entry(key).or_insert(value);
+    }
+    let dir = path
+        .parent()
+        .ok_or_else(|| AppError::new("IO_ERROR", "settings path has no parent"))?;
+    fs::create_dir_all(dir)?;
+    let mut stored = serde_json::to_value(&settings)
+        .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))?;
+    stored.as_object_mut().unwrap().remove("settingsRevision");
+    let encoded = serde_json::to_vec_pretty(&stored)
+        .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))?;
+    if encoded.len() > 1024 * 1024 {
+        return Err(AppError::new(
+            "FILE_TOO_LARGE",
+            "user settings exceeds 1 MiB",
+        ));
+    }
+    atomic_write(path, &encoded)?;
+    settings.settings_revision = blake3::hash(&encoded).to_hex().to_string();
+    Ok(settings.clone())
+}
+
+fn ensure_settings_revision(incoming: &UserSettings, current: &UserSettings) -> AppResult<()> {
+    if incoming.settings_revision != current.settings_revision {
+        Err(AppError::new(
+            "SETTINGS_CONFLICT",
+            "settings changed in another window",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct TrustData {
+    #[serde(default, deserialize_with = "deserialize_trust_grants")]
+    grants: HashMap<String, Vec<String>>,
+}
+
+fn deserialize_trust_grants<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, Vec<String>>, D::Error> {
+    let raw = HashMap::<String, Value>::deserialize(deserializer)?;
+    let mut grants = HashMap::new();
+    for (workspace, value) in raw {
+        let values = match value {
+            Value::String(one) => vec![one],
+            Value::Array(many) => many
+                .into_iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| serde::de::Error::custom("invalid trust fingerprint"))
+                })
+                .collect::<Result<Vec<_>, D::Error>>()?,
+            _ => return Err(serde::de::Error::custom("invalid trust data")),
+        };
+        if values.len() > 32
+            || values.iter().any(|fingerprint| {
+                fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+        {
+            return Err(serde::de::Error::custom("invalid trust fingerprint"));
+        }
+        grants.insert(workspace, values);
+    }
+    if grants.len() > 1000 {
+        return Err(serde::de::Error::custom("too many trusted workspaces"));
+    }
+    Ok(grants)
+}
+
+fn trust_path() -> AppResult<PathBuf> {
+    Ok(app_data()?.join("trust.json"))
+}
+fn read_trust() -> AppResult<TrustData> {
+    let path = trust_path()?;
+    if !path.exists() {
+        return Ok(TrustData::default());
+    }
+    serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)
+        .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))
+}
+pub fn project_trusted(ws: &Workspace, fingerprint: &str) -> AppResult<bool> {
+    Ok(read_trust()?
+        .grants
+        .get(&ws.id)
+        .is_some_and(|saved| saved.iter().any(|entry| entry == fingerprint)))
+}
+pub fn grant_trust(ws: &Workspace, fingerprint: &str) -> AppResult<()> {
+    if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AppError::new(
+            "PROJECT_UNTRUSTED",
+            "invalid recipe fingerprint",
+        ));
+    }
+    let _guard = TRUST_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "trust lock"))?;
+    let mut data = read_trust()?;
+    let entries = data.grants.entry(ws.id.clone()).or_default();
+    if !entries.iter().any(|entry| entry == fingerprint) {
+        if entries.len() >= 32 {
+            return Err(AppError::new(
+                "PROJECT_UNTRUSTED",
+                "too many approved recipes",
+            ));
+        }
+        entries.push(fingerprint.into());
+    }
+    write_trust(&data)
+}
+pub fn revoke_trust(ws: &Workspace) -> AppResult<()> {
+    let _guard = TRUST_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "trust lock"))?;
+    let mut data = read_trust()?;
+    data.grants.remove(&ws.id);
+    write_trust(&data)
+}
+fn write_trust(data: &TrustData) -> AppResult<()> {
+    let path = trust_path()?;
+    fs::create_dir_all(path.parent().unwrap())?;
+    let encoded = serde_json::to_vec_pretty(data)
+        .map_err(|e| AppError::new("SETTINGS_INVALID", e.to_string()))?;
+    if encoded.len() > 1024 * 1024 {
+        return Err(AppError::new("FILE_TOO_LARGE", "trust data exceeds 1 MiB"));
+    }
+    atomic_write(&path, &encoded)
+}
+
+pub fn valid_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn validate_theme(theme: &Value) -> AppResult<()> {
+    if theme.get("schemaVersion").and_then(Value::as_u64) != Some(1)
+        || theme
+            .get("id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        || theme
+            .get("name")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+    {
+        return Err(AppError::new("THEME_INVALID", "theme header"));
+    }
+    for variant in ["light", "dark"] {
+        let v = theme
+            .get("variants")
+            .and_then(|variants| variants.get(variant))
+            .ok_or_else(|| AppError::new("THEME_INVALID", variant))?;
+        let ui = v
+            .get("colors")
+            .ok_or_else(|| AppError::new("THEME_INVALID", "colors"))?;
+        for key in [
+            "canvas",
+            "surface",
+            "surfaceRaised",
+            "text",
+            "textMuted",
+            "border",
+            "accent",
+            "onAccent",
+            "error",
+            "warning",
+            "success",
+            "selection",
+            "searchMatch",
+            "errorSurface",
+            "warningSurface",
+            "successSurface",
+        ] {
+            if !ui.get(key).and_then(Value::as_str).is_some_and(valid_color) {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("{variant}.colors.{key}"),
+                ));
+            }
+        }
+        let syntax = v
+            .get("syntax")
+            .ok_or_else(|| AppError::new("THEME_INVALID", "syntax"))?;
+        for key in ["command", "environment", "math", "comment", "path"] {
+            if !syntax
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(valid_color)
+            {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("{variant}.syntax.{key}"),
+                ));
+            }
+        }
+        for (foreground, background, min_ratio) in [
+            ("text", "surface", 4.5),
+            ("textMuted", "surface", 4.5),
+            ("error", "surface", 4.5),
+            ("warning", "surface", 4.5),
+            ("success", "surface", 4.5),
+            ("onAccent", "accent", 4.5),
+            ("accent", "surface", 3.0),
+        ] {
+            if contrast(
+                ui.get(foreground).and_then(Value::as_str).unwrap(),
+                ui.get(background).and_then(Value::as_str).unwrap(),
+            ) < min_ratio
+            {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("insufficient contrast {variant}.{foreground}"),
+                ));
+            }
+        }
+        for background in [
+            "canvas",
+            "surfaceRaised",
+            "selection",
+            "searchMatch",
+            "errorSurface",
+            "warningSurface",
+            "successSurface",
+        ] {
+            if contrast(
+                ui.get("text").and_then(Value::as_str).unwrap(),
+                ui.get(background).and_then(Value::as_str).unwrap(),
+            ) < 4.5
+            {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("insufficient contrast {variant}.text.{background}"),
+                ));
+            }
+        }
+        for background in ["canvas", "surfaceRaised"] {
+            if contrast(
+                ui.get("textMuted").and_then(Value::as_str).unwrap(),
+                ui.get(background).and_then(Value::as_str).unwrap(),
+            ) < 4.5
+            {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("insufficient contrast {variant}.textMuted.{background}"),
+                ));
+            }
+        }
+        for (foreground, background) in [
+            ("error", "errorSurface"),
+            ("warning", "warningSurface"),
+            ("success", "successSurface"),
+        ] {
+            if contrast(
+                ui.get(foreground).and_then(Value::as_str).unwrap(),
+                ui.get(background).and_then(Value::as_str).unwrap(),
+            ) < 4.5
+            {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("insufficient contrast {variant}.{foreground}.{background}"),
+                ));
+            }
+        }
+        for key in ["command", "environment", "math", "comment", "path"] {
+            if contrast(
+                syntax.get(key).and_then(Value::as_str).unwrap(),
+                ui.get("surface").and_then(Value::as_str).unwrap(),
+            ) < 4.5
+            {
+                return Err(AppError::new(
+                    "THEME_INVALID",
+                    format!("insufficient contrast {variant}.syntax.{key}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn contrast(a: &str, b: &str) -> f64 {
+    fn luminance(hex: &str) -> f64 {
+        let channels = (0..3)
+            .map(|i| u8::from_str_radix(&hex[1 + i * 2..3 + i * 2], 16).unwrap() as f64 / 255.0)
+            .map(|c| {
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            })
+            .collect::<Vec<_>>();
+        channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+    }
+    let x = luminance(a);
+    let y = luminance(b);
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+pub fn write_recovery(ws: &Workspace, path: &str, content: &str) -> AppResult<()> {
+    if content.len() > MAX_DOCUMENT_BYTES {
+        return Err(AppError::new("FILE_TOO_LARGE", "recovery exceeds 4 MiB"));
+    }
+    ws.resolve(path)?;
+    let dir = app_data()?.join("recovery").join(&ws.id);
+    fs::create_dir_all(&dir)?;
+    atomic_write(&dir.join(format!("{}.json", blake3::hash(path.as_bytes()).to_hex())), serde_json::json!({"path":path,"content":content,"savedAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()}).to_string().as_bytes())
+}
+pub fn list_recovery(ws: &Workspace) -> AppResult<Vec<Value>> {
+    let dir = app_data()?.join("recovery").join(&ws.id);
+    if !dir.exists() {
+        return Ok(vec![]);
+    }
+    Ok(fs::read_dir(dir)?
+        .take(100)
+        .filter_map(Result::ok)
+        .filter_map(|e| read_bounded(&e.path(), MAX_DOCUMENT_BYTES + 1024).ok())
+        .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
+        .collect())
+}
+pub fn clear_recovery(ws: &Workspace, path: &str) -> AppResult<()> {
+    ws.resolve(path)?;
+    let file = app_data()?
+        .join("recovery")
+        .join(&ws.id)
+        .join(format!("{}.json", blake3::hash(path.as_bytes()).to_hex()));
+    if file.exists() {
+        fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::Workspaces;
+    #[test]
+    fn project_validation_preserves_invalid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(dir.path()).unwrap();
+        let path = project_path(&ws).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"{bad json").unwrap();
+        assert_eq!(get_project(&ws).unwrap_err().code, "CONFIG_INVALID");
+        assert!(set_project(&ws, ProjectConfig::default()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{bad json");
+    }
+    #[test]
+    fn invalid_settings_rejected() {
+        let value = UserSettings {
+            preview_idle_ms: 0,
+            ..Default::default()
+        };
+        assert_eq!(value.validate().unwrap_err().code, "SETTINGS_INVALID");
+    }
+    #[test]
+    fn theme_rejects_low_contrast_semantic_surfaces() {
+        let variant = serde_json::json!({
+            "colors": {
+                "canvas":"#FFFFFF","surface":"#FFFFFF","surfaceRaised":"#FFFFFF",
+                "text":"#000000","textMuted":"#333333","border":"#D5D9DC",
+                "accent":"#000000","onAccent":"#FFFFFF",
+                "error":"#000000","warning":"#000000","success":"#000000",
+                "selection":"#FFFFFF","searchMatch":"#FFFFFF",
+                "errorSurface":"#FFFFFF","warningSurface":"#FFFFFF","successSurface":"#FFFFFF"
+            },
+            "syntax":{"command":"#000000","environment":"#000000","math":"#000000","comment":"#000000","path":"#000000"}
+        });
+        let mut theme = serde_json::json!({"schemaVersion":1,"id":"example","name":"Example","variants":{"light":variant,"dark":variant}});
+        validate_theme(&theme).unwrap();
+        theme["variants"]["light"]["colors"]["selection"] = Value::String("#000000".into());
+        assert_eq!(validate_theme(&theme).unwrap_err().code, "THEME_INVALID");
+    }
+    #[test]
+    fn sidebar_collapse_persists_and_legacy_layout_defaults_open() {
+        let mut settings = UserSettings::default();
+        settings.layout.sidebar_collapsed = true;
+        settings.validate().unwrap();
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["layout"]["sidebarCollapsed"], true);
+        let restored: UserSettings = serde_json::from_value(saved.clone()).unwrap();
+        assert!(restored.layout.sidebar_collapsed);
+        let mut legacy = saved;
+        legacy["layout"]
+            .as_object_mut()
+            .unwrap()
+            .remove("sidebarCollapsed");
+        let restored: UserSettings = serde_json::from_value(legacy).unwrap();
+        assert!(!restored.layout.sidebar_collapsed);
+    }
+    #[test]
+    fn stale_window_settings_are_rejected_and_one_group_fills_view() {
+        let mut first = UserSettings {
+            settings_revision: "revision-a".into(),
+            ..Default::default()
+        };
+        let stale = first.clone();
+        first.settings_revision = "revision-b".into();
+        assert_eq!(
+            ensure_settings_revision(&stale, &first).unwrap_err().code,
+            "SETTINGS_CONFLICT"
+        );
+        let mut layout = UserSettings::default();
+        layout.workspace_sessions.insert(
+            "workspace".into(),
+            WorkspaceSession {
+                groups: vec![EditorGroup {
+                    id: "one".into(),
+                    tabs: vec![],
+                    active: None,
+                }],
+                active_group: "one".into(),
+                group_sizes: vec![100.0],
+                ..Default::default()
+            },
+        );
+        layout.validate().unwrap();
+    }
+    #[test]
+    fn asset_group_tab_requires_workspace_relative_path() {
+        let mut settings = UserSettings::default();
+        settings.workspace_sessions.insert(
+            "workspace".into(),
+            WorkspaceSession {
+                groups: vec![EditorGroup {
+                    id: "one".into(),
+                    tabs: vec![GroupTab {
+                        kind: "asset".into(),
+                        path: Some("figures/plot.png".into()),
+                    }],
+                    active: None,
+                }],
+                active_group: "one".into(),
+                group_sizes: vec![100.0],
+                ..Default::default()
+            },
+        );
+        settings.validate().unwrap();
+        settings
+            .workspace_sessions
+            .get_mut("workspace")
+            .unwrap()
+            .groups[0]
+            .tabs[0]
+            .path = Some("../outside.pdf".into());
+        assert_eq!(settings.validate().unwrap_err().code, "SETTINGS_INVALID");
+    }
+    #[test]
+    fn two_window_settings_snapshots_cannot_clobber_disk() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let mut first = read_user_at(&path).unwrap();
+        let mut second = read_user_at(&path).unwrap();
+        first.language = "de".into();
+        write_user_at(&path, &mut first).unwrap();
+        second.appearance = "dark".into();
+        assert_eq!(
+            write_user_at(&path, &mut second).unwrap_err().code,
+            "SETTINGS_CONFLICT"
+        );
+        let current = read_user_at(&path).unwrap();
+        assert_eq!(current.language, "de");
+        assert_eq!(current.appearance, "system");
+        second.settings_revision = current.settings_revision;
+        second.language = current.language;
+        write_user_at(&path, &mut second).unwrap();
+        let merged = read_user_at(&path).unwrap();
+        assert_eq!(merged.language, "de");
+        assert_eq!(merged.appearance, "dark");
+    }
+    #[test]
+    fn legacy_single_recipe_trust_migrates_to_bounded_multi_recipe_store() {
+        let first = "a".repeat(64);
+        let second = "b".repeat(64);
+        let legacy = serde_json::json!({"grants":{"workspace":first}});
+        let mut data: TrustData = serde_json::from_value(legacy).unwrap();
+        data.grants
+            .get_mut("workspace")
+            .unwrap()
+            .push(second.clone());
+        let persisted = serde_json::to_value(&data).unwrap();
+        assert_eq!(
+            persisted["grants"]["workspace"].as_array().unwrap().len(),
+            2
+        );
+        let restored: TrustData = serde_json::from_value(persisted).unwrap();
+        assert_eq!(restored.grants["workspace"][1], second);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn project_config_rejects_junction_escape() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let link = root.path().join(".open-latex-ide");
+        let output = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(outside.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "junction creation failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        assert_eq!(get_project(&ws).unwrap_err().code, "PATH_OUTSIDE_WORKSPACE");
+        assert_eq!(
+            set_project(&ws, ProjectConfig::default()).unwrap_err().code,
+            "PATH_OUTSIDE_WORKSPACE"
+        );
+        assert!(!outside.path().join("project.json").exists());
+    }
+}

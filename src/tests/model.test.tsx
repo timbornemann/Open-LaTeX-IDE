@@ -1,0 +1,1406 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Workspace } from "../bridge";
+
+const mocks = vi.hoisted(() => ({
+  api: {
+    listTree: vi.fn(),
+    listRecovery: vi.fn(),
+    readDocument: vi.fn(),
+    saveDocument: vi.fn(),
+    storeRecovery: vi.fn(),
+    clearRecovery: vi.fn(),
+    createEntry: vi.fn(),
+    applyChanges: vi.fn(),
+    getArtifact: vi.fn(),
+    setProjectConfig: vi.fn(),
+    getBuildTrustFingerprint: vi.fn(),
+    startBuild: vi.fn(),
+    getBuild: vi.fn(),
+    preparePackageInstall: vi.fn(),
+    installPackage: vi.fn(),
+    cancelPackageInstall: vi.fn(),
+  },
+  handlers: new Map<string, (value: unknown) => void>(),
+}));
+vi.mock("../bridge", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../bridge")>();
+  return {
+    ...original,
+    api: { ...original.api, ...mocks.api },
+    onNative: vi.fn(async (name: string, handler: (value: unknown) => void) => {
+      mocks.handlers.set(name, handler);
+      return () => {
+        if (mocks.handlers.get(name) === handler) mocks.handlers.delete(name);
+      };
+    }),
+  };
+});
+
+import { useWorkspace } from "../model";
+import { defaultSettings } from "../bridge";
+
+const projectConfig: Workspace["projectConfig"] = {
+  schemaVersion: 1,
+  mainDocument: "main.tex",
+  bibliographyFile: null,
+  documentLanguage: "auto",
+  pdfProfile: { kind: "latexmk", engine: "pdflatex" },
+  htmlProfile: { kind: "make4ht" },
+  customProfiles: [],
+  outputDirectory: null,
+};
+const workspace = (id: string): Workspace => ({
+  workspaceId: id,
+  rootName: id,
+  rootPath: id,
+  workspaceRevision: 1,
+  projectConfig,
+  candidates: [],
+});
+const settings = {
+  ...defaultSettings,
+  autoSave: false,
+  previewMode: "manual" as const,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.handlers.clear();
+  mocks.api.listTree.mockResolvedValue({
+    entries: [{ path: "main.tex", name: "main.tex", kind: "file" }],
+    nextCursor: null,
+    workspaceRevision: 1,
+  });
+  mocks.api.listRecovery.mockResolvedValue({ buffers: [] });
+  mocks.api.readDocument.mockResolvedValue({
+    path: "main.tex",
+    content: "disk",
+    revision: "r1",
+    workspaceRevision: 1,
+  });
+  mocks.api.storeRecovery.mockResolvedValue({ saved: true });
+  mocks.api.clearRecovery.mockResolvedValue({ cleared: true });
+  mocks.api.getBuildTrustFingerprint.mockResolvedValue({
+    recipeFingerprint: null,
+    trusted: true,
+  });
+  mocks.api.preparePackageInstall.mockResolvedValue({
+    token: "once",
+    package: "missing",
+    requiresConfirmation: true,
+    manualInstruction: "Install manually if needed.",
+  });
+  mocks.api.installPackage.mockResolvedValue({
+    installed: true,
+    log: "installed",
+  });
+  mocks.api.cancelPackageInstall.mockResolvedValue({ canceled: true });
+});
+
+describe("progressive workspace tree", () => {
+  it("renders the first page before the rest of a large folder completes", async () => {
+    let finishSecond!: (page: unknown) => void;
+    mocks.api.listTree
+      .mockResolvedValueOnce({
+        entries: [
+          { path: "chapter-0001.tex", name: "chapter-0001.tex", kind: "file" },
+        ],
+        nextCursor: 200,
+        workspaceRevision: 1,
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSecond = resolve;
+          }),
+      );
+    const result = renderHook(() => useWorkspace(settings, vi.fn()));
+    let loading!: Promise<void>;
+    act(() => {
+      loading = result.result.current.loadWorkspace(workspace("large"));
+    });
+    await waitFor(() => {
+      expect(result.result.current.tree.map((entry) => entry.path)).toEqual([
+        "chapter-0001.tex",
+      ]);
+      expect(result.result.current.treeLoading[""]).toBe(true);
+    });
+    await act(async () => {
+      await loading;
+    });
+    expect(result.result.current.treeLoading[""]).toBe(true);
+    await act(async () => {
+      finishSecond({
+        entries: [
+          { path: "chapter-0002.tex", name: "chapter-0002.tex", kind: "file" },
+        ],
+        nextCursor: null,
+        workspaceRevision: 1,
+      });
+    });
+    expect(result.result.current.tree.map((entry) => entry.path)).toEqual([
+      "chapter-0001.tex",
+      "chapter-0002.tex",
+    ]);
+    expect(result.result.current.treeLoading[""]).toBeFalsy();
+    await act(async () => {
+      await result.result.current.ensureTree("");
+    });
+    expect(mocks.api.listTree).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a late directory page after the folder is collapsed", async () => {
+    const result = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => {
+      await result.result.current.loadWorkspace(workspace("large"));
+    });
+    let finish!: (page: unknown) => void;
+    mocks.api.listTree.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    act(() => {
+      void result.result.current.ensureTree("chapters");
+    });
+    await waitFor(() =>
+      expect(result.result.current.treeLoading.chapters).toBe(true),
+    );
+    act(() => {
+      result.result.current.cancelTreeLoad("chapters");
+    });
+    await act(async () => {
+      finish({
+        entries: [
+          { path: "chapters/late.tex", name: "late.tex", kind: "file" },
+        ],
+        nextCursor: null,
+        workspaceRevision: 1,
+      });
+    });
+    expect(
+      result.result.current.tree.some(
+        (entry) => entry.path === "chapters/late.tex",
+      ),
+    ).toBe(false);
+    expect(result.result.current.treeLoading.chapters).toBe(false);
+  });
+});
+
+describe("workspace document state", () => {
+  it("keeps a newer edit dirty and recoverable when an earlier save finishes", async () => {
+    let resolveSave!: (value: unknown) => void;
+    mocks.api.saveDocument.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "first"));
+    let save!: Promise<void>;
+    act(() => {
+      save = result.current.saveDocument("main.tex");
+    });
+    act(() => result.current.changeDocument("main.tex", "second"));
+    await act(async () => {
+      resolveSave({ path: "main.tex", revision: "r2", workspaceRevision: 2 });
+      await save;
+    });
+    expect(result.current.documents["main.tex"].content).toBe("second");
+    expect(result.current.documents["main.tex"].dirty).toBe(true);
+    expect(mocks.api.clearRecovery).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit save choice before a dirty manual build", async () => {
+    mocks.api.saveDocument.mockResolvedValue({
+      path: "main.tex",
+      revision: "r2",
+      workspaceRevision: 2,
+    });
+    mocks.api.startBuild.mockResolvedValue({
+      buildId: "saved-build",
+      state: "queued",
+    });
+    mocks.api.getBuild.mockResolvedValue({
+      buildId: "saved-build",
+      workspaceId: "one",
+      target: "pdf",
+      workspaceRevision: 2,
+      state: "succeeded",
+      log: "",
+      diagnostics: [],
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "pending text"));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    expect(result.current.buildSaveRequest).toBe("pdf");
+    expect(mocks.api.saveDocument).not.toHaveBeenCalled();
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+    await act(async () =>
+      result.current.startBuild("pdf", "manual", undefined, true),
+    );
+    expect(mocks.api.saveDocument).toHaveBeenCalledWith(
+      "one",
+      "main.tex",
+      "pending text",
+      "r1",
+    );
+    expect(mocks.api.startBuild).toHaveBeenCalled();
+  });
+
+  it("keeps a dirty tab and recovery unless discard was explicitly chosen", async () => {
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "draft"));
+    await act(async () =>
+      expect(await result.current.closeDocument("main.tex")).toBe(false),
+    );
+    expect(result.current.documents["main.tex"]?.content).toBe("draft");
+    expect(mocks.api.clearRecovery).not.toHaveBeenCalled();
+    await act(async () =>
+      expect(await result.current.closeDocument("main.tex", true)).toBe(true),
+    );
+    expect(result.current.documents["main.tex"]).toBeUndefined();
+    expect(mocks.api.clearRecovery).toHaveBeenCalledWith("one", "main.tex");
+  });
+
+  it("drops a read from a workspace that has been replaced", async () => {
+    let resolveRead!: (value: unknown) => void;
+    mocks.api.readDocument.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    let opening!: Promise<"opened" | "binary" | "error">;
+    act(() => {
+      opening = result.current.openDocument("main.tex");
+    });
+    await act(async () => result.current.loadWorkspace(workspace("two")));
+    await act(async () => {
+      resolveRead({
+        path: "main.tex",
+        content: "old project",
+        revision: "r1",
+        workspaceRevision: 1,
+      });
+      await opening;
+    });
+    expect(result.current.workspace?.workspaceId).toBe("two");
+    expect(result.current.tabs).toEqual([]);
+  });
+
+  it("reloads a clean external edit without triggering a save", async () => {
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    await waitFor(() =>
+      expect(mocks.handlers.has("externalDocumentChanged")).toBe(true),
+    );
+    act(() =>
+      mocks.handlers.get("externalDocumentChanged")?.({
+        workspaceId: "one",
+        path: "main.tex",
+        diskRevision: "r2",
+        content: "outside",
+      }),
+    );
+    expect(result.current.documents["main.tex"].content).toBe("outside");
+    expect(result.current.documents["main.tex"].dirty).toBe(false);
+    expect(mocks.api.saveDocument).not.toHaveBeenCalled();
+    mocks.api.saveDocument.mockResolvedValue({
+      path: "main.tex",
+      revision: "r3",
+      workspaceRevision: 3,
+    });
+    act(() => result.current.changeDocument("main.tex", "after outside"));
+    await act(async () => result.current.saveDocument("main.tex"));
+    expect(mocks.api.saveDocument).toHaveBeenCalledWith(
+      "one",
+      "main.tex",
+      "after outside",
+      "r2",
+    );
+  });
+
+  it("advances the workspace revision after an external tree change", async () => {
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await waitFor(() => expect(mocks.handlers.has("treeChanged")).toBe(true));
+    act(() =>
+      mocks.handlers.get("treeChanged")?.({
+        workspaceId: "one",
+        workspaceRevision: 9,
+      }),
+    );
+    expect(result.current.workspace?.workspaceRevision).toBe(9);
+  });
+
+  it("does not mark a current preview stale for duplicate or older tree notifications", async () => {
+    mocks.api.getArtifact.mockResolvedValue({
+      artifactId: "a",
+      buildId: "b",
+      target: "pdf",
+      mimeType: "application/pdf",
+      dataBase64: "",
+      byteLength: 0,
+      assets: {},
+      workspaceRevision: 1,
+      stale: false,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.refreshArtifact("pdf"));
+    await waitFor(() => expect(mocks.handlers.has("treeChanged")).toBe(true));
+    act(() =>
+      mocks.handlers.get("treeChanged")?.({
+        workspaceId: "one",
+        workspaceRevision: 1,
+      }),
+    );
+    expect(result.current.artifacts.pdf?.stale).toBe(false);
+    act(() =>
+      mocks.handlers.get("treeChanged")?.({
+        workspaceId: "one",
+        workspaceRevision: 0,
+      }),
+    );
+    expect(result.current.artifacts.pdf?.stale).toBe(false);
+  });
+
+  it("keeps a missing-file recovery visible until it is safely saved under a new path", async () => {
+    mocks.api.listRecovery.mockResolvedValue({
+      buffers: [
+        { path: "removed.tex", content: "unsaved formula", savedAt: "now" },
+      ],
+    });
+    mocks.api.readDocument.mockImplementation(
+      async (_workspace: string, path: string) => {
+        if (path === "removed.tex")
+          throw {
+            code: "FILE_NOT_FOUND",
+            localizationKey: "fileNotFound",
+            retryable: false,
+          };
+        return {
+          path,
+          content: "unsaved formula",
+          revision: "new",
+          workspaceRevision: 2,
+        };
+      },
+    );
+    mocks.api.createEntry
+      .mockRejectedValueOnce(new Error("already exists"))
+      .mockResolvedValueOnce({ workspaceRevision: 2 });
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    expect(result.current.missingRecovery).toMatchObject([
+      { path: "removed.tex", content: "unsaved formula" },
+    ]);
+    const beforeRestore = report.mock.calls.length;
+    await act(async () =>
+      expect(await result.current.openDocument("removed.tex")).toBe("error"),
+    );
+    expect(report).toHaveBeenCalledTimes(beforeRestore);
+    expect(
+      mocks.api.readDocument.mock.calls.filter(([, path]) => path === "removed.tex"),
+    ).toHaveLength(1);
+    await act(async () => {
+      await expect(
+        result.current.restoreMissingRecovery("removed.tex", "restored.tex"),
+      ).rejects.toThrow("already exists");
+    });
+    expect(mocks.api.clearRecovery).not.toHaveBeenCalled();
+    expect(result.current.missingRecovery).toHaveLength(1);
+    await act(async () =>
+      result.current.restoreMissingRecovery("removed.tex", "restored.tex"),
+    );
+    expect(mocks.api.createEntry).toHaveBeenCalledWith(
+      "one",
+      "restored.tex",
+      "file",
+      "unsaved formula",
+    );
+    expect(mocks.api.clearRecovery).toHaveBeenCalledWith("one", "removed.tex");
+    expect(result.current.missingRecovery).toEqual([]);
+    expect(result.current.documents["restored.tex"].content).toBe(
+      "unsaved formula",
+    );
+  });
+
+  it("preserves an edit made while a reviewed transaction is pending", async () => {
+    let resolveApply!: (value: unknown) => void;
+    mocks.api.applyChanges.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveApply = resolve;
+        }),
+    );
+    mocks.api.readDocument
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        content: "disk",
+        revision: "r1",
+        workspaceRevision: 1,
+      })
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        content: "reviewed",
+        revision: "r2",
+        workspaceRevision: 2,
+      });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    let applying!: Promise<void>;
+    act(() => {
+      applying = result.current.applyReview([
+        {
+          path: "main.tex",
+          before: "disk",
+          after: "reviewed",
+          expectedRevision: "r1",
+        },
+      ]);
+    });
+    act(() => result.current.changeDocument("main.tex", "new typing"));
+    await act(async () => {
+      resolveApply({ workspaceRevision: 2 });
+      await applying;
+    });
+    expect(result.current.documents["main.tex"].content).toBe("new typing");
+    expect(result.current.documents["main.tex"].dirty).toBe(true);
+    expect(result.current.documents["main.tex"].conflict?.diskContent).toBe(
+      "reviewed",
+    );
+  });
+
+  it("serializes saves for the same file and uses the newer disk revision", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    mocks.api.saveDocument
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        revision: "r3",
+        workspaceRevision: 3,
+      });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "first"));
+    let first!: Promise<void>, second!: Promise<void>;
+    act(() => {
+      first = result.current.saveDocument("main.tex");
+    });
+    act(() => result.current.changeDocument("main.tex", "second"));
+    act(() => {
+      second = result.current.saveDocument("main.tex");
+    });
+    await act(async () => {
+      resolveFirst({ path: "main.tex", revision: "r2", workspaceRevision: 2 });
+      await Promise.all([first, second]);
+    });
+    expect(mocks.api.saveDocument).toHaveBeenCalledTimes(2);
+    expect(mocks.api.saveDocument.mock.calls[1][3]).toBe("r2");
+    expect(result.current.documents["main.tex"].dirty).toBe(false);
+  });
+
+  it("ignores artifact and config responses from a previous workspace session", async () => {
+    let resolveArtifact!: (value: unknown) => void;
+    let resolveConfig!: (value: unknown) => void;
+    mocks.api.getArtifact.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveArtifact = resolve;
+        }),
+    );
+    mocks.api.setProjectConfig.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveConfig = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    let loading!: Promise<void>, configuring!: Promise<void>;
+    act(() => {
+      loading = result.current.refreshArtifact("pdf");
+      configuring = result.current.updateConfig({
+        ...projectConfig,
+        mainDocument: "other.tex",
+      });
+    });
+    await act(async () => result.current.loadWorkspace(workspace("two")));
+    await act(async () => {
+      resolveArtifact({
+        artifactId: "old",
+        target: "pdf",
+        dataBase64: "x",
+        mimeType: "application/pdf",
+        stale: false,
+        buildId: "b",
+        workspaceRevision: 2,
+      });
+      resolveConfig({
+        workspaceRevision: 2,
+        projectConfig: { ...projectConfig, mainDocument: "other.tex" },
+      });
+      await Promise.all([loading, configuring]);
+    });
+    expect(result.current.workspace?.workspaceId).toBe("two");
+    expect(result.current.workspace?.projectConfig.mainDocument).toBe(
+      "main.tex",
+    );
+    expect(result.current.artifacts.pdf).toBeUndefined();
+  });
+
+  it("clears an autosave timer when switching workspaces", async () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() =>
+        useWorkspace(
+          { ...settings, autoSave: true, previewIdleMs: 500 },
+          vi.fn(),
+        ),
+      );
+      await act(async () => result.current.loadWorkspace(workspace("one")));
+      await act(async () => result.current.openDocument("main.tex"));
+      act(() => result.current.changeDocument("main.tex", "pending"));
+      await act(async () => result.current.loadWorkspace(workspace("two")));
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(mocks.api.saveDocument).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not let an earlier build result replace the latest build state or log", async () => {
+    let resolveOldBuild!: (value: unknown) => void;
+    mocks.api.startBuild
+      .mockResolvedValueOnce({ buildId: "old", state: "queued" })
+      .mockResolvedValueOnce({ buildId: "new", state: "queued" });
+    mocks.api.getBuild.mockImplementation(
+      (_workspaceId: string, buildId: string) =>
+        buildId === "old"
+          ? new Promise((resolve) => {
+              resolveOldBuild = resolve;
+            })
+          : Promise.resolve({
+              buildId: "new",
+              workspaceId: "one",
+              target: "pdf",
+              workspaceRevision: 1,
+              state: "succeeded",
+              log: "new log",
+              diagnostics: [],
+            }),
+    );
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    await waitFor(() => expect(mocks.handlers.has("buildFinished")).toBe(true));
+    act(() =>
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        target: "pdf",
+        buildId: "old",
+        workspaceRevision: 1,
+        state: "failed",
+      }),
+    );
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    act(() =>
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        target: "pdf",
+        buildId: "new",
+        workspaceRevision: 1,
+        state: "succeeded",
+      }),
+    );
+    await waitFor(() => expect(result.current.logs.pdf).toBe("new log"));
+    await act(async () => {
+      resolveOldBuild({
+        buildId: "old",
+        workspaceId: "one",
+        target: "pdf",
+        workspaceRevision: 1,
+        state: "failed",
+        log: "old log",
+        diagnostics: [],
+      });
+    });
+    expect(result.current.logs.pdf).toBe("new log");
+    expect(result.current.builds.pdf?.buildId).toBe("new");
+  });
+
+  it("reconciles a build that finishes before start_build returns", async () => {
+    let resolveStart!: (value: unknown) => void;
+    mocks.api.startBuild.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    mocks.api.getBuild.mockResolvedValue({
+      buildId: "fast",
+      workspaceId: "one",
+      target: "pdf",
+      workspaceRevision: 1,
+      state: "failed",
+      log: "make4ht missing",
+      diagnostics: [],
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await waitFor(() => expect(mocks.handlers.has("buildFinished")).toBe(true));
+    let starting!: Promise<void>;
+    act(() => {
+      starting = result.current.startBuild("pdf", "manual");
+    });
+    await waitFor(() => expect(mocks.api.startBuild).toHaveBeenCalled());
+    act(() =>
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        target: "pdf",
+        buildId: "fast",
+        workspaceRevision: 1,
+        state: "failed",
+      }),
+    );
+    await act(async () => {
+      resolveStart({ buildId: "fast", state: "queued" });
+      await starting;
+    });
+    await waitFor(() =>
+      expect(result.current.builds.pdf?.state).toBe("failed"),
+    );
+    expect(result.current.logs.pdf).toBe("make4ht missing");
+  });
+
+  it("shows early running output without an old log and never regresses after finish", async () => {
+    let resolveStart!: (value: unknown) => void;
+    mocks.api.startBuild
+      .mockResolvedValueOnce({ buildId: "old", state: "queued" })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStart = resolve;
+          }),
+      );
+    let newReads = 0;
+    mocks.api.getBuild.mockImplementation((_workspaceId: string, id: string) =>
+      Promise.resolve({
+        workspaceId: "one",
+        buildId: id,
+        target: "html",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state:
+          id === "old" || ++newReads > 1 ? "failed" : "running",
+        log: id === "old" ? "previous failure" : "new live output",
+        diagnostics: [],
+      }),
+    );
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("html", "manual"));
+    await waitFor(() => expect(result.current.logs.html).toBe("previous failure"));
+
+    let starting!: Promise<void>;
+    act(() => {
+      starting = result.current.startBuild("html", "manual");
+    });
+    await waitFor(() => expect(mocks.api.startBuild).toHaveBeenCalledTimes(2));
+    expect(result.current.builds.html?.state).toBe("queued");
+    expect(result.current.logs.html).toBe("");
+    act(() => {
+      mocks.handlers.get("buildProgress")?.({
+        workspaceId: "one",
+        target: "html",
+        buildId: "new",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state: "running",
+      });
+      mocks.handlers.get("buildLog")?.({
+        workspaceId: "one",
+        buildId: "new",
+        workspaceRevision: 1,
+        stream: "stdout",
+        text: "new live output",
+        truncated: false,
+      });
+    });
+    await act(async () => {
+      resolveStart({ buildId: "new", state: "queued" });
+      await starting;
+    });
+    expect(result.current.builds.html?.state).toBe("running");
+    expect(result.current.logs.html).toBe("new live output");
+
+    act(() => {
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        target: "html",
+        buildId: "new",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state: "failed",
+      });
+      mocks.handlers.get("buildProgress")?.({
+        workspaceId: "one",
+        target: "html",
+        buildId: "new",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state: "running",
+      });
+      mocks.handlers.get("buildLog")?.({
+        workspaceId: "one",
+        buildId: "new",
+        workspaceRevision: 1,
+        stream: "stderr",
+        text: "late text",
+        truncated: false,
+      });
+    });
+    await waitFor(() => expect(result.current.builds.html?.state).toBe("failed"));
+    expect(result.current.logs.html).toBe("new live output");
+  });
+
+  it("ends the provisional queued state when start_build rejects", async () => {
+    mocks.api.startBuild.mockRejectedValue({
+      code: "TOOL_MISSING",
+      detail: "make4ht unavailable",
+    });
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("html", "manual"));
+    expect(result.current.builds.html?.state).toBe("failed");
+    expect(result.current.logs.html).toBe("");
+    expect(report).toHaveBeenCalled();
+  });
+
+  it("keeps terminal state when an earlier running snapshot resolves late", async () => {
+    let resolveRunning!: (value: unknown) => void;
+    mocks.api.startBuild.mockResolvedValue({ buildId: "race", state: "queued" });
+    mocks.api.getBuild
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRunning = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        workspaceId: "one",
+        buildId: "race",
+        target: "html",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state: "failed",
+        log: "terminal failure",
+        diagnostics: [],
+      });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("html", "manual"));
+    await waitFor(() => expect(mocks.api.getBuild).toHaveBeenCalledTimes(1));
+    act(() =>
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        target: "html",
+        buildId: "race",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state: "failed",
+      }),
+    );
+    await waitFor(() => expect(result.current.logs.html).toBe("terminal failure"));
+    await act(async () => {
+      resolveRunning({
+        workspaceId: "one",
+        buildId: "race",
+        target: "html",
+        workspaceRevision: 1,
+        profileId: "make4ht",
+        state: "running",
+        log: "outdated partial log",
+        diagnostics: [],
+      });
+    });
+    expect(result.current.builds.html?.state).toBe("failed");
+    expect(result.current.logs.html).toBe("terminal failure");
+  });
+
+  it("does not duplicate a delayed live chunk already present in a running snapshot", async () => {
+    mocks.api.startBuild.mockResolvedValue({ buildId: "stream", state: "queued" });
+    mocks.api.getBuild.mockResolvedValue({
+      workspaceId: "one",
+      buildId: "stream",
+      target: "html",
+      workspaceRevision: 1,
+      profileId: "make4ht",
+      state: "running",
+      log: "AB",
+      logSequence: 2,
+      diagnostics: [],
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("html", "manual"));
+    await waitFor(() => expect(result.current.logs.html).toBe("AB"));
+    act(() => {
+      mocks.handlers.get("buildLog")?.({
+        workspaceId: "one",
+        buildId: "stream",
+        workspaceRevision: 1,
+        stream: "stdout",
+        sequence: 2,
+        text: "B",
+        truncated: false,
+      });
+      mocks.handlers.get("buildLog")?.({
+        workspaceId: "one",
+        buildId: "stream",
+        workspaceRevision: 1,
+        stream: "stdout",
+        sequence: 3,
+        text: "C",
+        truncated: false,
+      });
+    });
+    expect(result.current.logs.html).toBe("ABC");
+  });
+
+  it("repairs a missing live-log sequence from a bounded build snapshot", async () => {
+    mocks.api.startBuild.mockResolvedValue({ buildId: "gap", state: "queued" });
+    const snapshot = (log: string, logSequence: number) => ({
+      workspaceId: "one",
+      buildId: "gap",
+      target: "pdf",
+      workspaceRevision: 1,
+      profileId: "latexmk:pdflatex",
+      state: "running",
+      log,
+      logSequence,
+      diagnostics: [],
+    });
+    mocks.api.getBuild
+      .mockResolvedValueOnce(snapshot("A", 1))
+      .mockResolvedValueOnce(snapshot("ABC", 3));
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    await waitFor(() => expect(result.current.logs.pdf).toBe("A"));
+    act(() =>
+      mocks.handlers.get("buildLog")?.({
+        workspaceId: "one",
+        buildId: "gap",
+        workspaceRevision: 1,
+        stream: "stdout",
+        sequence: 3,
+        text: "C",
+        truncated: false,
+      }),
+    );
+    await waitFor(() => expect(result.current.logs.pdf).toBe("ABC"));
+    act(() =>
+      mocks.handlers.get("buildLog")?.({
+        workspaceId: "one",
+        buildId: "gap",
+        workspaceRevision: 1,
+        stream: "stdout",
+        sequence: 2,
+        text: "B",
+        truncated: false,
+      }),
+    );
+    expect(result.current.logs.pdf).toBe("ABC");
+  });
+
+  it("shows unsafe MiKTeX policy failure without offering package installation", async () => {
+    mocks.api.startBuild.mockResolvedValue({ buildId: "policy", state: "queued" });
+    mocks.api.getBuild.mockResolvedValue({
+      workspaceId: "one",
+      buildId: "policy",
+      target: "html",
+      workspaceRevision: 1,
+      profileId: "make4ht",
+      state: "failed",
+      errorCode: "PACKAGE_POLICY_UNSAFE",
+      missingPackage: "babel-german",
+      log: "blocked by selected package policy",
+      diagnostics: [],
+    });
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("html", "manual"));
+    await waitFor(() =>
+      expect(result.current.builds.html?.errorCode).toBe("PACKAGE_POLICY_UNSAFE"),
+    );
+    expect(result.current.packageRequest).toBeNull();
+    expect(mocks.api.preparePackageInstall).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        report.mock.calls.some(([message]) => message.includes("MiKTeX Console")),
+      ).toBe(true),
+    );
+  });
+
+  it("uses the accepted disk revision for the next save after a conflict", async () => {
+    mocks.api.saveDocument.mockResolvedValue({
+      path: "main.tex",
+      revision: "r3",
+      workspaceRevision: 3,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "mine"));
+    await waitFor(() =>
+      expect(mocks.handlers.has("externalDocumentChanged")).toBe(true),
+    );
+    act(() =>
+      mocks.handlers.get("externalDocumentChanged")?.({
+        workspaceId: "one",
+        path: "main.tex",
+        diskRevision: "r2",
+        content: "theirs",
+      }),
+    );
+    await act(async () => result.current.resolveConflict("main.tex", false));
+    act(() => result.current.changeDocument("main.tex", "new edit"));
+    await act(async () => result.current.saveDocument("main.tex"));
+    expect(mocks.api.saveDocument).toHaveBeenCalledWith(
+      "one",
+      "main.tex",
+      "new edit",
+      "r2",
+    );
+  });
+
+  it("uses its own resolved revision for the next save after keeping mine", async () => {
+    mocks.api.saveDocument
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        revision: "r3",
+        workspaceRevision: 3,
+      })
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        revision: "r4",
+        workspaceRevision: 4,
+      });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "mine"));
+    await waitFor(() =>
+      expect(mocks.handlers.has("externalDocumentChanged")).toBe(true),
+    );
+    act(() =>
+      mocks.handlers.get("externalDocumentChanged")?.({
+        workspaceId: "one",
+        path: "main.tex",
+        diskRevision: "r2",
+        content: "theirs",
+      }),
+    );
+    await act(async () => result.current.resolveConflict("main.tex", true));
+    expect(result.current.workspace?.workspaceRevision).toBe(3);
+    act(() => result.current.changeDocument("main.tex", "my next edit"));
+    await act(async () => result.current.saveDocument("main.tex"));
+    expect(mocks.api.saveDocument).toHaveBeenLastCalledWith(
+      "one",
+      "main.tex",
+      "my next edit",
+      "r3",
+    );
+  });
+
+  it("retains the last good artifact and marks it stale after an edit and failed build", async () => {
+    mocks.api.getArtifact.mockResolvedValue({
+      artifactId: "good",
+      target: "pdf",
+      dataBase64: "pdf",
+      mimeType: "application/pdf",
+      stale: false,
+      buildId: "good-build",
+      workspaceRevision: 1,
+    });
+    mocks.api.startBuild.mockResolvedValue({
+      buildId: "bad-build",
+      state: "queued",
+    });
+    mocks.api.getBuild.mockResolvedValue({
+      buildId: "bad-build",
+      workspaceId: "one",
+      target: "pdf",
+      workspaceRevision: 1,
+      state: "failed",
+      log: "error",
+      diagnostics: [],
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.refreshArtifact("pdf"));
+    expect(result.current.artifacts.pdf?.stale).toBe(false);
+    await act(async () => result.current.openDocument("main.tex"));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    act(() => result.current.changeDocument("main.tex", "edited"));
+    expect(result.current.artifacts.pdf?.artifactId).toBe("good");
+    expect(result.current.artifacts.pdf?.stale).toBe(true);
+    act(() =>
+      mocks.handlers.get("buildFinished")?.({
+        workspaceId: "one",
+        target: "pdf",
+        buildId: "bad-build",
+        workspaceRevision: 1,
+        state: "failed",
+      }),
+    );
+    expect(result.current.artifacts.pdf?.artifactId).toBe("good");
+    expect(result.current.artifacts.pdf?.stale).toBe(true);
+  });
+
+  it("uses the reviewed file revision when typing and saving after apply", async () => {
+    mocks.api.applyChanges.mockResolvedValue({ workspaceRevision: 2 });
+    mocks.api.readDocument
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        content: "disk",
+        revision: "r1",
+        workspaceRevision: 1,
+      })
+      .mockResolvedValueOnce({
+        path: "main.tex",
+        content: "reviewed",
+        revision: "r2",
+        workspaceRevision: 2,
+      });
+    mocks.api.saveDocument.mockResolvedValue({
+      path: "main.tex",
+      revision: "r3",
+      workspaceRevision: 3,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    await act(async () =>
+      result.current.applyReview([
+        {
+          path: "main.tex",
+          before: "disk",
+          after: "reviewed",
+          expectedRevision: "r1",
+        },
+      ]),
+    );
+    expect(mocks.api.readDocument).toHaveBeenCalledTimes(2);
+    expect(result.current.documents["main.tex"].revision).toBe("r2");
+    act(() => result.current.changeDocument("main.tex", "reviewed and edited"));
+    await act(async () => result.current.saveDocument("main.tex"));
+    expect(mocks.api.saveDocument).toHaveBeenCalledWith(
+      "one",
+      "main.tex",
+      "reviewed and edited",
+      "r2",
+    );
+  });
+
+  it("remaps an open source tab and its save precondition after a reviewed move", async () => {
+    mocks.api.readDocument.mockImplementation(
+      (_workspaceId: string, path: string) =>
+        Promise.resolve({
+          path,
+          content: path === "new.tex" ? "moved" : "disk",
+          revision: path === "new.tex" ? "r2" : "r1",
+          workspaceRevision: 2,
+        }),
+    );
+    mocks.api.saveDocument.mockResolvedValue({
+      path: "new.tex",
+      revision: "r3",
+      workspaceRevision: 3,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    await act(async () => result.current.remapOpenPaths("main.tex", "new.tex"));
+    expect(result.current.tabs).toEqual(["new.tex"]);
+    expect(result.current.active).toBe("new.tex");
+    expect(result.current.documents["main.tex"]).toBeUndefined();
+    act(() => result.current.changeDocument("new.tex", "moved and edited"));
+    await act(async () => result.current.saveDocument("new.tex"));
+    expect(mocks.api.saveDocument).toHaveBeenCalledWith(
+      "one",
+      "new.tex",
+      "moved and edited",
+      "r2",
+    );
+  });
+
+  it("flushes the newest recovery text before an immediate close", async () => {
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "last keystroke"));
+    await act(async () =>
+      expect(await result.current.flushForClose("preserve")).toBe(true),
+    );
+    expect(mocks.api.storeRecovery).toHaveBeenCalledWith(
+      "one",
+      "main.tex",
+      "last keystroke",
+    );
+  });
+
+  it("keeps recovered text dirty when saved session tabs reopen against changed disk", async () => {
+    mocks.api.listRecovery.mockResolvedValue({
+      buffers: [
+        {
+          path: "main.tex",
+          content: "Unsaved local recovery verification.",
+          savedAt: "now",
+        },
+      ],
+    });
+    mocks.api.readDocument.mockResolvedValue({
+      path: "main.tex",
+      content: "Concurrent external verification.",
+      revision: "disk-r2",
+      workspaceRevision: 2,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => {
+      await result.current.loadWorkspace(workspace("one"));
+      await result.current.openDocument("main.tex");
+    });
+    expect(mocks.api.readDocument).toHaveBeenCalledTimes(1);
+    expect(result.current.documents["main.tex"]).toMatchObject({
+      content: "Unsaved local recovery verification.",
+      dirty: true,
+      recovered: true,
+      conflict: {
+        diskContent: "Concurrent external verification.",
+        diskRevision: "disk-r2",
+      },
+    });
+  });
+
+  it.each([
+    ["confirm", true],
+    ["never", false],
+  ] as const)(
+    "shows a %s package proposal with correct install permission",
+    async (mode, canInstall) => {
+      mocks.api.startBuild.mockResolvedValue({
+        buildId: "missing-build",
+        state: "queued",
+      });
+      const failed = {
+        workspaceId: "one",
+        buildId: "missing-build",
+        workspaceRevision: 1,
+        target: "pdf",
+        state: "failed",
+        log: "missing",
+        diagnostics: [],
+        missingPackage: "missing",
+      };
+      mocks.api.getBuild.mockResolvedValue(failed);
+      const { result } = renderHook(() =>
+        useWorkspace({ ...settings, packageInstallMode: mode }, vi.fn()),
+      );
+      await act(async () => result.current.loadWorkspace(workspace("one")));
+      await act(async () => result.current.startBuild("pdf", "manual"));
+      await waitFor(() =>
+        expect(result.current.packageRequest?.canInstall).toBe(canInstall),
+      );
+      expect(mocks.api.installPackage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("installs automatically only when native preparation says confirmation is unnecessary", async () => {
+    mocks.api.preparePackageInstall.mockResolvedValue({
+      token: "once",
+      package: "missing",
+      requiresConfirmation: false,
+      manualInstruction: "",
+    });
+    mocks.api.startBuild
+      .mockResolvedValueOnce({ buildId: "missing-build", state: "queued" })
+      .mockResolvedValue({ buildId: "retry-build", state: "queued" });
+    const failed = {
+      workspaceId: "one",
+      buildId: "missing-build",
+      workspaceRevision: 1,
+      target: "pdf",
+      state: "failed",
+      log: "missing",
+      diagnostics: [],
+      missingPackage: "missing",
+    };
+    mocks.api.getBuild
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValue({
+        ...failed,
+        buildId: "retry-build",
+        state: "queued",
+        missingPackage: null,
+      });
+    const { result } = renderHook(() =>
+      useWorkspace({ ...settings, packageInstallMode: "automatic" }, vi.fn()),
+    );
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    await waitFor(() =>
+      expect(mocks.api.installPackage).toHaveBeenCalledWith(
+        "one",
+        "once",
+        true,
+      ),
+    );
+    await waitFor(() => expect(mocks.api.startBuild).toHaveBeenCalledTimes(2));
+    expect(result.current.packageRequest).toBeNull();
+  });
+
+  it("streams and cancels a confirmed package install before allowing a fresh retry", async () => {
+    let rejectInstall!: (reason: unknown) => void;
+    mocks.api.installPackage.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectInstall = reject;
+        }),
+    );
+    mocks.api.preparePackageInstall.mockResolvedValue({
+      token: "retry-token",
+      package: "babel-german",
+      requiresConfirmation: true,
+      manualInstruction: "Review before retrying.",
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    act(() =>
+      result.current.setPackageRequest({
+        workspaceId: "one",
+        token: "first-token",
+        packageName: "babel-german",
+        manualInstruction: "Install package?",
+        target: "html",
+        canInstall: true,
+      }),
+    );
+    let installing!: Promise<void>;
+    act(() => {
+      installing = result.current.installAndRetry();
+    });
+    await waitFor(() =>
+      expect(mocks.handlers.has("packageInstallProgress")).toBe(true),
+    );
+    expect(mocks.api.installPackage).toHaveBeenCalledWith(
+      "one",
+      "first-token",
+      true,
+    );
+    act(() =>
+      mocks.handlers.get("packageInstallProgress")?.({
+        workspaceId: "one",
+        token: "first-token",
+        package: "babel-german",
+        stream: "stdout",
+        text: "Downloading files\n",
+        truncated: false,
+      }),
+    );
+    expect(result.current.packageInstall?.log).toBe("Downloading files\n");
+    await act(async () => result.current.cancelPackageInstall());
+    expect(mocks.api.cancelPackageInstall).toHaveBeenCalledWith(
+      "one",
+      "first-token",
+    );
+    await act(async () => {
+      rejectInstall({
+        code: "PACKAGE_INSTALL_CANCELED",
+        localizationKey: "packageInstallCanceled",
+        retryable: true,
+      });
+      await installing;
+    });
+    expect(result.current.packageInstall).toBeNull();
+    expect(result.current.packageRequest).toMatchObject({
+      token: "retry-token",
+      installLog: "Downloading files\n",
+    });
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a stale package token and applies the current Never policy", async () => {
+    const report = vi.fn();
+    mocks.api.installPackage.mockRejectedValue({
+      code: "PACKAGE_ACTION_STALE",
+      localizationKey: "packageActionStale",
+      retryable: true,
+    });
+    mocks.api.preparePackageInstall.mockResolvedValue({
+      token: "fresh-token",
+      package: "babel-german",
+      requiresConfirmation: true,
+      manualInstruction: "Install manually.",
+    });
+    const { result, rerender } = renderHook(
+      ({ mode }: { mode: "confirm" | "never" }) =>
+        useWorkspace({ ...settings, packageInstallMode: mode }, report),
+      { initialProps: { mode: "confirm" as "confirm" | "never" } },
+    );
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    act(() =>
+      result.current.setPackageRequest({
+        workspaceId: "one",
+        token: "stale-token",
+        packageName: "babel-german",
+        manualInstruction: "Old proposal.",
+        target: "html",
+        canInstall: true,
+      }),
+    );
+    rerender({ mode: "never" });
+    await act(async () => result.current.installAndRetry());
+    expect(report).toHaveBeenCalledWith(
+      expect.stringContaining("The TeX installation or package policy changed"),
+    );
+    expect(mocks.api.preparePackageInstall).toHaveBeenCalledWith(
+      "one",
+      "babel-german",
+    );
+    expect(result.current.packageRequest).toMatchObject({
+      token: "fresh-token",
+      manualInstruction: "Install manually.",
+      canInstall: false,
+    });
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+  });
+});

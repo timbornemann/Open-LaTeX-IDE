@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+**/target/
+test-results/
+playwright-report/
+screenshots/
+sidecars-cache/
+indent.log

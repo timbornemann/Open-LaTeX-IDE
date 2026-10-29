@@ -1,0 +1,102 @@
+{
+  "workspace": {
+    "workspaceId": "demo-workspace",
+    "rootName": "demo",
+    "rootPath": "C:\\Projects\\demo",
+    "workspaceRevision": 3,
+    "projectConfig": {
+      "schemaVersion": 1,
+      "mainDocument": "main.tex",
+      "bibliographyFile": null,
+      "documentLanguage": "de-DE",
+      "pdfProfile": { "kind": "latexmk", "engine": "pdflatex" },
+      "htmlProfile": { "kind": "make4ht" },
+      "customProfiles": [],
+      "outputDirectory": null
+    },
+    "candidates": ["main.tex"],
+    "focusedElsewhere": false,
+    "windowLabel": "main"
+  },
+  "projectConfigResponse": {
+    "workspaceRevision": 3,
+    "projectConfig": {
+      "schemaVersion": 1,
+      "mainDocument": "main.tex",
+      "bibliographyFile": null,
+      "documentLanguage": "de-DE",
+      "pdfProfile": { "kind": "latexmk", "engine": "pdflatex" },
+      "htmlProfile": { "kind": "make4ht" },
+      "customProfiles": [],
+      "outputDirectory": null
+    }
+  },
+  "userSettings": {
+    "settingsRevision": "",
+    "schemaVersion": 1,
+    "language": "en",
+    "appearance": "system",
+    "accent": "#4E5B66",
+    "autoSave": true,
+    "previewMode": "idle",
+    "previewIdleMs": 1200,
+    "previewIntervalSeconds": 30,
+    "packageInstallMode": "confirm",
+    "formatOnSave": false,
+    "texBinPath": null,
+    "selectedTheme": null,
+    "editorFontSize": 14,
+    "density": "comfortable",
+    "layout": { "sidebarWidth": 19.0, "sidebarCollapsed": false, "workSplit": 55.0, "panelHeight": 72.0, "bottomOpen": false, "sidebar": "explorer", "bottom": "problems", "rightTab": "pdf" },
+    "keybindings": {},
+    "personalDictionary": {},
+    "workspaceSessions": {}
+  },
+  "buildFinished": {
+    "workspaceId": "demo-workspace",
+    "buildId": "build-1",
+    "workspaceRevision": 3,
+    "target": "pdf",
+    "profileId": "latexmk-pdflatex",
+    "state": "failed",
+    "artifactId": null,
+    "message": "Undefined control sequence",
+    "log": "! Undefined control sequence.",
+    "logSequence": 1,
+    "diagnostics": [{ "source": "latexmk", "uri": "main.tex", "range": { "startLine": 4, "startColumn": 0, "endLine": 4, "endColumn": 1 }, "severity": "error", "message": "Undefined control sequence" }]
+  },
+  "buildLog": {
+    "workspaceId": "demo-workspace",
+    "buildId": "build-1",
+    "workspaceRevision": 3,
+    "stream": "stderr",
+    "text": "! Undefined control sequence.",
+    "truncated": false,
+    "sequence": 1
+  },
+  "artifact": {
+    "artifactId": "service-build-previous",
+    "target": "pdf",
+    "mimeType": "application/pdf",
+    "dataBase64": "",
+    "byteLength": 9000000,
+    "assets": {},
+    "stale": true,
+    "buildId": "host-build-previous",
+    "workspaceRevision": 2
+  },
+  "diagnosticsChanged": {
+    "workspaceId": "demo-workspace",
+    "server": "ltex",
+    "uri": "main.tex",
+    "diagnostics": [{ "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 5 } }, "severity": 2, "message": "Possible spelling mistake" }]
+  },
+  "lspResponse": {
+    "workspaceId": "demo-workspace",
+    "server": "texlab",
+    "requestId": 7,
+    "method": "textDocument/definition",
+    "result": { "path": "chapters/introduction.tex", "range": { "start": { "line": 2, "character": 0 }, "end": { "line": 2, "character": 8 } } },
+    "error": null
+  }
+}

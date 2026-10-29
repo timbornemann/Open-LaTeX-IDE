@@ -1,0 +1,195 @@
+import { useEffect, useState } from "react";
+import { applyTheme, graphite } from "./theme";
+import { t, type Language } from "./i18n";
+import {
+  Button,
+  Dialog,
+  DiffReview,
+  IconButton,
+  Notice,
+  Select,
+  Splitter,
+  Tabs,
+  TextField,
+  Toggle,
+  UILanguage,
+  TreeRow,
+} from "./ui";
+
+export function ComponentCatalog() {
+  const [language, setLanguage] = useState<Language>("en");
+  const [mode, setMode] = useState<"light" | "dark">("light");
+  const [density, setDensity] = useState<"comfortable" | "compact">(
+    "comfortable",
+  );
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [tab, setTab] = useState("source");
+  const [expanded, setExpanded] = useState(false);
+  const [split, setSplit] = useState(55);
+  const [value, setValue] = useState("");
+  const [pressed, setPressed] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    applyTheme(graphite, mode);
+    document.documentElement.lang = language;
+    document.documentElement.dataset.density = density;
+  }, [mode, language, density]);
+  useEffect(() => {
+    document.documentElement.dataset.reduceMotion = String(reducedMotion);
+    return () => {
+      delete document.documentElement.dataset.reduceMotion;
+    };
+  }, [reducedMotion]);
+
+  return (
+    <UILanguage language={language}>
+      <main className="component-catalog">
+        <header>
+          <h1>{t(language, "componentCatalog")}</h1>
+          <Select
+            label={t(language, "language")}
+            value={language}
+            options={[
+              { value: "en", label: "English" },
+              { value: "de", label: "Deutsch" },
+            ]}
+            onChange={setLanguage}
+          />
+          <Select
+            label={t(language, "appearance")}
+            value={mode}
+            options={[
+              { value: "light", label: t(language, "light") },
+              { value: "dark", label: t(language, "dark") },
+            ]}
+            onChange={setMode}
+          />
+          <Select
+            label={t(language, "density")}
+            value={density}
+            options={[
+              { value: "comfortable", label: t(language, "comfortable") },
+              { value: "compact", label: t(language, "compact") },
+            ]}
+            onChange={setDensity}
+          />
+          <Toggle
+            label={t(language, "reducedMotion")}
+            checked={reducedMotion}
+            onChange={setReducedMotion}
+          />
+        </header>
+        <section>
+          <h2>{t(language, "componentActions")}</h2>
+          <div className="catalog-row">
+            <Button>{t(language, "apply")}</Button>
+            <Button kind="primary">{t(language, "save")}</Button>
+            <Button kind="danger">{t(language, "delete")}</Button>
+            <Button disabled>{t(language, "unavailable")}</Button>
+            <IconButton icon="★" label={t(language, "symbols")} />
+            <Button onClick={() => setDialogOpen(true)}>
+              {t(language, "settings")}
+            </Button>
+          </div>
+        </section>
+        <section>
+          <h2>{t(language, "componentFields")}</h2>
+          <div className="catalog-row">
+            <TextField
+              label={t(language, "search")}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+            <Select
+              label={t(language, "previewMode")}
+              value="idle"
+              options={[{ value: "idle", label: t(language, "idle") }]}
+              onChange={() => {}}
+            />
+            <Toggle
+              label={t(language, "autoSave")}
+              checked
+              onChange={() => {}}
+            />
+          </div>
+        </section>
+        <section>
+          <h2>{t(language, "componentStates")}</h2>
+          <div className="catalog-row">
+            <Notice>{t(language, "statusReady")}</Notice>
+            <Notice kind="warning">{t(language, "statusStale")}</Notice>
+            <Notice kind="error">{t(language, "operationFailed")}</Notice>
+            <Notice kind="success">{t(language, "save")}</Notice>
+            <div aria-busy="true">
+              <Notice>{t(language, "loading")}</Notice>
+            </div>
+            <Notice>{t(language, "noResults")}</Notice>
+            <Button aria-pressed={pressed} onClick={() => setPressed(!pressed)}>
+              {t(language, "autoSave")}
+            </Button>
+            <Button className="catalog-focus-example" onClick={() => {}}>
+              {t(language, "shortcut")}
+            </Button>
+          </div>
+        </section>
+        <section>
+          <h2>{t(language, "componentNavigation")}</h2>
+          <Tabs
+            label={t(language, "componentNavigation")}
+            items={[
+              { id: "source", label: t(language, "source"), dirty: true },
+              { id: "pdf", label: t(language, "pdf") },
+            ]}
+            selected={tab}
+            onSelect={setTab}
+          />
+          <TreeRow
+            label="main.tex"
+            depth={0}
+            selected
+            directory
+            expanded={expanded}
+            focused
+            onFocus={() => {}}
+            onClick={() => setExpanded(!expanded)}
+            onExpand={() => setExpanded(!expanded)}
+          />
+          <div className="catalog-split">
+            <span>{split}%</span>
+            <Splitter
+              label={t(language, "resizeEditorGroups")}
+              orientation="vertical"
+              value={split}
+              onChange={setSplit}
+            />
+            <span>{100 - split}%</span>
+          </div>
+        </section>
+        <section>
+          <h2>{t(language, "reviewTitle")}</h2>
+          <DiffReview
+            changes={[{ path: "main.tex", before: "before", after: "after" }]}
+          />
+        </section>
+        {dialogOpen && (
+          <Dialog
+            title={t(language, "settings")}
+            onClose={() => setDialogOpen(false)}
+            actions={
+              <Button onClick={() => setDialogOpen(false)}>
+                {t(language, "close")}
+              </Button>
+            }
+          >
+            <TextField
+              label={t(language, "projectName")}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </Dialog>
+        )}
+      </main>
+    </UILanguage>
+  );
+}

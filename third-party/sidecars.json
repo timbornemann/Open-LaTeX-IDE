@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "windowsX64": [
+    {
+      "name": "TexLab",
+      "version": "5.26.0",
+      "url": "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-x86_64-windows.zip",
+      "archive": "texlab-x86_64-windows-v5.26.0.zip",
+      "sha256": "CB028D44C3D2B85D36A2ED52D41A0FF43A341B1F04C500C56C4524C4EB72B316",
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0"
+    },
+    {
+      "name": "LTeX+ LS",
+      "version": "18.7.0",
+      "url": "https://github.com/ltex-plus/ltex-ls-plus/releases/download/18.7.0/ltex-ls-plus-18.7.0-windows-x64.zip",
+      "archive": "ltex-ls-plus-18.7.0-windows-x64.zip",
+      "sha256": "24819298D9FD0130A4375030BCC6A7ADA83D06CED453F524331DE688904323EC",
+      "license": "MPL-2.0",
+      "source": "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0"
+    }
+  ]
+}

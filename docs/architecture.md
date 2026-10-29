@@ -2,9 +2,9 @@
 
 ## Status and principles
 
-This document specifies the intended implementation. No application code exists yet. Accepted decisions are recorded in [the ADR index](adr/README.md); the [product specification](product.md) defines user-visible behavior.
+This document specifies the application architecture while implementation is in progress. Accepted decisions are recorded in [the ADR index](adr/README.md); the [product specification](product.md) defines user-visible behavior.
 
-The application has a React/TypeScript frontend in a Tauri 2 webview and a Rust backend. CodeMirror 6 owns text editing state, while shared React components own the application shell. The Rust side owns operating-system access and long-running work. There is one workspace folder per window. All paths stored in project files are relative to that folder.
+The application has a React/TypeScript frontend in a Tauri 2 webview and a Rust backend. CodeMirror 6 owns text editing state, while shared React components own the application shell. The Rust side owns operating-system access and long-running work. There is one workspace folder per window. A process-wide single-instance handler dispatches later launches to the first process, and a serialized backend owner map focuses the existing window for the same canonical folder. All paths stored in project files are relative to that folder.
 
 Design principles:
 
@@ -61,7 +61,7 @@ The shareable file `.open-latex-ide/project.json` uses a versioned schema. Versi
 
 Generated output defaults to `.open-latex-ide/build/pdf/` and `.open-latex-ide/build/html/`. The IDE creates `.open-latex-ide/.gitignore` to ignore only the build directory, without editing the project's root ignore rules. Output folders are hidden from the normal tree but can be revealed on request.
 
-User app data holds the selected TeX installation path, preview mode and timing, auto-save setting, package-install mode, UI language, theme, keybindings, window layout, recent projects, recovery buffers, and trust decisions. An explicit IDE project profile takes precedence over a detected default. A project `.latexmkrc` is loaded for compatible latexmk settings; an output or engine conflict is shown before the first build, with the IDE's explicit project choice taking precedence. The app never silently rewrites `.latexmkrc`.
+User app data holds the selected TeX installation path, preview mode and timing, auto-save setting, package-install mode, UI language, theme, keybindings, window layout, recent projects, recovery buffers, and trust decisions. An explicit IDE project profile takes precedence over a detected default. A project `.latexmkrc` is executable Perl and is loaded only after content-bound trust; an output or engine conflict is shown before the first trusted build, with the IDE's explicit project choice taking precedence. Assistant edits to `.latexmkrc` are reviewed as diffs. See [ADR 0010](adr/0010-executable-project-recipes.md).
 
 The defaults are: auto-save enabled; idle preview after 1,200 ms; interval preview every 30 seconds when selected; missing-package mode `confirm`; format-on-save disabled; system theme with graphite accent; automatic metadata-only update checks. All auto-preview modes are scoped to the current project's saved revision. Manual build remains available.
 
@@ -140,7 +140,7 @@ The exact transport may follow Tauri conventions, but these fields and meanings 
 | --- | --- |
 | Workspace | open/focus/close, get tree page, search, read document, save revision, apply reviewed multi-file edit, rename/move/delete |
 | Project and settings | read/update versioned project config, read/update user settings, record/revoke project trust, import/export theme |
-| Build and preview | start/cancel build, get build log/diagnostics/artifact, SyncTeX forward/inverse, open/export/print PDF |
+| Build and preview | start/cancel build, get build log/diagnostics/artifact, SyncTeX forward/inverse, open/export/print PDF, export a validated HTML ZIP bundle with local assets |
 | Research | search local Zotero, preview/import selected citation, preview/apply index/glossary/nomenclature changes |
 | Terminal and update | create/resize/close a user-opened PTY, check/download/install signed update |
 
@@ -159,11 +159,11 @@ Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `PACKAGE_INSTA
 5. On success, artifacts are validated and atomically promoted to the current preview. On failure, cancel, or superseded revision, the prior successful artifact remains visible with a stale marker. No failed or older build overwrites it.
 6. PDF.js renders approved PDF bytes. Forward and inverse search use the installed `synctex` tool and normalize its coordinates to the viewer/editor. The HTML view can load only the generated output directory and bundled assets; it blocks remote requests and arbitrary scripts. HTML conversion limitations are shown as make4ht diagnostics rather than presented as PDF-equivalent fidelity.
 
-Custom commands and shell escape are disabled for untrusted project configuration. Built-in profiles keep shell escape off by default. Trust is tied to the normalized folder and its project configuration fingerprint so an altered recipe asks again. The integrated terminal opens only by a direct user action, starts in the project folder, and never auto-runs project instructions.
+Custom commands, project `.latexmkrc`, make4ht `.mk4`/`.make4ht` scripts, and shell escape are disabled without a matching trust decision. Built-in profiles keep shell escape off by default. Trust is tied to the normalized folder and executable recipe and script-content fingerprint so an altered recipe asks again. The integrated terminal opens only by a direct user action, starts in the project folder, and never auto-runs project instructions.
 
 ## Language and research data flow
 
-TexLab starts for an opened workspace and receives open/change/save notifications. It supplies cross-file completion, labels, citations, references, symbols, and diagnostics. LTeX+ is bundled with its local runtime and starts lazily when a supported text document opens; it checks open documents incrementally and cannot block editor input. Its German/English language setting follows LaTeX hints unless overridden. If either server stops, the editor and build remain usable and the UI shows a restart action. `latexindent` runs only through the selected TeX installation or an explicitly configured path.
+TexLab starts for an opened workspace and receives open/change/save notifications. It supplies cross-file completion, labels, citations, references, symbols, and diagnostics. LTeX+ is bundled with a hash-verified curated local runtime that excludes the Crimean Tatar module and dictionary; the complete pinned upstream archive is retained separately for provenance. The curated runtime starts lazily when a supported text document opens, checks open documents incrementally, and cannot block editor input. Its German/English language setting follows LaTeX hints unless overridden. If either server stops, the editor and build remain usable and the UI shows a restart action. `latexindent` runs only through the selected TeX installation or an explicitly configured path. See [ADR 0011](adr/0011-curated-offline-language-runtime.md).
 
 The Zotero client talks only to `http://localhost:23119/api/`, after the user enables Zotero's local API. It uses read requests and the supported BibTeX/BibLaTeX export format. Results are paged or incrementally cached for large libraries; cache data is partitioned by Zotero server identity and never uploaded. Import previews the generated entry, detects a duplicate citation key, and writes only the selected project `.bib` file after confirmation. No Zotero write permission or account credential is requested. If Zotero is closed or disabled, ordinary `.bib` editing and citation completion continue.
 

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Open LaTeX IDE",
+  "version": "0.1.0",
+  "identifier": "org.openlatex.ide",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; worker-src 'self' blob:; frame-src 'self' about: blob:",
+      "freezePrototype": true
+    },
+    "windows": [{ "label": "main", "title": "Open LaTeX IDE", "width": 1440, "height": 900, "minWidth": 1024, "minHeight": 680 }]
+  },
+  "plugins": {
+    "updater": { "pubkey": "" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../sidecars-cache/prepared/TexLab/texlab.exe": "sidecars/texlab.exe",
+      "../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/": "sidecars/ltex/",
+      "../LICENSE": "licenses/LICENSE",
+      "../NOTICE": "licenses/NOTICE",
+      "../third-party/": "licenses/third-party/"
+    },
+    "windows": { "nsis": { "displayLanguageSelector": false, "languages": ["English", "German"], "installMode": "currentUser" } }
+  }
+}

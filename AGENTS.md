@@ -6,7 +6,7 @@ These instructions apply to the entire repository.
 
 1. Read docs/product.md, docs/architecture.md, docs/design-system.md, and docs/implementation-plan.md before changing product behavior or structure.
 2. Read the relevant accepted ADRs in docs/adr. An accepted ADR records the current decision. To change one, add a superseding ADR and update the affected documentation; do not silently rewrite its history.
-3. The repository is currently documentation only. Do not assume an app, build system, or tests already exist. Implement roadmap stages only when the task asks for implementation.
+3. The repository contains an in-progress Tauri 2/Rust application and React frontend. Read the current implementation and its tests before changing behavior. Implement roadmap stages only when the task asks for implementation.
 4. Keep English as the language of repository documentation and code comments. The application UI must support both German and English through localization keys.
 
 ## Architecture boundaries

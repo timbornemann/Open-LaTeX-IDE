@@ -1,0 +1,1369 @@
+use crate::{Distribution, DistributionKind, PackageMode, ServiceError};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    io::Read,
+    path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, SyncSender},
+        Arc, Condvar, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildTarget {
+    Pdf,
+    Html,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PdfEngine {
+    Pdflatex,
+    Xelatex,
+    Lualatex,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BuildProfile {
+    Latexmk {
+        engine: PdfEngine,
+        shell_escape: bool,
+        use_project_rc: bool,
+    },
+    Make4ht {
+        use_project_mk4: bool,
+    },
+    Custom {
+        executable: PathBuf,
+        args: Vec<String>,
+        working_directory: PathBuf,
+        environment: HashMap<String, String>,
+        output_path: PathBuf,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildRequest {
+    pub workspace: PathBuf,
+    pub main_document: PathBuf,
+    pub target: BuildTarget,
+    pub profile: BuildProfile,
+    pub revision: u64,
+    pub package_mode: PackageMode,
+    pub trusted_fingerprint: Option<String>,
+    pub output_directory: Option<PathBuf>,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildState {
+    Succeeded,
+    Failed,
+    Canceled,
+    Superseded,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Artifact {
+    pub id: String,
+    pub target: BuildTarget,
+    pub revision: u64,
+    pub path: PathBuf,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Diagnostic {
+    pub source: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub severity: String,
+    pub message: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildResult {
+    pub build_id: String,
+    pub revision: u64,
+    pub state: BuildState,
+    pub artifact: Option<Artifact>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub log: String,
+    pub error: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildLogChunk {
+    pub build_id: String,
+    pub revision: u64,
+    pub target: BuildTarget,
+    pub stream: String,
+    pub text: String,
+    pub truncated: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildStarted {
+    pub build_id: String,
+    pub revision: u64,
+    pub target: BuildTarget,
+}
+
+#[derive(Default)]
+struct Schedule {
+    active: Option<u64>,
+    queue: Vec<(u64, BuildTarget, u64, u64)>,
+    latest_request: HashMap<(BuildTarget, u64), u64>,
+    latest_revision: u64,
+    cancel_epoch: u64,
+}
+#[derive(Default)]
+struct WorkspaceSlot {
+    schedule: Mutex<Schedule>,
+    wake: Condvar,
+}
+#[derive(Default)]
+pub struct BuildCoordinator {
+    slots: Mutex<HashMap<PathBuf, Arc<WorkspaceSlot>>>,
+    last_good: Mutex<HashMap<(PathBuf, BuildTarget), Artifact>>,
+    next_id: AtomicU64,
+}
+impl BuildCoordinator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    fn slot(&self, workspace: &Path) -> Arc<WorkspaceSlot> {
+        self.slots
+            .lock()
+            .unwrap()
+            .entry(workspace.to_path_buf())
+            .or_insert_with(|| Arc::new(WorkspaceSlot::default()))
+            .clone()
+    }
+    pub fn cancel(&self, workspace: &Path) {
+        if let Ok(path) = workspace.canonicalize() {
+            let slot = self.slot(&path);
+            slot.schedule.lock().unwrap().cancel_epoch += 1;
+            slot.wake.notify_all();
+        }
+    }
+    pub fn invalidate(&self, workspace: &Path, new_revision: u64) {
+        if let Ok(path) = workspace.canonicalize() {
+            let slot = self.slot(&path);
+            let mut schedule = slot.schedule.lock().unwrap();
+            schedule.latest_revision = schedule.latest_revision.max(new_revision);
+            slot.wake.notify_all();
+        }
+    }
+    pub fn last_good(&self, workspace: &Path, target: BuildTarget) -> Option<Artifact> {
+        let path = workspace.canonicalize().ok()?;
+        self.last_good.lock().unwrap().get(&(path, target)).cloned()
+    }
+    pub fn build(
+        &self,
+        request: BuildRequest,
+        distribution: &Distribution,
+    ) -> Result<BuildResult, ServiceError> {
+        self.build_with_progress(request, distribution, |_| {})
+    }
+    pub fn build_with_progress<F: FnMut(BuildLogChunk)>(
+        &self,
+        request: BuildRequest,
+        distribution: &Distribution,
+        progress: F,
+    ) -> Result<BuildResult, ServiceError> {
+        self.build_with_progress_and_start(request, distribution, |_| {}, progress)
+    }
+    pub fn build_with_progress_and_start<S: FnOnce(BuildStarted), F: FnMut(BuildLogChunk)>(
+        &self,
+        request: BuildRequest,
+        distribution: &Distribution,
+        on_started: S,
+        mut progress: F,
+    ) -> Result<BuildResult, ServiceError> {
+        let workspace = request.workspace.canonicalize()?;
+        if !workspace.is_dir() {
+            return Err(ServiceError::new(
+                "PATH_OUTSIDE_WORKSPACE",
+                "Workspace is not a directory",
+            ));
+        }
+        let main = contained_existing(&workspace, &request.main_document)?;
+        let slot = self.slot(&workspace);
+        let numeric_id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let id = format!("build-{}-{stamp}-{numeric_id}", std::process::id());
+        let epoch = {
+            let mut schedule = slot.schedule.lock().unwrap();
+            schedule.latest_revision = schedule.latest_revision.max(request.revision);
+            let epoch = schedule.cancel_epoch;
+            schedule
+                .queue
+                .push((numeric_id, request.target, request.revision, epoch));
+            schedule
+                .latest_request
+                .insert((request.target, request.revision), numeric_id);
+            slot.wake.notify_all();
+            loop {
+                if epoch != schedule.cancel_epoch
+                    || request.revision < schedule.latest_revision
+                    || schedule
+                        .latest_request
+                        .get(&(request.target, request.revision))
+                        != Some(&numeric_id)
+                {
+                    schedule
+                        .queue
+                        .retain(|(queued, _, _, _)| *queued != numeric_id);
+                    let key = (request.target, request.revision);
+                    if schedule.latest_request.get(&key) == Some(&numeric_id) {
+                        schedule.latest_request.remove(&key);
+                    }
+                    return Ok(BuildResult {
+                        build_id: id,
+                        revision: request.revision,
+                        state: if epoch != schedule.cancel_epoch {
+                            BuildState::Canceled
+                        } else {
+                            BuildState::Superseded
+                        },
+                        artifact: None,
+                        diagnostics: vec![],
+                        log: String::new(),
+                        error: None,
+                    });
+                }
+                let next = schedule
+                    .queue
+                    .iter()
+                    .filter(|(_, _, rev, _)| *rev == schedule.latest_revision)
+                    .min_by_key(|(queued, target, _, _)| {
+                        (if *target == BuildTarget::Pdf { 0 } else { 1 }, *queued)
+                    })
+                    .map(|item| item.0);
+                if schedule.active.is_none() && next == Some(numeric_id) {
+                    schedule.active = Some(numeric_id);
+                    schedule
+                        .queue
+                        .retain(|(queued, _, _, _)| *queued != numeric_id);
+                    break epoch;
+                }
+                schedule = slot.wake.wait(schedule).unwrap();
+            }
+        };
+        struct ActiveGuard {
+            slot: Arc<WorkspaceSlot>,
+            id: u64,
+            target: BuildTarget,
+            revision: u64,
+        }
+        impl Drop for ActiveGuard {
+            fn drop(&mut self) {
+                let mut s = self.slot.schedule.lock().unwrap();
+                s.active = None;
+                let key = (self.target, self.revision);
+                if s.latest_request.get(&key) == Some(&self.id) {
+                    s.latest_request.remove(&key);
+                }
+                self.slot.wake.notify_all();
+            }
+        }
+        let _guard = ActiveGuard {
+            slot: slot.clone(),
+            id: numeric_id,
+            target: request.target,
+            revision: request.revision,
+        };
+        let expected = trust_fingerprint(&request)?;
+        if let Some(fingerprint) = expected {
+            if request.trusted_fingerprint.as_ref() != Some(&fingerprint) {
+                return Err(ServiceError::new("PROJECT_UNTRUSTED", fingerprint));
+            }
+        }
+        ensure_nested_miktex_installer_policy(&request, distribution)?;
+        let root = match &request.output_directory {
+            Some(path) => contained_directory(&workspace, path)?,
+            None => contained_directory(&workspace, Path::new(".open-latex-ide/build"))?,
+        };
+        let relative_root = root
+            .strip_prefix(&workspace)
+            .map_err(|_| ServiceError::new("PATH_OUTSIDE_WORKSPACE", root.display().to_string()))?;
+        let target_dir = contained_directory(
+            &workspace,
+            &relative_root
+                .join(match request.target {
+                    BuildTarget::Pdf => "pdf",
+                    BuildTarget::Html => "html",
+                })
+                .join(&id),
+        )?;
+        let stem = main
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| ServiceError::new("BUILD_FAILED", "Invalid document name"))?;
+        let mut command = match &request.profile {
+            BuildProfile::Latexmk {
+                engine,
+                shell_escape,
+                use_project_rc,
+            } => {
+                if request.target != BuildTarget::Pdf {
+                    return Err(ServiceError::new(
+                        "BUILD_FAILED",
+                        "PDF profile used for HTML",
+                    ));
+                }
+                let mut c = Command::new(distribution.program("latexmk")?);
+                c.arg("-norc");
+                if *use_project_rc {
+                    c.arg("-r")
+                        .arg(short_windows_path(&workspace.join(".latexmkrc")));
+                }
+                c.args([
+                    "-pdf",
+                    "-interaction=nonstopmode",
+                    "-file-line-error",
+                    "-synctex=1",
+                    "-halt-on-error",
+                ]);
+                match engine {
+                    PdfEngine::Pdflatex => {}
+                    PdfEngine::Xelatex => {
+                        c.arg("-xelatex");
+                    }
+                    PdfEngine::Lualatex => {
+                        c.arg("-lualatex");
+                    }
+                }
+                let (option, binary) = match engine {
+                    PdfEngine::Pdflatex => ("-pdflatex", "pdflatex"),
+                    PdfEngine::Xelatex => ("-xelatex", "xelatex"),
+                    PdfEngine::Lualatex => ("-lualatex", "lualatex"),
+                };
+                let installer = if distribution.kind == DistributionKind::Miktex {
+                    if request.package_mode == PackageMode::Automatic {
+                        " --enable-installer"
+                    } else {
+                        " --disable-installer"
+                    }
+                } else {
+                    ""
+                };
+                let escape = if *shell_escape {
+                    "-shell-escape"
+                } else {
+                    "-no-shell-escape"
+                };
+                c.arg(latexmk_engine_command(
+                    distribution.program(binary)?,
+                    option,
+                    installer,
+                    escape,
+                )?);
+                c.arg(format!(
+                    "-outdir={}",
+                    short_windows_path(&target_dir).display()
+                ))
+                .arg(main.file_name().unwrap());
+                c
+            }
+            BuildProfile::Make4ht { use_project_mk4 } => {
+                if request.target != BuildTarget::Html {
+                    return Err(ServiceError::new(
+                        "BUILD_FAILED",
+                        "HTML profile used for PDF",
+                    ));
+                }
+                let mk4 = if *use_project_mk4 {
+                    main.with_extension("mk4")
+                } else {
+                    let safe = target_dir.join("empty.mk4");
+                    fs::write(
+                        &safe,
+                        "-- Intentionally empty build file; project scripts require trust.\n",
+                    )?;
+                    safe
+                };
+                let mut c = Command::new(distribution.program("make4ht")?);
+                let short_main = make4ht_compatible_path(&main)?;
+                let short_mk4 = make4ht_compatible_path(&mk4)?;
+                let short_target = make4ht_compatible_path(&target_dir)?;
+                let _ = make4ht_compatible_path(main.parent().unwrap())?;
+                c.arg("-e")
+                    .arg(short_mk4)
+                    .arg("-B")
+                    .arg(&short_target)
+                    .arg(short_main.file_name().unwrap());
+                let latex_options = if distribution.kind == DistributionKind::Miktex {
+                    if request.package_mode == PackageMode::Automatic {
+                        "-no-shell-escape --enable-installer"
+                    } else {
+                        "-no-shell-escape --disable-installer"
+                    }
+                } else {
+                    "-no-shell-escape"
+                };
+                c.args(["", "", "", latex_options]);
+                c
+            }
+            BuildProfile::Custom {
+                executable,
+                args,
+                working_directory,
+                environment,
+                ..
+            } => {
+                let mut c = Command::new(executable);
+                c.args(args)
+                    .current_dir(contained_directory(&workspace, working_directory)?);
+                c.envs(environment);
+                c
+            }
+        };
+        if !matches!(&request.profile, BuildProfile::Custom { .. }) {
+            command.current_dir(short_windows_path(main.parent().unwrap()));
+        }
+        configure_process_environment(
+            &mut command,
+            distribution,
+            &workspace,
+            matches!(&request.profile, BuildProfile::Custom { .. }),
+            std::env::var_os("PATH").as_deref(),
+        )?;
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|e| ServiceError::new("TOOL_MISSING", e.to_string()))?;
+        on_started(BuildStarted {
+            build_id: id.clone(),
+            revision: request.revision,
+            target: request.target,
+        });
+        let mut stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let (log_tx, log_rx) = mpsc::sync_channel::<(String, String, bool)>(64);
+        let out_tx = log_tx.clone();
+        let err_tx = log_tx.clone();
+        drop(log_tx);
+        let out_reader = thread::spawn(move || read_bounded(&mut stdout, "stdout", out_tx));
+        let err_reader = thread::spawn(move || read_bounded(&mut stderr, "stderr", err_tx));
+        let mut emit = |stream: String, text: String, truncated: bool| {
+            progress(BuildLogChunk {
+                build_id: id.clone(),
+                revision: request.revision,
+                target: request.target,
+                stream,
+                text,
+                truncated,
+            })
+        };
+        let (state, status) = loop {
+            for (stream, text, truncated) in log_rx.try_iter().take(64) {
+                emit(stream, text, truncated);
+            }
+            let schedule = slot.schedule.lock().unwrap();
+            if epoch != schedule.cancel_epoch || request.revision < schedule.latest_revision {
+                let stale = request.revision < schedule.latest_revision;
+                drop(schedule);
+                terminate_tree(&mut child);
+                break (
+                    if stale {
+                        BuildState::Superseded
+                    } else {
+                        BuildState::Canceled
+                    },
+                    None,
+                );
+            }
+            drop(schedule);
+            if let Some(status) = child.try_wait()? {
+                break (
+                    if status.success() {
+                        BuildState::Succeeded
+                    } else {
+                        BuildState::Failed
+                    },
+                    Some(status),
+                );
+            }
+            thread::sleep(Duration::from_millis(30));
+        };
+        let _ = child.wait();
+        for (stream, text, truncated) in log_rx {
+            emit(stream, text, truncated);
+        }
+        let log = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out_reader.join().unwrap_or_default()),
+            String::from_utf8_lossy(&err_reader.join().unwrap_or_default())
+        );
+        let mut diagnostics = parse_diagnostics(
+            &log,
+            if request.target == BuildTarget::Pdf {
+                "latexmk"
+            } else {
+                "make4ht"
+            },
+        );
+        let missing_helper = if request.target == BuildTarget::Html {
+            missing_selected_html_helper(&log, distribution)
+        } else {
+            None
+        };
+        if let Some(helper) = missing_helper {
+            diagnostics.push(Diagnostic {
+                source: "make4ht".into(),
+                file: Some(request.main_document.display().to_string()),
+                line: None,
+                severity: "error".into(),
+                message: format!(
+                    "The selected TeX distribution is missing {helper}; install it in that distribution to render HTML images and math"
+                ),
+            });
+        }
+        let artifact_path = match &request.profile {
+            BuildProfile::Custom { output_path, .. } => {
+                contained_existing(&workspace, output_path).ok()
+            }
+            _ => {
+                let extension = if request.target == BuildTarget::Pdf {
+                    "pdf"
+                } else {
+                    "html"
+                };
+                Some(target_dir.join(format!("{stem}.{extension}")))
+            }
+        };
+        let mut artifact_error = None;
+        let artifact = if state == BuildState::Succeeded && missing_helper.is_none() {
+            artifact_path
+                .filter(|p| valid_artifact(p, request.target))
+                .and_then(|path| {
+                    let snapshot = if path.starts_with(&target_dir) {
+                        path.clone()
+                    } else {
+                        let filename = path.file_name()?;
+                        let snapshot = target_dir.join(filename);
+                        fs::copy(&path, &snapshot).ok()?;
+                        if request.target == BuildTarget::Pdf {
+                            let sidecar = path.with_extension("synctex.gz");
+                            if sidecar.is_file() {
+                                let _ = fs::copy(&sidecar, target_dir.join(sidecar.file_name()?));
+                            }
+                        }
+                        snapshot
+                    };
+                    if request.target == BuildTarget::Html {
+                        if let Err(error) = snapshot_html_assets(&path, &target_dir) {
+                            artifact_error = Some(error);
+                            return None;
+                        }
+                    }
+                    Some(Artifact {
+                        id: id.clone(),
+                        target: request.target,
+                        revision: request.revision,
+                        path: snapshot,
+                    })
+                })
+        } else {
+            None
+        };
+        if let Some(error) = &artifact_error {
+            diagnostics.push(Diagnostic {
+                source: "make4ht".into(),
+                file: Some(request.main_document.display().to_string()),
+                line: None,
+                severity: "error".into(),
+                message: error.detail.clone(),
+            });
+        }
+        let schedule = slot.schedule.lock().unwrap();
+        let changed = if epoch != schedule.cancel_epoch {
+            Some(BuildState::Canceled)
+        } else if request.revision < schedule.latest_revision
+            || schedule
+                .latest_request
+                .get(&(request.target, request.revision))
+                != Some(&numeric_id)
+        {
+            Some(BuildState::Superseded)
+        } else {
+            None
+        };
+        let state = changed.unwrap_or(if state == BuildState::Succeeded && artifact.is_none() {
+            BuildState::Failed
+        } else {
+            state
+        });
+        let artifact = if state == BuildState::Succeeded {
+            artifact
+        } else {
+            None
+        };
+        if state == BuildState::Succeeded {
+            if let Some(ref artifact) = artifact {
+                self.last_good
+                    .lock()
+                    .unwrap()
+                    .insert((workspace, request.target), artifact.clone());
+            }
+        }
+        drop(schedule);
+        Ok(BuildResult {
+            build_id: id,
+            revision: request.revision,
+            state,
+            artifact,
+            diagnostics,
+            log,
+            error: if state == BuildState::Failed {
+                Some(artifact_error.as_ref().map_or_else(
+                    || {
+                        format!(
+                            "Build exited {:?} or produced no valid artifact",
+                            status.and_then(|s| s.code())
+                        )
+                    },
+                    |error| error.detail.clone(),
+                ))
+            } else {
+                None
+            },
+        })
+    }
+}
+fn competing_tex_bin(candidate: &Path, selected: &Path) -> bool {
+    if candidate
+        .canonicalize()
+        .ok()
+        .zip(selected.canonicalize().ok())
+        .is_some_and(|(left, right)| left == right)
+    {
+        return false;
+    }
+    [
+        "pdflatex", "xelatex", "lualatex", "latex", "texlua", "make4ht", "t4ht", "dvipng",
+        "dvisvgm", "dvips", "bibtex", "biber", "miktex", "tlmgr",
+    ]
+    .iter()
+    .any(|name| {
+        ["exe", "bat", "cmd", "com"]
+            .iter()
+            .any(|extension| candidate.join(format!("{name}.{extension}")).is_file())
+    })
+}
+fn configure_process_environment(
+    command: &mut Command,
+    distribution: &Distribution,
+    workspace: &Path,
+    custom: bool,
+    existing_path: Option<&std::ffi::OsStr>,
+) -> Result<(), ServiceError> {
+    let mut paths = vec![native_path(&distribution.bin_dir)];
+    if let Some(existing) = existing_path {
+        paths.extend(std::env::split_paths(existing).filter(|path| {
+            custom
+                || (path.is_absolute()
+                    && !path
+                        .canonicalize()
+                        .ok()
+                        .is_some_and(|resolved| resolved.starts_with(workspace))
+                    && !competing_tex_bin(path, &distribution.bin_dir))
+        }));
+    }
+    command.env(
+        "PATH",
+        std::env::join_paths(paths)
+            .map_err(|e| ServiceError::new("CONFIG_INVALID", e.to_string()))?,
+    );
+    if !custom {
+        command.env("NoDefaultCurrentDirectoryInExePath", "1");
+    }
+    Ok(())
+}
+
+fn ensure_nested_miktex_installer_policy(
+    request: &BuildRequest,
+    distribution: &Distribution,
+) -> Result<(), ServiceError> {
+    if distribution.kind != DistributionKind::Miktex
+        || request.package_mode == PackageMode::Automatic
+        || !matches!(request.profile, BuildProfile::Make4ht { .. })
+    {
+        return Ok(());
+    }
+    // make4ht starts helper programs such as dvipng. Its TeX options do not
+    // reach every helper, so a globally enabled MiKTeX installer can prompt.
+    let mut command = Command::new(distribution.program("initexmf")?);
+    command
+        .args([
+            "--disable-installer",
+            "--show-config-value=[MPM]AutoInstall",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let output = command.output().map_err(|error| {
+        ServiceError::new(
+            "PACKAGE_POLICY_UNSAFE",
+            format!("Cannot read MiKTeX package policy: {error}"),
+        )
+    })?;
+    if output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "0" {
+        return Ok(());
+    }
+    Err(ServiceError::new(
+        "PACKAGE_POLICY_UNSAFE",
+        "Disable on-the-fly package installation in MiKTeX Console before a Confirm or Never HTML build; make4ht helper programs do not inherit the TeX engine installer override",
+    ))
+}
+
+fn latexmk_engine_command(
+    engine: &Path,
+    option: &str,
+    installer: &str,
+    escape: &str,
+) -> Result<String, ServiceError> {
+    let path = short_windows_path(engine);
+    if !path.is_absolute() {
+        return Err(ServiceError::new(
+            "CONFIG_INVALID",
+            "TeX engine path must be absolute",
+        ));
+    }
+    #[cfg(windows)]
+    if path
+        .to_string_lossy()
+        .chars()
+        .any(|character| "%!^&|<>\"".contains(character))
+    {
+        return Err(ServiceError::new(
+            "TOOL_PATH_ENCODING_UNSUPPORTED",
+            "TeX engine path contains characters unsafe for latexmk's command parser",
+        ));
+    }
+    Ok(format!(
+        "{option}=\"{}\"{installer} {escape} %O %S",
+        path.display()
+    ))
+}
+
+pub fn trust_fingerprint(request: &BuildRequest) -> Result<Option<String>, ServiceError> {
+    let workspace = request.workspace.canonicalize()?;
+    let mut scripts = Vec::new();
+    match &request.profile {
+        BuildProfile::Latexmk {
+            shell_escape,
+            use_project_rc,
+            ..
+        } => {
+            if *use_project_rc {
+                scripts.push(workspace.join(".latexmkrc"));
+            }
+            if !*shell_escape && !*use_project_rc {
+                return Ok(None);
+            }
+        }
+        BuildProfile::Make4ht { use_project_mk4 } => {
+            let main = contained_existing(&workspace, &request.main_document)?;
+            if *use_project_mk4 {
+                scripts.push(main.with_extension("mk4"));
+            }
+            let mut ancestor = main.parent();
+            while let Some(dir) = ancestor {
+                let config = dir.join(".make4ht");
+                if config.is_file() {
+                    scripts.push(config);
+                }
+                ancestor = dir.parent();
+            }
+            if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+            {
+                let config = PathBuf::from(home).join(".config/make4ht/config.lua");
+                if config.is_file() {
+                    scripts.push(config);
+                }
+            }
+            if scripts.is_empty() {
+                return Ok(None);
+            }
+        }
+        BuildProfile::Custom {
+            executable,
+            args,
+            working_directory,
+            ..
+        } => {
+            if working_directory.is_absolute()
+                || working_directory
+                    .components()
+                    .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+            {
+                return Err(ServiceError::new(
+                    "PATH_OUTSIDE_WORKSPACE",
+                    working_directory.display().to_string(),
+                ));
+            }
+            let cwd = workspace.join(working_directory);
+            let cwd = if cwd.exists() {
+                cwd.canonicalize()?
+            } else {
+                workspace.clone()
+            };
+            if !cwd.starts_with(&workspace) {
+                return Err(ServiceError::new(
+                    "PATH_OUTSIDE_WORKSPACE",
+                    cwd.display().to_string(),
+                ));
+            }
+            let executable_path = if executable.is_absolute() {
+                executable.clone()
+            } else {
+                cwd.join(executable)
+            };
+            if executable_path.is_file() && executable_path.canonicalize()?.starts_with(&workspace)
+            {
+                scripts.push(executable_path);
+            }
+            for arg in args {
+                let arg_path = Path::new(arg);
+                let extension = arg_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if !matches!(
+                    extension.as_str(),
+                    "ps1" | "cmd" | "bat" | "sh" | "py" | "pl" | "lua"
+                ) {
+                    continue;
+                }
+                let candidate = if arg_path.is_absolute() {
+                    arg_path.to_path_buf()
+                } else {
+                    cwd.join(arg_path)
+                };
+                if candidate.is_file() && candidate.canonicalize()?.starts_with(&workspace) {
+                    scripts.push(candidate);
+                }
+            }
+        }
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(workspace.to_string_lossy().as_bytes());
+    let profile = match &request.profile {
+        BuildProfile::Custom {
+            executable,
+            args,
+            working_directory,
+            environment,
+            output_path,
+        } => {
+            let sorted: BTreeMap<_, _> = environment.iter().collect();
+            serde_json::json!({"kind":"custom","executable":executable,"args":args,"working_directory":working_directory,"environment":sorted,"output_path":output_path})
+        }
+        _ => serde_json::to_value(&request.profile)
+            .map_err(|e| ServiceError::new("CONFIG_INVALID", e.to_string()))?,
+    };
+    hasher.update(
+        serde_json::to_vec(&profile)
+            .map_err(|e| ServiceError::new("CONFIG_INVALID", e.to_string()))?,
+    );
+    let mut total = 0u64;
+    for path in scripts {
+        let canonical = path.canonicalize()?;
+        if path.starts_with(&workspace) && !canonical.starts_with(&workspace) {
+            return Err(ServiceError::new(
+                "PATH_OUTSIDE_WORKSPACE",
+                path.display().to_string(),
+            ));
+        }
+        let size = fs::metadata(&canonical)?.len();
+        total = total.saturating_add(size);
+        if size > 1024 * 1024 || total > 4 * 1024 * 1024 {
+            return Err(ServiceError::new(
+                "PROJECT_SCRIPT_TOO_LARGE",
+                canonical.display().to_string(),
+            ));
+        }
+        hasher.update(canonical.to_string_lossy().as_bytes());
+        hasher.update(fs::read(canonical)?);
+    }
+    Ok(Some(format!("{:x}", hasher.finalize())))
+}
+
+fn contained_existing(workspace: &Path, relative: &Path) -> Result<PathBuf, ServiceError> {
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(ServiceError::new(
+            "PATH_OUTSIDE_WORKSPACE",
+            relative.display().to_string(),
+        ));
+    }
+    let path = workspace.join(relative).canonicalize()?;
+    if !path.starts_with(workspace) {
+        return Err(ServiceError::new(
+            "PATH_OUTSIDE_WORKSPACE",
+            path.display().to_string(),
+        ));
+    }
+    Ok(path)
+}
+fn contained_directory(workspace: &Path, relative: &Path) -> Result<PathBuf, ServiceError> {
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(ServiceError::new(
+            "PATH_OUTSIDE_WORKSPACE",
+            relative.display().to_string(),
+        ));
+    }
+    let path = workspace.join(relative);
+    let mut ancestor = path.as_path();
+    while !ancestor.exists() {
+        ancestor = ancestor.parent().ok_or_else(|| {
+            ServiceError::new("PATH_OUTSIDE_WORKSPACE", path.display().to_string())
+        })?;
+    }
+    if !ancestor.canonicalize()?.starts_with(workspace) {
+        return Err(ServiceError::new(
+            "PATH_OUTSIDE_WORKSPACE",
+            path.display().to_string(),
+        ));
+    }
+    fs::create_dir_all(&path)?;
+    contained_existing(workspace, relative)
+}
+fn read_bounded(
+    reader: &mut impl Read,
+    stream: &str,
+    progress: SyncSender<(String, String, bool)>,
+) -> Vec<u8> {
+    let mut result = Vec::new();
+    let mut buffer = [0u8; 8192];
+    let mut warned = false;
+    while let Ok(count) = reader.read(&mut buffer) {
+        if count == 0 {
+            break;
+        }
+        let keep = count.min((4 * 1024 * 1024usize).saturating_sub(result.len()));
+        if keep > 0 {
+            result.extend_from_slice(&buffer[..keep]);
+            let _ = progress.send((
+                stream.into(),
+                String::from_utf8_lossy(&buffer[..keep]).into_owned(),
+                false,
+            ));
+        }
+        if keep < count && !warned {
+            let _ = progress.send((
+                stream.into(),
+                "[build log truncated after 4 MiB]\n".into(),
+                true,
+            ));
+            warned = true;
+        }
+    }
+    result
+}
+fn native_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(stripped) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(stripped);
+        }
+    }
+    path.to_path_buf()
+}
+fn short_windows_path(path: &Path) -> PathBuf {
+    let ordinary = native_path(path);
+    #[cfg(windows)]
+    {
+        use std::{
+            ffi::OsString,
+            os::windows::ffi::{OsStrExt, OsStringExt},
+        };
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, size: u32) -> u32;
+        }
+        let wide: Vec<u16> = ordinary.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut buffer = vec![0u16; 32768];
+        let count =
+            unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) }
+                as usize;
+        if count > 0 && count < buffer.len() {
+            return PathBuf::from(OsString::from_wide(&buffer[..count]));
+        }
+    }
+    ordinary
+}
+fn make4ht_compatible_path(path: &Path) -> Result<PathBuf, ServiceError> {
+    let short = short_windows_path(path);
+    #[cfg(windows)]
+    if !short.to_string_lossy().is_ascii() {
+        return Err(ServiceError::new("TOOL_PATH_ENCODING_UNSUPPORTED", format!("make4ht cannot use this Unicode path without Windows short-name aliases: {}. Enable 8.3 aliases for the test volume or choose an ASCII workspace path.", path.display())));
+    }
+    Ok(short)
+}
+
+fn valid_artifact(path: &Path, target: BuildTarget) -> bool {
+    let Ok(data) = fs::read(path) else {
+        return false;
+    };
+    match target {
+        BuildTarget::Pdf => data.starts_with(b"%PDF-") && data.len() > 8,
+        BuildTarget::Html => {
+            data.windows(5).any(|w| w.eq_ignore_ascii_case(b"<html"))
+                || data
+                    .windows(9)
+                    .any(|w| w.eq_ignore_ascii_case(b"<!doctype"))
+        }
+    }
+}
+fn missing_selected_html_helper(log: &str, distribution: &Distribution) -> Option<&'static str> {
+    let lower = log.to_ascii_lowercase();
+    ["dvipng", "dvisvgm", "dvips", "t4ht"]
+        .into_iter()
+        .find(|helper| {
+            let missing_in_selected = !["exe", "bat", "cmd"].iter().any(|extension| {
+                distribution
+                    .bin_dir
+                    .join(format!("{helper}.{extension}"))
+                    .is_file()
+            });
+            missing_in_selected
+                && (lower.contains(&format!("der befehl \"{helper}\""))
+                    || lower.contains(&format!("'{helper}' is not recognized"))
+                    || lower.contains(&format!("{helper}: command not found"))
+                    || lower.contains(&format!("{helper}.exe: not found")))
+        })
+}
+fn snapshot_html_assets(html: &Path, destination: &Path) -> Result<(), ServiceError> {
+    let source_root = html
+        .parent()
+        .ok_or_else(|| ServiceError::new("BUILD_FAILED", "HTML output has no parent"))?
+        .canonicalize()?;
+    let mut queue = vec![html.to_path_buf()];
+    let mut seen = std::collections::HashSet::new();
+    let mut bytes = 0u64;
+    while let Some(file) = queue.pop() {
+        let canonical = file.canonicalize()?;
+        if !canonical.starts_with(&source_root) {
+            return Err(ServiceError::new(
+                "PATH_OUTSIDE_WORKSPACE",
+                canonical.display().to_string(),
+            ));
+        }
+        if !seen.insert(canonical.clone()) {
+            continue;
+        }
+        if seen.len() > 1024 {
+            return Err(ServiceError::new(
+                "BUILD_FAILED",
+                "HTML asset count exceeds limit",
+            ));
+        }
+        bytes += fs::metadata(&canonical)?.len();
+        if bytes > 128 * 1024 * 1024 {
+            return Err(ServiceError::new(
+                "BUILD_FAILED",
+                "HTML assets exceed 128 MiB",
+            ));
+        }
+        let relative = canonical.strip_prefix(&source_root).unwrap();
+        let target = destination.join(relative);
+        if target != canonical {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(&canonical, &target)?;
+        }
+        if matches!(
+            canonical.extension().and_then(|e| e.to_str()),
+            Some("html" | "htm" | "css")
+        ) {
+            let text = fs::read_to_string(&canonical).map_err(|e| {
+                ServiceError::new("BUILD_FAILED", format!("HTML must be UTF-8: {e}"))
+            })?;
+            for (reference, required) in local_asset_references(&text) {
+                let path = Path::new(&reference);
+                if path.is_absolute()
+                    || path
+                        .components()
+                        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+                {
+                    continue;
+                }
+                let candidate = canonical.parent().unwrap().join(path);
+                if candidate.extension().and_then(|e| e.to_str()) == Some("js") {
+                    continue;
+                }
+                if candidate.is_file() {
+                    queue.push(candidate);
+                } else if required {
+                    return Err(ServiceError::new(
+                        "HTML_ASSET_MISSING",
+                        format!("Generated HTML references missing local asset: {reference}"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn local_asset_references(text: &str) -> Vec<(String, bool)> {
+    let mut found = Vec::new();
+    for (marker, required) in [
+        ("src=\"", true),
+        ("href=\"", false),
+        ("src='", true),
+        ("href='", false),
+    ] {
+        let quote = marker.chars().last().unwrap();
+        let mut rest = text;
+        while let Some(at) = rest.find(marker) {
+            rest = &rest[at + marker.len()..];
+            let Some(end) = rest.find(quote) else {
+                break;
+            };
+            let value = rest[..end].split(['?', '#']).next().unwrap_or_default();
+            if !value.contains(':')
+                && !value.starts_with('/')
+                && !value.starts_with('#')
+                && !value.is_empty()
+            {
+                found.push((value.into(), required));
+            }
+            rest = &rest[end + 1..];
+        }
+    }
+    let mut rest = text;
+    while let Some(at) = rest.find("url(") {
+        rest = &rest[at + 4..];
+        let Some(end) = rest.find(')') else {
+            break;
+        };
+        let value = rest[..end]
+            .trim_matches([' ', '\'', '"'])
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default();
+        if !value.contains(':') && !value.starts_with('/') && !value.is_empty() {
+            found.push((value.into(), true));
+        }
+        rest = &rest[end + 1..];
+    }
+    found
+}
+pub(crate) fn terminate_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x08000000)
+            .output();
+    }
+    let _ = child.kill();
+}
+pub fn parse_diagnostics(log: &str, source: &str) -> Vec<Diagnostic> {
+    log.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            if let Some(body) = trimmed
+                .strip_prefix("[ERROR] ")
+                .or_else(|| trimmed.strip_prefix("[FATAL] "))
+            {
+                if let Some((_, tool_message)) = body.split_once(": ") {
+                    if let Some((file, message)) = tool_message.split_once(" ? ") {
+                        return Some(Diagnostic {
+                            source: source.into(),
+                            file: Some(file.trim().into()),
+                            line: None,
+                            severity: "error".into(),
+                            message: message.trim().into(),
+                        });
+                    }
+                    return Some(Diagnostic {
+                        source: source.into(),
+                        file: None,
+                        line: None,
+                        severity: "error".into(),
+                        message: tool_message.trim().into(),
+                    });
+                }
+            }
+            if let Some((file, number, message)) = parse_file_line_error(trimmed) {
+                return Some(Diagnostic {
+                    source: source.into(),
+                    file: Some(file),
+                    line: Some(number),
+                    severity: if message.contains("Warning:") {
+                        "warning"
+                    } else {
+                        "error"
+                    }
+                    .into(),
+                    message,
+                });
+            }
+            let (severity, message) = if let Some(msg) = trimmed.strip_prefix("! LaTeX Error:") {
+                ("error", msg.trim())
+            } else if trimmed.contains("Warning:") {
+                ("warning", trimmed)
+            } else if trimmed.starts_with("! ") {
+                ("error", trimmed.trim_start_matches("! "))
+            } else {
+                return None;
+            };
+            Some(Diagnostic {
+                source: source.into(),
+                file: None,
+                line: None,
+                severity: severity.into(),
+                message: message.into(),
+            })
+        })
+        .collect()
+}
+fn parse_file_line_error(line: &str) -> Option<(String, u32, String)> {
+    for (at, _) in line.match_indices(':') {
+        let tail = &line[at + 1..];
+        let Some((number, message)) = tail.split_once(':') else {
+            continue;
+        };
+        let Ok(number) = number.parse::<u32>() else {
+            continue;
+        };
+        let file = line[..at].trim();
+        if file.ends_with(".tex")
+            || file.ends_with(".sty")
+            || file.ends_with(".cls")
+            || file.ends_with(".bib")
+        {
+            return Some((file.into(), number, message.trim().into()));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn built_in_path_excludes_competing_tex_helper() {
+        let root = tempfile::tempdir().unwrap();
+        let selected = root.path().join("selected");
+        let competing = root.path().join("competing");
+        let safe = root.path().join("safe");
+        let workspace = root.path().join("workspace");
+        for directory in [&selected, &competing, &safe, &workspace] {
+            fs::create_dir(directory).unwrap();
+        }
+        fs::write(selected.join("pdflatex.cmd"), "@echo off\r\n").unwrap();
+        fs::write(competing.join("pdflatex.cmd"), "@echo off\r\n").unwrap();
+        fs::write(
+            competing.join("dvipng.cmd"),
+            "@echo off\r\necho WRONG> \"%~dp0sentinel.txt\"\r\n",
+        )
+        .unwrap();
+        fs::write(safe.join("perl.cmd"), "@echo off\r\n").unwrap();
+        fs::write(
+            workspace.join("dvipng.cmd"),
+            "@echo off\r\necho WRONG> \"%~dp0cwd-sentinel.txt\"\r\n",
+        )
+        .unwrap();
+        assert!(!competing_tex_bin(&selected, &selected));
+        assert!(competing_tex_bin(&competing, &selected));
+        assert!(!competing_tex_bin(&safe, &selected));
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let path = std::env::join_paths([
+            competing.clone(),
+            workspace.clone(),
+            safe.clone(),
+            system,
+            PathBuf::from("."),
+        ])
+        .unwrap();
+        let distribution = Distribution {
+            kind: DistributionKind::TexLive,
+            bin_dir: selected,
+            programs: HashMap::new(),
+            version: "fake".into(),
+        };
+        let mut command = Command::new("cmd");
+        configure_process_environment(&mut command, &distribution, &workspace, false, Some(&path))
+            .unwrap();
+        let status = command
+            .args(["/C", "dvipng"])
+            .current_dir(&workspace)
+            .status()
+            .unwrap();
+        assert!(!status.success());
+        assert!(!competing.join("sentinel.txt").exists());
+        assert!(!workspace.join("cwd-sentinel.txt").exists());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn latexmk_uses_absolute_selected_engine() {
+        let command = latexmk_engine_command(
+            Path::new(r"C:\TeX Distribution\bin\pdflatex.exe"),
+            "-pdflatex",
+            " --disable-installer",
+            "-no-shell-escape",
+        )
+        .unwrap();
+        assert!(command.starts_with("-pdflatex=\"C:\\TeX Distribution\\bin\\pdflatex.exe\""));
+        assert!(command.contains("--disable-installer -no-shell-escape"));
+        assert_eq!(
+            latexmk_engine_command(Path::new("pdflatex.exe"), "-pdflatex", "", "")
+                .unwrap_err()
+                .code,
+            "CONFIG_INVALID"
+        );
+        assert_eq!(
+            latexmk_engine_command(
+                Path::new(r"C:\TeX%COMSPEC%\pdflatex.exe"),
+                "-pdflatex",
+                "",
+                ""
+            )
+            .unwrap_err()
+            .code,
+            "TOOL_PATH_ENCODING_UNSUPPORTED"
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn make4ht_reports_unavailable_unicode_alias() {
+        let path = Path::new(r"C:\nonexistent-Überprüfung-oli\main.tex");
+        assert_eq!(
+            make4ht_compatible_path(path).unwrap_err().code,
+            "TOOL_PATH_ENCODING_UNSUPPORTED"
+        );
+    }
+}

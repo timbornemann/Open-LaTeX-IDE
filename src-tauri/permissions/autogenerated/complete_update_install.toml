@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-complete-update-install"
+description = "Enables the complete_update_install command without any pre-configured scope."
+commands.allow = ["complete_update_install"]
+
+[[permission]]
+identifier = "deny-complete-update-install"
+description = "Denies the complete_update_install command without any pre-configured scope."
+commands.deny = ["complete_update_install"]

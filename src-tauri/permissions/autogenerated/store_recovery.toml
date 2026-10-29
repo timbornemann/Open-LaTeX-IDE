@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-recovery"
+description = "Enables the store_recovery command without any pre-configured scope."
+commands.allow = ["store_recovery"]
+
+[[permission]]
+identifier = "deny-store-recovery"
+description = "Denies the store_recovery command without any pre-configured scope."
+commands.deny = ["store_recovery"]

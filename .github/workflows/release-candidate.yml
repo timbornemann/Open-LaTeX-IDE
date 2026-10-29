@@ -1,0 +1,133 @@
+name: Windows release candidate artifacts
+
+on:
+  workflow_dispatch:
+
+jobs:
+  disposable-installer-lifecycle:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25.6.1
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare pinned sidecars before native compilation
+        shell: pwsh
+        run: ./scripts/prepare-sidecars.ps1
+      - name: Prepare curated LTeX runtime before packaging
+        shell: pwsh
+        run: ./scripts/prepare-ltex-curated-runtime.ps1
+      - name: Build disposable unsigned NSIS package
+        run: pnpm exec tauri build --debug --bundles nsis --config src-tauri/tauri.installer-test.conf.json --ci
+      - name: Install, launch, close, and uninstall disposable package
+        shell: pwsh
+        run: |
+          $installer = @(Get-ChildItem -LiteralPath src-tauri/target/debug/bundle/nsis -Filter '*Installer QA*setup.exe' -File)
+          if ($installer.Count -ne 1) { throw 'Expected one disposable QA installer' }
+          ./src-tauri/tests/run-installer-lifecycle.ps1 -Installer $installer[0].FullName -CheckSingleInstance
+  candidate:
+    needs: disposable-installer-lifecycle
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    env:
+      OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25.6.1
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: r-lib/actions/setup-tinytex@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Validate local documentation links
+        shell: pwsh
+        run: ./scripts/check-doc-links.ps1
+      - name: Prepare pinned sidecars before native compilation
+        shell: pwsh
+        run: ./scripts/prepare-sidecars.ps1
+      - name: Prepare curated LTeX runtime before packaging
+        shell: pwsh
+        run: ./scripts/prepare-ltex-curated-runtime.ps1
+      - run: cargo test --locked --manifest-path crates/latex-services/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Verify disposable updater signature and tamper rejection
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib updater_ephemeral_signature -- --ignored
+      - name: Verify real updater plugin download and signature rejection
+        shell: pwsh
+        run: ./src-tauri/tests/run-updater-harness.ps1
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path crates/latex-services/Cargo.toml --all-targets -- -D warnings
+      - name: Required external TeX and LSP matrix
+        shell: pwsh
+        run: |
+          $tex = (Get-Command pdflatex.exe -ErrorAction Stop).Source
+          ./scripts/run-service-integration.ps1 -TexBin (Split-Path -Parent $tex) -InstallTinyTexPackages
+      - name: Required isolated MiKTeX, LSP, and package-policy matrix
+        shell: pwsh
+        run: ./scripts/run-miktex-ci.ps1
+      - name: Verify release signing is configured
+        shell: pwsh
+        run: |
+          if (-not $env:OLI_UPDATE_PUBKEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Updater signing key pair is required for release candidate artifacts' }
+      - name: Prepare pinned sidecars and source obligations
+        shell: pwsh
+        run: |
+          ./scripts/prepare-source-bundle.ps1
+          ./scripts/record-sidecar-contents.ps1
+          ./scripts/record-ltex-maven-sources.ps1
+          ./scripts/record-ltex-maven-sources.ps1 -Verify
+          ./scripts/prepare-ltex-curated-runtime.ps1 -VerifyOnly
+          ./scripts/generate-ltex-license-audit.ps1 -Verify
+          ./scripts/prepare-crate-notices.ps1
+          ./scripts/generate-license-inventory.ps1
+          if (-not (Test-Path sidecars-cache/source-bundle/source-bundle-record.json)) { throw 'Source bundle record missing' }
+          if (-not (Test-Path third-party/notices/texlab-LICENSE)) { throw 'TexLab GPL notice missing' }
+          ./scripts/check-license-bundle.ps1
+      - run: pnpm exec tauri build --bundles nsis --ci --config src-tauri/tauri.release.conf.json
+      - name: Verify signature and prepare review-only update metadata
+        shell: pwsh
+        run: |
+          $installer = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*.exe' -File)
+          if ($installer.Count -ne 1) { throw 'Expected one NSIS installer' }
+          $signaturePath = "$($installer[0].FullName).sig"
+          if (-not (Test-Path -LiteralPath $signaturePath)) { throw 'Signed NSIS updater artifact missing' }
+          $signature = (Get-Content -LiteralPath $signaturePath -Raw -Encoding utf8).Trim()
+          if (-not $signature) { throw 'Empty updater signature' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $url = "https://github.com/timbornemann/Open-LaTeX-IDE/releases/download/v$version/$([Uri]::EscapeDataString($installer[0].Name))"
+          $manifest = @{ version = $version; platforms = @{ 'windows-x86_64' = @{ url = $url; signature = $signature } } }
+          $manifestPath = 'src-tauri/target/release/bundle/latest.json'
+          $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+          $readback = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          if ($readback.platforms.'windows-x86_64'.signature -ne $signature) { throw 'Update metadata signature mismatch' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis-candidate
+          path: |
+            src-tauri/target/release/bundle/nsis/**
+            src-tauri/target/release/bundle/latest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corresponding-source-candidate
+          path: sidecars-cache/source-bundle/**
+          if-no-files-found: error

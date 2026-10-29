@@ -1,0 +1,57 @@
+# Open LaTeX IDE user guide
+
+Open LaTeX IDE is a local desktop editor for LaTeX projects. This guide describes the implemented workflows while the Windows release is still being tested. See [review status](review-status.md) for the current evidence and open release gates.
+
+## Install and first setup
+
+The intended Windows package is a per-user NSIS installer. A public release is not available until the acceptance and license gates pass. Development builds are described in the [README](../README.md).
+
+Install a TeX distribution separately. The app detects TeX Live, TinyTeX, and MiKTeX tools on your system. If the app does not find one, open **Settings** and select the distribution's executable folder. The folder should contain `latexmk` and your chosen PDF engine (`pdflatex`, `xelatex`, or `lualatex`). HTML output additionally needs `make4ht`; formatting needs `latexindent`; bibliography projects may need BibTeX or Biber. Use **Detect TeX** in settings to inspect the available tools before building. The current MiKTeX release lists Windows 11 as a prerequisite; Windows 10 support has not been verified.
+
+TexLab and LTeX+ are bundled with the planned app package for source completion and local language checks. They do not replace a TeX distribution. The grammar service runs locally and its language can be set per project.
+
+## Start a project
+
+Use **Open folder** to keep an existing folder as it is, or **New project** to create an empty project or a local article, report, or thesis template. Each folder has one app window. Opening the same folder again focuses its window.
+
+The app detects files containing `\documentclass` as possible main documents. Choose the main file from the project controls if detection finds more than one. The choice is saved in `.open-latex-ide/project.json` for the project. Other personal choices, such as the window layout and theme, stay in your user app data.
+
+Open source files from the tree and use editor groups to keep source, PDF, or HTML visible side by side. The tree hides generated files under `.open-latex-ide/build/` by default. Project search streams matches and shows when its result or scan cap was reached; narrow the query if the result is partial.
+
+## Edit, build, and preview
+
+Auto-save is on by default. The default preview mode builds after 1.2 seconds without typing. Settings also offer build on save, a timed interval, or manual-only builds. When auto-save is off, unsaved editor text is not compiled silently. Use the PDF or HTML build action to build manually at any time.
+
+The PDF preview supports pages, zoom, search, text selection, export, opening in an external viewer, and a Windows print request through the registered PDF application. PDF builds include SyncTeX when the selected TeX tools support it: use source-to-PDF and PDF-to-source navigation to move between a source location and its rendered page. HTML builds use `make4ht` and appear in an isolated preview with local assets, navigation, and search. HTML does not offer SyncTeX. **Export PDF** saves a `.pdf`; **Export HTML bundle** saves a `.zip` containing the HTML plus its local CSS, images, fonts, and linked pages. Extract the ZIP before opening its HTML file elsewhere. The export does not replace an existing file. PDF and HTML keep independent last-good results when a later build fails; inspect the Problems panel and build log for the failure.
+
+The **Format** command uses the installed `latexindent`. It does not rewrite every file automatically; format-on-save is opt-in. The app can open a project terminal on explicit request. Terminal commands are your own local commands, so review them as you would in a normal terminal.
+
+## Trust and missing packages
+
+Opening a project does not grant its scripts permission to run. Custom build profiles, shell escape, executable `.latexmkrc`, project `.mk4`, and discovered `.make4ht` scripts require a review and a content-bound trust decision. Review the displayed recipe and script text before granting trust. Editing an approved recipe changes its fingerprint and prompts again. Revoking project trust removes the recorded approvals for that folder.
+
+When TeX reports a missing package, the default policy asks before installation. Settings also offer automatic installation with progress, or never install. The selected distribution handles any download and permission requirements. If installation is unavailable, the Problems panel shows a manual path; the last successful preview remains available.
+
+## Bibliography and research tools
+
+Edit `.bib` files directly and choose a primary bibliography in project settings when useful. The citation browser can query a running Zotero desktop instance through its enabled local API. Zotero must be open and permit local API access. The app reads Zotero items locally; it does not write back to Zotero or require a Zotero cloud account. Preview the proposed BibTeX entry and citation before accepting it. If a key already exists, choose whether to reuse it or enter a new key. If Zotero is unavailable, continue editing the `.bib` file in the project.
+
+Index, glossary, and nomenclature assistants propose source and build-recipe edits as a diff. Apply only the edits you want. A proposed `.latexmkrc` change is executable configuration, so a later build still needs a fresh trust review.
+
+## External changes and recovery
+
+Clean open buffers reload when their disk file changes. If you have unsaved changes, the app shows both versions and asks which to keep; it does not silently overwrite either copy. On window close, choose **Save**, **Preserve recovery**, or **Cancel**. Preserve recovery stores unsaved text in your local user app data without replacing the disk file. At the next open, review the recovery and disk versions before saving. Keep recovery files until you have confirmed the intended text is on disk.
+
+An invalid `.open-latex-ide/project.json` stays on disk. The project opens in a repair state with builds disabled; use the repair editor to correct the JSON. The app validates the result before writing and retains unknown fields when supported.
+
+## Themes, language, and updates
+
+Settings offer German and English UI, system/light/dark appearance, editor density and font size, shortcuts, and validated theme import/export. A theme with incomplete tokens or insufficient contrast is rejected, leaving the current theme intact. Local spelling and grammar support German and English; the personal dictionary is stored in user app data.
+
+Optional update checks request release metadata. They do not send document paths or text. Installation requires a signed package and explicit consent. The app asks you to close other project windows and save or preserve pending work before installation; you can defer an update. Until a release signing public key is embedded, update checks report that updates are not configured.
+
+## Local support diagnostics
+
+Use **Support diagnostics** in Settings when troubleshooting. The report contains app/tool status and bounded error details, and omits document text. Review it before sharing it. For build problems, check the selected TeX path, whether `latexmk` or `make4ht` is present, and the build log. For grammar or completion problems, use the language-service restart action and inspect its status. For failed package installation, check the distribution's permissions and package policy. A missing Zotero connection does not prevent normal bibliography editing.
+
+Open a project under a writable local folder. If Windows denies access, the app reports the file operation error; move the project or adjust its permissions rather than running the editor with broad administrator privileges.

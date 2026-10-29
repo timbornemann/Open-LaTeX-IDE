@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "component": "TexLab 5.26.0",
+      "license": "GPL-3.0-or-later",
+      "file": "texlab-v5.26.0.tar.gz",
+      "url": "https://github.com/latex-lsp/texlab/archive/refs/tags/v5.26.0.tar.gz",
+      "sha256": "47AF7E71247FE186DDBAA62373CE5FBEBC802AB8DF9924958AC62788A644F84E"
+    },
+    {
+      "component": "LTeX+ LS 18.7.0",
+      "license": "MPL-2.0",
+      "file": "ltex-ls-plus-18.7.0-source.tar.gz",
+      "url": "https://github.com/ltex-plus/ltex-ls-plus/archive/refs/tags/18.7.0.tar.gz",
+      "sha256": "8C5AD69FDBF38061BC511439473B081F2B2DB35B0F4788F3516C632345788D2F"
+    },
+    {
+      "component": "LanguageTool 6.8",
+      "license": "LGPL-2.1-or-later",
+      "file": "languagetool-v6.8.tar.gz",
+      "url": "https://github.com/languagetool-org/languagetool/archive/refs/tags/v6.8.tar.gz",
+      "sha256": "5A1CAB8E63E67D7C1B8F557CB0273ADF4A1B248F902DDD08AE415A849BF4FF96"
+    },
+    {
+      "component": "Eclipse Temurin/OpenJDK 21.0.10+7",
+      "license": "GPL-2.0-with-classpath-exception and bundled component licenses",
+      "file": "OpenJDK21U-jdk-sources_21.0.10_7.tar.gz",
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B7/OpenJDK21U-jdk-sources_21.0.10_7.tar.gz",
+      "sha256": "A286B69953CDB56AB2DC74287E6EBACA8FAD7D397A4B5F975B73D23EEDEEC252"
+    },
+    {
+      "component": "German POS dictionary 1.2.4",
+      "license": "CC-BY-SA-4.0",
+      "file": "german-pos-dict-b1d5862680bf.tar.gz",
+      "url": "https://github.com/languagetool-org/german-pos-dict/archive/b1d5862680bf218e34553c777942fac1bccb2858.tar.gz",
+      "sha256": "D298A1D1173BC3D1E277E3BC861067D5026D2A9BD152D2C12710B04B620873FA",
+      "sourceCommit": "b1d5862680bf218e34553c777942fac1bccb2858"
+    },
+    {
+      "component": "Gaelic LanguageTool dictionaries 0.02",
+      "license": "GPL-2.0-only and bundled dictionary terms",
+      "file": "languagetool-ga-dicts-2a127b3.tar.gz",
+      "url": "https://github.com/jimregan/languagetool-ga-dicts/archive/2a127b3d079fb3824b89b60d21ae3db1cb348b28.tar.gz",
+      "sha256": "4C8A21CAF6174D6DC753C9F31D17F63101112731C8D10BBE3B33420F09355D4A",
+      "sourceCommit": "2a127b3d079fb3824b89b60d21ae3db1cb348b28"
+    },
+    {
+      "component": "Catalan POS dictionary 3.3",
+      "license": "GPL-2.0-only and LGPL-2.1-only per Maven POM",
+      "file": "catalan-dict-tools-753d62b1.tar.gz",
+      "url": "https://github.com/softcatala/catalan-dict-tools/archive/753d62b18d58d26f401a4d441445f6deb7199703.tar.gz",
+      "sha256": "F6D9F856B1473E037AA791EC8BA7D977AB24A2B0FA2931DCDBB71C3AF7486E1F",
+      "sourceCommit": "753d62b18d58d26f401a4d441445f6deb7199703"
+    },
+    {
+      "component": "Spanish POS dictionary 2.5",
+      "license": "LGPL-2.1-only per Maven POM",
+      "file": "spanish-dict-tools-3d1f700c.tar.gz",
+      "url": "https://github.com/jaumeortola/spanish-dict-tools/archive/3d1f700c82d8bcfa9de7ecb8535fdf217cdc6fc1.tar.gz",
+      "sha256": "11F9F568FF4AF41741937AF77E61DB701D64BE6858E5D96F2DDE5A892393CD24",
+      "sourceCommit": "3d1f700c82d8bcfa9de7ecb8535fdf217cdc6fc1"
+    },
+    {
+      "component": "Ukrainian Morfologik LanguageTool dictionaries 6.8.0",
+      "license": "LGPL-2.1-or-later per versioned artifact README",
+      "file": "dict_uk-bcb5ccd9.tar.gz",
+      "url": "https://github.com/brown-uk/dict_uk/archive/bcb5ccd9585a79dbbbb7c8c5e241adcd8a64f824.tar.gz",
+      "sha256": "C6EBA886B9C17666FF7D6B123ED4E67CC6C15DCE9E6AD666958C6BCC4CB6C9D4",
+      "sourceCommit": "bcb5ccd9585a79dbbbb7c8c5e241adcd8a64f824"
+    },
+    {
+      "component": "Belarusian GrammarDB LanguageTool dictionary 1.0.2",
+      "license": "CC-BY-SA-4.0 per pinned Maven POM",
+      "file": "GrammarDB-4db95943.tar.gz",
+      "url": "https://github.com/Belarus/GrammarDB/archive/4db9594304f2d7e8802e9f23e3ebad84f3b33167.tar.gz",
+      "sha256": "450BA08060F8A281CC7F4A03BCDE089B567593F9DDE9F78E7B47B3EC33ABE009",
+      "sourceCommit": "4db9594304f2d7e8802e9f23e3ebad84f3b33167"
+    },
+    {
+      "component": "Crimean Tatar Morfologik LanguageTool dictionary 1.0.1 partial source",
+      "license": "LGPL-2.1 source code; dictionary input license and corresponding source unresolved",
+      "file": "qirimca-languagetool-3d20ddb8cb.zip",
+      "url": "https://codeload.github.com/qirimca/languagetool/zip/3d20ddb8cb",
+      "sha256": "80C6E8F0935740E02474E2D1A3B24CC5515577490D585452FB53FD906CE29DE4",
+      "sourceCommit": "3d20ddb8cb",
+      "sourceCoverage": "partial: build script and metadata; pos_dict.txt is absent from Git and its linked Google Drive source requires sign-in"
+    }
+  ]
+}

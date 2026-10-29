@@ -1,0 +1,362 @@
+[
+  {
+    "jarPath": "lib/annotations-12.0.jar",
+    "component": "com.intellij:annotations",
+    "version": "12.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/com/intellij/annotations/12.0/annotations-12.0.jar",
+    "sha256": "F8AB13B14BE080FE2F617F90E55599760E4A1B4DEEEA5C595DF63D0D6375ED6D",
+    "source": "https://repo.maven.apache.org/maven2/com/intellij/annotations/12.0/"
+  },
+  {
+    "jarPath": "lib/fastutil-core-8.5.14.jar",
+    "component": "it.unimi.dsi:fastutil-core",
+    "version": "8.5.14",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/it/unimi/dsi/fastutil-core/8.5.14/fastutil-core-8.5.14.jar",
+    "sha256": "8FB6FE5989A32A74DF3158FD8D6B91A4DFC44348772A8654C47DCADD1090A4D8",
+    "source": "https://repo.maven.apache.org/maven2/it/unimi/dsi/fastutil-core/8.5.14/"
+  },
+  {
+    "jarPath": "lib/grpc-api-1.75.0.jar",
+    "component": "io.grpc:grpc-api",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-api/1.75.0/grpc-api-1.75.0.jar",
+    "sha256": "7F309616691FA655D02512762049ED18BF4AB2B52CED424CAB2F527D0BB8E3FC",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-api/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-context-1.75.0.jar",
+    "component": "io.grpc:grpc-context",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-context/1.75.0/grpc-context-1.75.0.jar",
+    "sha256": "7E1DE7847EA621A9EC7CB988A8BAA947748D0EAEF94BFE457D04D9B57105079F",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-context/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-core-1.75.0.jar",
+    "component": "io.grpc:grpc-core",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-core/1.75.0/grpc-core-1.75.0.jar",
+    "sha256": "F10CDBE558378494E4FFC6B1BB328B8A137F3201D46C8B24F0154EB9E51191A1",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-core/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-netty-shaded-1.75.0.jar",
+    "component": "io.grpc:grpc-netty-shaded",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-netty-shaded/1.75.0/grpc-netty-shaded-1.75.0.jar",
+    "sha256": "D33D47A9720A392512C4E4CEAA17A458A0E3ED6188D17E98D6C4FAF0679374D7",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-netty-shaded/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-protobuf-1.75.0.jar",
+    "component": "io.grpc:grpc-protobuf",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf/1.75.0/grpc-protobuf-1.75.0.jar",
+    "sha256": "F52B53C349B0776815E437636DFF3D3844E9B10CBB25BE419A786BF3D6F20269",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-protobuf-lite-1.75.0.jar",
+    "component": "io.grpc:grpc-protobuf-lite",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf-lite/1.75.0/grpc-protobuf-lite-1.75.0.jar",
+    "sha256": "60FAFC627AA04BCAB328DCC9206F0E7AA71D95F1B612774A18272DFE7DC24CF1",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf-lite/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-stub-1.75.0.jar",
+    "component": "io.grpc:grpc-stub",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-stub/1.75.0/grpc-stub-1.75.0.jar",
+    "sha256": "DC98FE18654206948666E6657E13FE301AD0754751F28C6C10961E1E6C457997",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-stub/1.75.0/"
+  },
+  {
+    "jarPath": "lib/grpc-util-1.75.0.jar",
+    "component": "io.grpc:grpc-util",
+    "version": "1.75.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/grpc/grpc-util/1.75.0/grpc-util-1.75.0.jar",
+    "sha256": "92B5A1195DAD4CBD7C405B01CBD9FD2DBBD548D13D4CFABF9D2D6A37BAD4CB81",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-util/1.75.0/"
+  },
+  {
+    "jarPath": "lib/hamcrest-core-1.3.jar",
+    "component": "org.hamcrest:hamcrest-core",
+    "version": "1.3",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar",
+    "sha256": "66FDEF91E9739348DF7A096AA384A5685F4E875584CCE89386A7A47251C4D8E9",
+    "source": "https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/"
+  },
+  {
+    "jarPath": "lib/jna-5.12.1.jar",
+    "component": "net.java.dev.jna:jna",
+    "version": "5.12.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.12.1/jna-5.12.1.jar",
+    "sha256": "91A814AC4F40D60DEE91D842E1A8AD874C62197984403D0E3C30D39E55CF53B3",
+    "source": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.12.1/"
+  },
+  {
+    "jarPath": "lib/jna-platform-5.12.1.jar",
+    "component": "net.java.dev.jna:jna-platform",
+    "version": "5.12.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.12.1/jna-platform-5.12.1.jar",
+    "sha256": "8CE969116CAC95BD61B07A8D5E07174B352E63301473CAAC72C395E3C08488D2",
+    "source": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.12.1/"
+  },
+  {
+    "jarPath": "lib/jsonic-1.2.11.jar",
+    "component": "net.arnx:jsonic",
+    "version": "1.2.11",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/net/arnx/jsonic/1.2.11/jsonic-1.2.11.jar",
+    "sha256": "76A787944FAAB6C9BEA64DC78400949027ED6FB686FE9B328D18F949852BC89F",
+    "source": "https://repo.maven.apache.org/maven2/net/arnx/jsonic/1.2.11/"
+  },
+  {
+    "jarPath": "lib/jspecify-1.0.0.jar",
+    "component": "org.jspecify:jspecify",
+    "version": "1.0.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
+    "sha256": "1FAD6E6BE7557781E4D33729D49AE1CDC8FDDA6FE477BB0CC68CE351EAFDFBAB",
+    "source": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/"
+  },
+  {
+    "jarPath": "lib/junit-4.13.2.jar",
+    "component": "junit:junit",
+    "version": "4.13.2",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar",
+    "sha256": "8E495B634469D64FB8ACFA3495A065CBACC8A0FFF55CE1E31007BE4C16DC57D3",
+    "source": "https://repo.maven.apache.org/maven2/junit/junit/4.13.2/"
+  },
+  {
+    "jarPath": "lib/kotlin-stdlib-2.3.21.jar",
+    "component": "org.jetbrains.kotlin:kotlin-stdlib",
+    "version": "2.3.21",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.21/kotlin-stdlib-2.3.21.jar",
+    "sha256": "6F64EAC736DB9434DD6925B4A518B9D1D17177652320C37916CF9BA3CE7D7D7A",
+    "source": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.21/"
+  },
+  {
+    "jarPath": "lib/linguistics.grammardb.spell.languagetool-1.0.2.jar",
+    "component": "io.github.belarus:linguistics.grammardb.spell.languagetool",
+    "version": "1.0.2",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/github/belarus/linguistics.grammardb.spell.languagetool/1.0.2/linguistics.grammardb.spell.languagetool-1.0.2.jar",
+    "sha256": "1D1A55E905FAA9740D648144CF05C4A460F0F26416D2EE01157BAD0877BE31C2",
+    "source": "https://repo.maven.apache.org/maven2/io/github/belarus/linguistics.grammardb.spell.languagetool/1.0.2/"
+  },
+  {
+    "jarPath": "lib/lucene-backward-codecs-5.5.5.jar",
+    "component": "org.apache.lucene:lucene-backward-codecs",
+    "version": "5.5.5",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/apache/lucene/lucene-backward-codecs/5.5.5/lucene-backward-codecs-5.5.5.jar",
+    "sha256": "B62E089F505BC72DD8ABB0AD55040604CDD92306E14871D7FEBCBF947DD9C6E5",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/lucene/lucene-backward-codecs/5.5.5/"
+  },
+  {
+    "jarPath": "lib/lucene-core-5.5.5.jar",
+    "component": "org.apache.lucene:lucene-core",
+    "version": "5.5.5",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/apache/lucene/lucene-core/5.5.5/lucene-core-5.5.5.jar",
+    "sha256": "8D27A8AB4EE8883282D7713F067E72D1CFDE1E88D0F5701A119100EC9E86D7E1",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/lucene/lucene-core/5.5.5/"
+  },
+  {
+    "jarPath": "lib/lucene-gosen-6.2.1-ipadic.jar",
+    "component": "com.github.lucene-gosen:lucene-gosen",
+    "version": "6.2.1",
+    "classifier": "-ipadic",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/com/github/lucene-gosen/lucene-gosen/6.2.1/lucene-gosen-6.2.1-ipadic.jar",
+    "sha256": "1E5CD3B8C26E73AC13BA56EF80C7EDDA711DD7B58C1F497A9876F79A8D5C2947",
+    "source": "https://repo.maven.apache.org/maven2/com/github/lucene-gosen/lucene-gosen/6.2.1/"
+  },
+  {
+    "jarPath": "lib/micrometer-core-1.7.12.jar",
+    "component": "io.micrometer:micrometer-core",
+    "version": "1.7.12",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.7.12/micrometer-core-1.7.12.jar",
+    "sha256": "E7137F16FDBB183BF6608403F604036FA53971CA8635947745E8080039AB0533",
+    "source": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.7.12/"
+  },
+  {
+    "jarPath": "lib/micrometer-registry-prometheus-1.7.12.jar",
+    "component": "io.micrometer:micrometer-registry-prometheus",
+    "version": "1.7.12",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-registry-prometheus/1.7.12/micrometer-registry-prometheus-1.7.12.jar",
+    "sha256": "1FD64CA17B7EC6235DAE4BB080283DCD7866E929189D82F5BA8A201E41CA9848",
+    "source": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-registry-prometheus/1.7.12/"
+  },
+  {
+    "jarPath": "lib/morfologik-crh-lt-1.0.1.jar",
+    "component": "org.qirimca.nlp:morfologik-crh-lt",
+    "version": "1.0.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/qirimca/nlp/morfologik-crh-lt/1.0.1/morfologik-crh-lt-1.0.1.jar",
+    "sha256": "62D0DEA38EABDC4D4EA4E6417026E1DD4E338624BBACD692340F8EE647831311",
+    "source": "https://repo.maven.apache.org/maven2/org/qirimca/nlp/morfologik-crh-lt/1.0.1/"
+  },
+  {
+    "jarPath": "lib/morfologik-fsa-2.1.9.jar",
+    "component": "org.carrot2:morfologik-fsa",
+    "version": "2.1.9",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-fsa/2.1.9/morfologik-fsa-2.1.9.jar",
+    "sha256": "1BFEFCE937DF14CC94D32A98CE59C33F4D5B6C0EDDBB436B6BFE27FF2120A23D",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-fsa/2.1.9/"
+  },
+  {
+    "jarPath": "lib/morfologik-fsa-builders-2.1.9.jar",
+    "component": "org.carrot2:morfologik-fsa-builders",
+    "version": "2.1.9",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-fsa-builders/2.1.9/morfologik-fsa-builders-2.1.9.jar",
+    "sha256": "F418C519B49470C2EC7024086BF210BA370FF158732368005D3B8CEF964D3FFF",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-fsa-builders/2.1.9/"
+  },
+  {
+    "jarPath": "lib/morfologik-speller-2.1.9.jar",
+    "component": "org.carrot2:morfologik-speller",
+    "version": "2.1.9",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-speller/2.1.9/morfologik-speller-2.1.9.jar",
+    "sha256": "8D2566A216F401380878F25196F84BD351B807B11F18BC71ACD1417E04A1EC29",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-speller/2.1.9/"
+  },
+  {
+    "jarPath": "lib/morfologik-stemming-2.1.9.jar",
+    "component": "org.carrot2:morfologik-stemming",
+    "version": "2.1.9",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-stemming/2.1.9/morfologik-stemming-2.1.9.jar",
+    "sha256": "6170895B2315B697F4DA5630CAF57C6C441F1CB419D89D1CB5326B0673293E8A",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-stemming/2.1.9/"
+  },
+  {
+    "jarPath": "lib/morfologik-ukrainian-lt-6.8.0.jar",
+    "component": "ua.net.nlp:morfologik-ukrainian-lt",
+    "version": "6.8.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/ua/net/nlp/morfologik-ukrainian-lt/6.8.0/morfologik-ukrainian-lt-6.8.0.jar",
+    "sha256": "36EA195CB442C573A66082885CEB709E5B6C69A3B19DEAA53B2A2918D847C1C0",
+    "source": "https://repo.maven.apache.org/maven2/ua/net/nlp/morfologik-ukrainian-lt/6.8.0/"
+  },
+  {
+    "jarPath": "lib/opentelemetry-api-1.42.1.jar",
+    "component": "io.opentelemetry:opentelemetry-api",
+    "version": "1.42.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-api/1.42.1/opentelemetry-api-1.42.1.jar",
+    "sha256": "6B0F9D067260EA3ED6C3960352B80800B993CB3962FA6FB1B6383CD04C3C0874",
+    "source": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-api/1.42.1/"
+  },
+  {
+    "jarPath": "lib/opentelemetry-context-1.42.1.jar",
+    "component": "io.opentelemetry:opentelemetry-context",
+    "version": "1.42.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-context/1.42.1/opentelemetry-context-1.42.1.jar",
+    "sha256": "FC8F47BC94BEC89A3DBDBCF631470FB7FD7D3E628B10D43BC376F17EBDE4B405",
+    "source": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-context/1.42.1/"
+  },
+  {
+    "jarPath": "lib/opentelemetry-semconv-1.30.1-alpha.jar",
+    "component": "io.opentelemetry:opentelemetry-semconv",
+    "version": "1.30.1-alpha",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-semconv/1.30.1-alpha/opentelemetry-semconv-1.30.1-alpha.jar",
+    "sha256": "AAA73F6C6A3A67CDC07870387383808826D8DAE7A84E47CAE182B7A88A08E513",
+    "source": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-semconv/1.30.1-alpha/"
+  },
+  {
+    "jarPath": "lib/org.eclipse.lsp4j-0.24.0.jar",
+    "component": "org.eclipse.lsp4j:org.eclipse.lsp4j",
+    "version": "0.24.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/eclipse/lsp4j/org.eclipse.lsp4j/0.24.0/org.eclipse.lsp4j-0.24.0.jar",
+    "sha256": "2CAEA31FFA2ABD13C6F5D13489BE071AD08F108EAE83A34473AC72D96CF72922",
+    "source": "https://repo.maven.apache.org/maven2/org/eclipse/lsp4j/org.eclipse.lsp4j/0.24.0/"
+  },
+  {
+    "jarPath": "lib/org.eclipse.lsp4j.jsonrpc-0.24.0.jar",
+    "component": "org.eclipse.lsp4j:org.eclipse.lsp4j.jsonrpc",
+    "version": "0.24.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/org/eclipse/lsp4j/org.eclipse.lsp4j.jsonrpc/0.24.0/org.eclipse.lsp4j.jsonrpc-0.24.0.jar",
+    "sha256": "7721572E849D4F359B46EDE55D5604B982FF498D0D92EBC70E18029F59823C08",
+    "source": "https://repo.maven.apache.org/maven2/org/eclipse/lsp4j/org.eclipse.lsp4j.jsonrpc/0.24.0/"
+  },
+  {
+    "jarPath": "lib/perfmark-api-0.27.0.jar",
+    "component": "io.perfmark:perfmark-api",
+    "version": "0.27.0",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/perfmark/perfmark-api/0.27.0/perfmark-api-0.27.0.jar",
+    "sha256": "C7B478503EC524E55DF19B424D46D27C8A68AEB801664FADD4F069B71F52D0F6",
+    "source": "https://repo.maven.apache.org/maven2/io/perfmark/perfmark-api/0.27.0/"
+  },
+  {
+    "jarPath": "lib/picocli-4.7.7.jar",
+    "component": "info.picocli:picocli",
+    "version": "4.7.7",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/picocli-4.7.7.jar",
+    "sha256": "F86E30FFFD10D2B13B8CAA8D4B237A7EE61F2FFCCF5B1941DE718B765D235BF8",
+    "source": "https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/"
+  },
+  {
+    "jarPath": "lib/protobuf-java-3.25.8.jar",
+    "component": "com.google.protobuf:protobuf-java",
+    "version": "3.25.8",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/com/google/protobuf/protobuf-java/3.25.8/protobuf-java-3.25.8.jar",
+    "sha256": "72BDB32EB38CAFB7DCD288262C29A34D57CBA2E19101AF9685155BA8C0A56008",
+    "source": "https://repo.maven.apache.org/maven2/com/google/protobuf/protobuf-java/3.25.8/"
+  },
+  {
+    "jarPath": "lib/resilience4j-circuitbreaker-1.7.1.jar",
+    "component": "io.github.resilience4j:resilience4j-circuitbreaker",
+    "version": "1.7.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-circuitbreaker/1.7.1/resilience4j-circuitbreaker-1.7.1.jar",
+    "sha256": "05AE08B684E6245B8D88BCB823DFD0A2994052098226BD1E614FB9828E5D13DF",
+    "source": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-circuitbreaker/1.7.1/"
+  },
+  {
+    "jarPath": "lib/resilience4j-core-1.7.1.jar",
+    "component": "io.github.resilience4j:resilience4j-core",
+    "version": "1.7.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-core/1.7.1/resilience4j-core-1.7.1.jar",
+    "sha256": "3153A2C96C3E3B31122A7FA8CA8EA1AB0F305BF82D096C291B7416443FFF6491",
+    "source": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-core/1.7.1/"
+  },
+  {
+    "jarPath": "lib/resilience4j-micrometer-1.7.1.jar",
+    "component": "io.github.resilience4j:resilience4j-micrometer",
+    "version": "1.7.1",
+    "classifier": "",
+    "binaryUrl": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-micrometer/1.7.1/resilience4j-micrometer-1.7.1.jar",
+    "sha256": "71D9BE0D10026F2223F2AFBA5B10D5D1A7B569C6433BBC1FD189CA8817D66D60",
+    "source": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-micrometer/1.7.1/"
+  }
+]

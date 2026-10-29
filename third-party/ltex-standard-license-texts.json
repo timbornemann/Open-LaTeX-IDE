@@ -1,0 +1,134 @@
+[
+  {
+    "id": "Apache-2.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt",
+    "sha256": "074E6E32C86A4C0EF8B3ED25B721CA23ACA83DF277CD88106EF7177C354615FF",
+    "path": "third-party/notices/ltex-standard/Apache-2.0.txt"
+  },
+  {
+    "id": "BSD-2-Clause",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/BSD-2-Clause.txt",
+    "sha256": "F32FB3B417A194167CFAD068223FC975BA96C5960513A10F66A3C28720AEC1DF",
+    "path": "third-party/notices/ltex-standard/BSD-2-Clause.txt"
+  },
+  {
+    "id": "BSD-3-Clause",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/BSD-3-Clause.txt",
+    "sha256": "5A93D5831E1297AB10FE643E1A631E83BE392896DA14EE2951285A79012DF69D",
+    "path": "third-party/notices/ltex-standard/BSD-3-Clause.txt"
+  },
+  {
+    "id": "MIT",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/MIT.txt",
+    "sha256": "B05785F9F18E6716BAB63424B11454513B9943A222595B70411009202FC592B5",
+    "path": "third-party/notices/ltex-standard/MIT.txt"
+  },
+  {
+    "id": "LGPL-2.1-only",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/LGPL-2.1-only.txt",
+    "sha256": "5749785C8BDEFAFCB5D798270ED0A967036FE2CA63DCEDADE1627565DFEF81D2",
+    "path": "third-party/notices/ltex-standard/LGPL-2.1-only.txt"
+  },
+  {
+    "id": "GPL-2.0-only",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/GPL-2.0-only.txt",
+    "sha256": "AAF135472F81C5B4A0DCA9367E5BB5E9750032B5BEBE5442B36E4C0A47430DF3",
+    "path": "third-party/notices/ltex-standard/GPL-2.0-only.txt"
+  },
+  {
+    "id": "GPL-3.0-only",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/GPL-3.0-only.txt",
+    "sha256": "FB981668C18A279E285FC4D83FBA1E836CC84DD4DAA73C9697D3CFD2D8ACA6E0",
+    "path": "third-party/notices/ltex-standard/GPL-3.0-only.txt"
+  },
+  {
+    "id": "Classpath-exception-2.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Classpath-exception-2.0.txt",
+    "sha256": "F36ECD7D28DC3C49854D3908A3824696972AED34F5FFE426174F35FB03C5F194",
+    "path": "third-party/notices/ltex-standard/Classpath-exception-2.0.txt"
+  },
+  {
+    "id": "EPL-1.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/EPL-1.0.txt",
+    "sha256": "F3D8DC494BE2E7EA9CD31AC2FB902E35DCE7FF8181B9B30D05861B47C339CB25",
+    "path": "third-party/notices/ltex-standard/EPL-1.0.txt"
+  },
+  {
+    "id": "EPL-2.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/EPL-2.0.txt",
+    "sha256": "61616A4066701BC7888AD910DE1633DBC55EB4D4D30D930FEEF55AFB9492E33C",
+    "path": "third-party/notices/ltex-standard/EPL-2.0.txt"
+  },
+  {
+    "id": "CDDL-1.1",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/CDDL-1.1.txt",
+    "sha256": "B5BBB5AC38B5CB76862A7F410CA567E4B32D7C22F22622EBFF10BA434827BB78",
+    "path": "third-party/notices/ltex-standard/CDDL-1.1.txt"
+  },
+  {
+    "id": "CC0-1.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/CC0-1.0.txt",
+    "sha256": "A2010F343487D3F7618AFFE54F789F5487602331C0A8D03F49E9A7C547CF0499",
+    "path": "third-party/notices/ltex-standard/CC0-1.0.txt"
+  },
+  {
+    "id": "CC-BY-SA-4.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/CC-BY-SA-4.0.txt",
+    "sha256": "CDE7883B9050A1104F4AC19A1572AAFD6E5D7323B68351AAF51FBF4BEBA54966",
+    "path": "third-party/notices/ltex-standard/CC-BY-SA-4.0.txt"
+  },
+  {
+    "id": "MPL-2.0",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/MPL-2.0.txt",
+    "sha256": "66A3107D5AD6A058AAB753EAAC2047CCB2ED0E39465DD0FE5844DA3E300D5172",
+    "path": "third-party/notices/ltex-standard/MPL-2.0.txt"
+  },
+  {
+    "id": "EDL-1.0",
+    "source": "https://www.eclipse.org/org/documents/edl-v10/EDL-1.0.txt",
+    "sha256": "EEF5F93E13632786895283E3DFD415E552B780B0588E62D100C91DD83D5843B3",
+    "path": "third-party/notices/ltex-standard/EDL-1.0.txt"
+  },
+  {
+    "id": "Unicode-3.0-ICU-77.1",
+    "source": "https://raw.githubusercontent.com/unicode-org/icu/maint/maint-77/LICENSE",
+    "sha256": "451167C55C0FA447CC2D5632714F5E3C567FE4F1E1BADEFAB2C1333852198ACA",
+    "path": "third-party/notices/ltex-standard/ICU-77.1-LICENSE"
+  },
+  {
+    "id": "Morfologik-2.1.9-BSD",
+    "source": "https://raw.githubusercontent.com/morfologik/morfologik-stemming/2.1.9/LICENSE.txt",
+    "sha256": "741BB9A9ED0E305CEDE810CEE05BC22F135751F595202517A6C7E827280B102E",
+    "path": "third-party/notices/ltex-standard/Morfologik-2.1.9-LICENSE.txt"
+  },
+  {
+    "id": "JSON-java-20240303-Public-Domain",
+    "source": "https://raw.githubusercontent.com/stleary/JSON-java/20240303/LICENSE",
+    "sha256": "86CC84F1773E3318BA26FD61B3AE508A167DF38B361695E105F6E499E7A2736F",
+    "path": "third-party/notices/ltex-standard/JSON-java-20240303-LICENSE"
+  },
+  {
+    "id": "Indriya-1.3-BSD",
+    "source": "https://raw.githubusercontent.com/unitsofmeasurement/indriya/1.3/LICENSE",
+    "sha256": "681FB059EA7ED8627ED9EE8E101AC635DCE27435D2FEF6FB8ABEDA8DFFB30A1E",
+    "path": "third-party/notices/ltex-standard/Indriya-1.3-LICENSE"
+  },
+  {
+    "id": "Unit-API-1.0-BSD",
+    "source": "https://raw.githubusercontent.com/unitsofmeasurement/unit-api/1.0/LICENSE.txt",
+    "sha256": "B70329917815EED3F34784D7507E807C6302C7E818A68E775431C30D562955ED",
+    "path": "third-party/notices/ltex-standard/Unit-API-1.0-LICENSE.txt"
+  },
+  {
+    "id": "UOM-Lib-1.1-BSD",
+    "source": "https://raw.githubusercontent.com/unitsofmeasurement/uom-lib/1.1/LICENSE.txt",
+    "sha256": "330B90245E1CBBD81F7775BE1A65CF6E26EDFCAC9084628A05D0B3C5883D735C",
+    "path": "third-party/notices/ltex-standard/UOM-Lib-1.1-LICENSE.txt"
+  },
+  {
+    "id": "OpenRegex-1.1.1-LGPL-3.0",
+    "source": "https://raw.githubusercontent.com/knowitall/openregex/v1.1.1/LICENSE",
+    "sha256": "DA7EABB7BAFDF7D3AE5E9F223AA5BDC1EECE45AC569DC21B3B037520B4464768",
+    "path": "third-party/notices/ltex-standard/OpenRegex-1.1.1-LICENSE"
+  }
+]

@@ -1,0 +1,2 @@
+# Preserve the exact bytes of third-party notices and recorded audit evidence.
+third-party/** -text -whitespace

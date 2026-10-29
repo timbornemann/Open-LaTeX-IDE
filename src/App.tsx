@@ -1,0 +1,2718 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { isTauri } from "@tauri-apps/api/core";
+import {
+  BookOpen,
+  Braces,
+  CircleAlert,
+  Command,
+  FilePlus2,
+  FolderOpen,
+  FolderPlus,
+  ListTree,
+  PanelBottom,
+  Search,
+  Settings2,
+  TerminalSquare,
+  WandSparkles,
+} from "lucide-react";
+import {
+  api,
+  asAppError,
+  defaultSettings,
+  onNative,
+  type Artifact,
+  type BuildEvent,
+  type BuildTarget,
+  type ReviewedChange,
+  type SearchProgress,
+  type TreeEntry,
+  type UserSettings,
+} from "./bridge";
+import { diagnosticSeverityLabel, t, type Key, type Language } from "./i18n";
+import { graphite, validateTheme, applyTheme, type Theme } from "./theme";
+import { useWorkspace } from "./model";
+import {
+  WorkspaceGroups,
+  addTab,
+  initialGroups,
+  preferredPreviewTarget,
+  pruneUnavailableSources,
+  sourceGroupForPath,
+  tabKey,
+} from "./WorkspaceGroups";
+import type { EditorGroup } from "./bridge";
+import { FileTree } from "./FileTree";
+import { SettingsView } from "./SettingsView";
+import { fixtureEnabled } from "./fixture";
+import {
+  Button,
+  Dialog,
+  DiffReview,
+  IconButton,
+  Notice,
+  Select,
+  Splitter,
+  Tabs,
+  TextAreaField,
+  TextField,
+  Toggle,
+  UILanguage,
+} from "./ui";
+import {
+  appendTerminalOutput,
+  emptyTerminalOutput,
+  type TerminalOutput,
+} from "./terminalOutput";
+import { defaultKeybindings, matchesShortcut } from "./keybindings";
+import { replaceSearchMatches } from "./searchReplace";
+import { installWithFinalFlush } from "./updateFlow";
+import { LspTools } from "./LspTools";
+import { displayAppError, displayErrorCode } from "./errorMessages";
+import { CommandPalette } from "./CommandPalette";
+import { NewProjectDialog } from "./NewProjectDialog";
+
+type Sidebar = "explorer" | "search" | "outline";
+type Bottom = "problems" | "log" | "terminal";
+type Modal =
+  | "settings"
+  | "newProject"
+  | "newFile"
+  | "newFolder"
+  | "move"
+  | "delete"
+  | "palette"
+  | "zotero"
+  | "zoteroCollision"
+  | "assistants"
+  | "math"
+  | "repairConfig"
+  | "missingRecovery"
+  | null;
+const TerminalView = lazy(() =>
+  import("./TerminalView").then((module) => ({ default: module.TerminalView })),
+);
+const MathAssistant = lazy(() =>
+  import("./MathAssistant").then((module) => ({
+    default: module.MathAssistant,
+  })),
+);
+const buildStateKey: Record<BuildEvent["state"], Key> = {
+  queued: "buildQueued",
+  running: "buildRunning",
+  succeeded: "buildSucceeded",
+  failed: "buildFailed",
+  canceled: "buildCanceled",
+  superseded: "buildSuperseded",
+};
+
+export function App() {
+  const [settings, setSettings] = useState<UserSettings>(defaultSettings);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const settingsQueue = useRef<Promise<void>>(Promise.resolve());
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [theme, setTheme] = useState<Theme>(graphite);
+  const [updateInfo, setUpdateInfo] = useState<{
+    available: boolean;
+    version?: string;
+    notes?: string;
+  } | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<
+    | "checking"
+    | "ready"
+    | "offline"
+    | "unconfigured"
+    | "installing"
+    | "installed"
+  >("checking");
+  const [updateProgress, setUpdateProgress] = useState<{
+    downloadedBytes: number;
+    totalBytes?: number;
+    downloaded?: boolean;
+  } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const report = useCallback((message: string) => setNotice(message), []);
+  const model = useWorkspace(settings, report);
+  const modelRef = useRef(model);
+  modelRef.current = model;
+  const [sidebar, setSidebar] = useState<Sidebar>("explorer");
+  const [bottom, setBottom] = useState<Bottom>("problems");
+  const [bottomOpen, setBottomOpen] = useState(false);
+  const [modal, setModal] = useState<Modal>(null);
+  const [closeRequested, setCloseRequested] = useState(false);
+  const [pendingTabClose, setPendingTabClose] = useState<string | null>(null);
+  const tabCloseResolver = useRef<((closed: boolean) => void) | null>(null);
+  const [configRepair, setConfigRepair] = useState<{
+    content: string;
+    revision: string;
+  } | null>(null);
+  const [recoveryDestination, setRecoveryDestination] = useState("");
+  const shownMissingRecovery = useRef<string | null>(null);
+  const [sidebarWidth, setSidebarWidth] = useState(19);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [workSplit, setWorkSplit] = useState(55);
+  const [panelHeight, setPanelHeight] = useState(72);
+  const [rightTab, setRightTab] = useState<BuildTarget>("pdf");
+  const [pdfJump, setPdfJump] = useState<{
+    page: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [navigation, setNavigation] = useState<{
+    path: string;
+    line: number;
+    column: number;
+    id: number;
+  } | null>(null);
+  const [insertion, setInsertion] = useState<{
+    path: string;
+    text: string;
+    id: number;
+  } | null>(null);
+  const [selectedText, setSelectedText] = useState("");
+  const [assetPreviews, setAssetPreviews] = useState<
+    Record<string, { mimeType: string; artifact: Artifact }>
+  >({});
+  const [assetErrors, setAssetErrors] = useState<Record<string, string>>({});
+  const assetRequests = useRef(new Set<string>());
+  const [groups, setGroups] = useState<EditorGroup[]>(initialGroups);
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+  const missingRecoveryPreferredGroup = useRef<Record<string, string>>({});
+  const [sessionReady, setSessionReady] = useState(false);
+  const [activeGroup, setActiveGroup] = useState("source");
+  const [groupSizes, setGroupSizes] = useState([55, 45]);
+  const [search, setSearch] = useState("");
+  const [replace, setReplace] = useState("");
+  const [results, setResults] = useState<
+    { path: string; line: number; column: number; preview: string }[]
+  >([]);
+  const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchScopeLimited, setSearchScopeLimited] = useState(false);
+  const [searchRunning, setSearchRunning] = useState(false);
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [entryName, setEntryName] = useState("");
+  const [selectedEntry, setSelectedEntry] = useState<TreeEntry | null>(null);
+  const [template, setTemplate] = useState<
+    "empty" | "article" | "report" | "thesis"
+  >("article");
+  const [projectName, setProjectName] = useState("");
+  const [parentPath, setParentPath] = useState("");
+  const projectCreationPending = useRef(false);
+  const [projectCreating, setProjectCreating] = useState(false);
+  const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [appZoom, setAppZoom] = useState(1);
+  const [zoteroQuery, setZoteroQuery] = useState("");
+  const [zoteroItems, setZoteroItems] = useState<
+    { key: string; title: string; creators: string; year: string }[]
+  >([]);
+  const [zoteroSelected, setZoteroSelected] = useState<string | null>(null);
+  const [zoteroStatus, setZoteroStatus] = useState<
+    "idle" | "searching" | "ready" | "unavailable"
+  >("idle");
+  const zoteroSearchSequence = useRef(0);
+  const [zoteroCollision, setZoteroCollision] = useState<{
+    existingKey: string;
+    suggestedKey: string;
+  } | null>(null);
+  const [zoteroNewKey, setZoteroNewKey] = useState("");
+  const [assistantKind, setAssistantKind] = useState<
+    "index" | "glossary" | "nomenclature"
+  >("index");
+  const [assistantKey, setAssistantKey] = useState("example");
+  const [assistantName, setAssistantName] = useState("Example");
+  const [assistantDescription, setAssistantDescription] =
+    useState("An example entry");
+  const [terminalId, setTerminalId] = useState<string | null>(null);
+  const [terminalOutput, setTerminalOutput] =
+    useState<TerminalOutput>(emptyTerminalOutput);
+  const terminalIdRef = useRef<string | null>(null);
+  const pendingTerminalOutput = useRef<Record<string, TerminalOutput>>({});
+  const terminalListenerReady = useRef<Promise<void> | null>(null);
+  const openingTerminal = useRef(false);
+  const language = settings.language;
+  const w = model.workspace;
+  useEffect(() => {
+    if (modal === "zotero") {
+      setZoteroItems([]);
+      setZoteroSelected(null);
+      setZoteroStatus("idle");
+    } else zoteroSearchSequence.current += 1;
+  }, [modal]);
+  useEffect(() => () => tabCloseResolver.current?.(false), []);
+  async function requestSourceClose(path: string): Promise<boolean> {
+    if (!model.documents[path]?.dirty) return model.closeDocument(path);
+    if (tabCloseResolver.current) return false;
+    return new Promise<boolean>((resolve) => {
+      tabCloseResolver.current = resolve;
+      setPendingTabClose(path);
+    });
+  }
+  function cancelSourceClose() {
+    tabCloseResolver.current?.(false);
+    tabCloseResolver.current = null;
+    setPendingTabClose(null);
+  }
+  async function discardAndCloseSource() {
+    if (!pendingTabClose) return;
+    try {
+      const closed = await model.closeDocument(pendingTabClose, true);
+      tabCloseResolver.current?.(closed);
+    } catch (error) {
+      tabCloseResolver.current?.(false);
+      report(displayAppError(error, language));
+    } finally {
+      tabCloseResolver.current = null;
+      setPendingTabClose(null);
+    }
+  }
+  useEffect(() => {
+    const missing = model.missingRecovery[0];
+    if (!w || !missing) return;
+    const identity = `${w.workspaceId}:${missing.path}`;
+    if (shownMissingRecovery.current === identity) return;
+    shownMissingRecovery.current = identity;
+    const basename = missing.path.split("/").at(-1) ?? "recovered.tex";
+    const dot = basename.lastIndexOf(".");
+    setRecoveryDestination(
+      dot > 0
+        ? `${basename.slice(0, dot)}-recovered${basename.slice(dot)}`
+        : `${basename}-recovered.tex`,
+    );
+    setModal((current) => current ?? "missingRecovery");
+  }, [w?.workspaceId, model.missingRecovery]);
+  const activeDocument = model.active
+    ? model.documents[model.active]
+    : undefined;
+  const selectedMode =
+    settings.appearance === "system"
+      ? window.matchMedia?.("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : settings.appearance;
+
+  const persistSettings = useCallback(
+    (
+      update: (current: UserSettings) => UserSettings,
+    ): Promise<UserSettings> => {
+      const task = settingsQueue.current.then(async () => {
+        let current = settingsRef.current;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const saved = await api.setUserSettings(update(current));
+            settingsRef.current = saved;
+            setSettings(saved);
+            return saved;
+          } catch (error) {
+            if (asAppError(error).code !== "SETTINGS_CONFLICT" || attempt === 1)
+              throw error;
+            current = await api.getUserSettings();
+            settingsRef.current = current;
+            setSettings(current);
+          }
+        }
+        throw new Error("Settings update failed");
+      });
+      settingsQueue.current = task.then(
+        () => undefined,
+        () => undefined,
+      );
+      return task;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void api
+      .getUserSettings()
+      .then(async (loaded) => {
+        setSettings(loaded);
+        setSidebarWidth(loaded.layout.sidebarWidth);
+        setSidebarCollapsed(loaded.layout.sidebarCollapsed ?? false);
+        setWorkSplit(loaded.layout.workSplit);
+        setPanelHeight(loaded.layout.panelHeight);
+        setBottomOpen(loaded.layout.bottomOpen);
+        setSidebar(loaded.layout.sidebar);
+        setBottom(loaded.layout.bottom);
+        setRightTab(loaded.layout.rightTab);
+        try {
+          const listed = await api.listThemes();
+          const selected = listed.themes.find(
+            (item) => item.id === loaded.selectedTheme,
+          );
+          if (selected) setTheme(validateTheme(selected, [graphite.id]));
+          if (listed.fallback) report(t(loaded.language, "themeInvalid"));
+        } catch {
+          /* Built-in theme remains available. */
+        }
+        setSettingsLoaded(true);
+      })
+      .catch((error) =>
+        report(displayAppError(error, settingsRef.current.language)),
+      );
+  }, [report]);
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    let active = true;
+    const checkMetadata = () => {
+      void api
+        .checkUpdate()
+        .then((result) => {
+          if (!active) return;
+          setUpdateInfo(result);
+          setUpdateStatus((current) =>
+            current === "installing" ? current : "ready",
+          );
+        })
+        .catch((error) => {
+          if (!active) return;
+          setUpdateStatus((current) =>
+            current === "installing"
+              ? current
+              : asAppError(error).code === "UPDATE_NOT_CONFIGURED"
+                ? "unconfigured"
+                : "offline",
+          );
+        });
+    };
+    checkMetadata();
+    const daily = window.setInterval(checkMetadata, 24 * 60 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(daily);
+    };
+  }, [settingsLoaded]);
+  useEffect(() => {
+    const listener = onNative<{
+      chunkBytes?: number;
+      totalBytes?: number;
+      downloaded?: boolean;
+    }>("updateProgress", (event) =>
+      setUpdateProgress((current) => ({
+        downloadedBytes:
+          (current?.downloadedBytes ?? 0) + (event.chunkBytes ?? 0),
+        totalBytes: event.totalBytes ?? current?.totalBytes,
+        downloaded: event.downloaded ?? current?.downloaded,
+      })),
+    );
+    return () => {
+      void listener.then((stop) => stop());
+    };
+  }, []);
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    void api
+      .currentWorkspace()
+      .then((current) => {
+        if (current && !current.focusedElsewhere) void enterWorkspace(current);
+      })
+      .catch(() => {});
+  }, [settingsLoaded]);
+  useEffect(() => {
+    let alive = true;
+    const listener = onNative<{ windowLabel: string }>(
+      "windowCloseRequested",
+      (event) => {
+        if (!alive) return;
+        if (event.windowLabel !== getCurrentWindow().label) return;
+        if (
+          Object.values(modelRef.current.documents).some(
+            (document) => document.dirty,
+          )
+        )
+          setCloseRequested(true);
+        else
+          void modelRef.current
+            .flushForClose("preserve")
+            .then(async (ready) => {
+              if (ready) await api.completeWindowClose("close");
+            })
+            .catch((error) =>
+              report(
+                displayAppError(
+                  error,
+                  settingsRef.current.language,
+                  "operationFailed",
+                ),
+              ),
+            );
+      },
+    );
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (
+        Object.values(modelRef.current.documents).some(
+          (document) => document.dirty,
+        )
+      )
+        event.preventDefault();
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      alive = false;
+      void listener.then((stop) => stop());
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [report]);
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const timer = setTimeout(() => {
+      const layout = {
+        sidebarWidth,
+        sidebarCollapsed,
+        workSplit,
+        panelHeight,
+        bottomOpen,
+        sidebar,
+        bottom,
+        rightTab,
+      };
+      if (JSON.stringify(settingsRef.current.layout) !== JSON.stringify(layout))
+        void persistSettings((current) => ({ ...current, layout })).catch(
+          () => {},
+        );
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [
+    settingsLoaded,
+    sidebarWidth,
+    sidebarCollapsed,
+    workSplit,
+    panelHeight,
+    bottomOpen,
+    sidebar,
+    bottom,
+    rightTab,
+    persistSettings,
+  ]);
+  useEffect(() => {
+    if (!settingsLoaded || !w || !sessionReady) return;
+    const timer = setTimeout(() => {
+      const session = {
+        tabs: model.tabs,
+        active: model.active,
+        splitTabs: [],
+        splitActive: null,
+        groups,
+        activeGroup,
+        groupSizes,
+      };
+      if (
+        JSON.stringify(settingsRef.current.workspaceSessions[w.workspaceId]) !==
+        JSON.stringify(session)
+      )
+        void persistSettings((current) => ({
+          ...current,
+          workspaceSessions: {
+            ...current.workspaceSessions,
+            [w.workspaceId]: session,
+          },
+        })).catch(() => {});
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [
+    settingsLoaded,
+    w?.workspaceId,
+    sessionReady,
+    model.tabs,
+    model.active,
+    groups,
+    activeGroup,
+    groupSizes,
+    persistSettings,
+  ]);
+  useEffect(() => {
+    applyTheme(theme, selectedMode);
+    document.documentElement.lang = language;
+    const listener = () =>
+      applyTheme(
+        theme,
+        settings.appearance === "system" &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : selectedMode,
+      );
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    media?.addEventListener("change", listener);
+    return () => media?.removeEventListener("change", listener);
+  }, [theme, selectedMode, settings.appearance, language]);
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--editor-font-size",
+      `${settings.editorFontSize}px`,
+    );
+    document.documentElement.dataset.density = settings.density;
+  }, [settings.editorFontSize, settings.density]);
+  useEffect(() => {
+    if (!isTauri()) {
+      document.documentElement.style.zoom = String(appZoom);
+      return () => {
+        document.documentElement.style.zoom = "";
+      };
+    }
+    void getCurrentWebview()
+      .setZoom(appZoom)
+      .catch((error) => report(displayAppError(error, language)));
+  }, [appZoom, language]);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        ["+", "=", "-", "0"].includes(event.key)
+      ) {
+        event.preventDefault();
+        setAppZoom((current) =>
+          event.key === "0"
+            ? 1
+            : Math.max(
+                0.75,
+                Math.min(
+                  2,
+                  Math.round(
+                    (current + (event.key === "-" ? -0.25 : 0.25)) * 4,
+                  ) / 4,
+                ),
+              ),
+        );
+        return;
+      }
+      const binding = (action: keyof typeof defaultKeybindings) =>
+        matchesShortcut(
+          event,
+          settings.keybindings[action] ?? defaultKeybindings[action],
+        );
+      if (binding("palette")) {
+        event.preventDefault();
+        setModal("palette");
+      } else if (binding("save") && model.active) {
+        event.preventDefault();
+        void model.saveDocument(model.active);
+      } else if (binding("buildPdf")) {
+        event.preventDefault();
+        void model.startBuild("pdf", "manual");
+      } else if (binding("buildHtml")) {
+        event.preventDefault();
+        void model.startBuild("html", "manual");
+      } else if (binding("search")) {
+        event.preventDefault();
+        setSidebar("search");
+      } else if (binding("settings")) {
+        event.preventDefault();
+        setModal("settings");
+      }
+    };
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, [
+    model.active,
+    model.saveDocument,
+    model.startBuild,
+    settings.keybindings,
+  ]);
+  useEffect(() => {
+    if (!w || !search.trim()) {
+      setResults([]);
+      setSearchTruncated(false);
+      setSearchScopeLimited(false);
+      setSearchRunning(false);
+      return;
+    }
+    let canceled = false;
+    let requestId: string | null = null;
+    let stop: (() => void) | null = null;
+    const early: SearchProgress[] = [];
+    const workspaceId = w.workspaceId;
+    setResults([]);
+    setSearchTruncated(false);
+    setSearchScopeLimited(false);
+    setSearchRunning(true);
+    const accept = (event: SearchProgress) => {
+      if (
+        canceled ||
+        event.workspaceId !== workspaceId ||
+        event.requestId !== requestId
+      )
+        return;
+      setResults((old) => [...old, ...event.matches].slice(0, 2000));
+      setSearchTruncated((old) => old || event.truncated);
+      setSearchScopeLimited((old) => old || event.scopeLimited);
+      if (event.done || event.cancelled) setSearchRunning(false);
+    };
+    const timer = setTimeout(() => {
+      if (fixtureEnabled) {
+        void api
+          .searchWorkspace(workspaceId, search)
+          .then((response) => {
+            if (!canceled) {
+              setResults(response.matches);
+              setSearchTruncated(response.truncated);
+              setSearchRunning(false);
+            }
+          })
+          .catch((error) => {
+            if (!canceled) {
+              setSearchRunning(false);
+              report(
+                displayAppError(
+                  error,
+                  settingsRef.current.language,
+                  "operationFailed",
+                ),
+              );
+            }
+          });
+        return;
+      }
+      void (async () => {
+        stop = await onNative<SearchProgress>("searchProgress", (event) => {
+          if (requestId === null && event.workspaceId === workspaceId) {
+            if (early.length < 40) early.push(event);
+            return;
+          }
+          accept(event);
+        });
+        if (canceled) {
+          stop();
+          return;
+        }
+        const started = await api.startSearch(
+          workspaceId,
+          search,
+          caseSensitive,
+          2000,
+        );
+        requestId = started.requestId;
+        if (canceled) {
+          await api.cancelSearch(workspaceId, requestId);
+          return;
+        }
+        for (const event of early) accept(event);
+      })().catch((error) => {
+        if (!canceled) {
+          setSearchRunning(false);
+          report(
+            displayAppError(
+              error,
+              settingsRef.current.language,
+              "operationFailed",
+            ),
+          );
+        }
+      });
+    }, 250);
+    return () => {
+      canceled = true;
+      clearTimeout(timer);
+      stop?.();
+      if (requestId)
+        void api.cancelSearch(workspaceId, requestId).catch(() => {});
+    };
+  }, [w?.workspaceId, search, caseSensitive, report]);
+  useEffect(() => {
+    if (!w) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    terminalListenerReady.current = onNative<{
+      workspaceId: string;
+      terminalId: string;
+      dataBase64: string;
+    }>("terminalOutput", (event) => {
+      if (
+        event.workspaceId !== w.workspaceId ||
+        typeof event.dataBase64 !== "string"
+      )
+        return;
+      try {
+        if (event.terminalId === terminalIdRef.current)
+          setTerminalOutput((old) =>
+            appendTerminalOutput(old, event.dataBase64),
+          );
+        else if (openingTerminal.current)
+          pendingTerminalOutput.current[event.terminalId] =
+            appendTerminalOutput(
+              pendingTerminalOutput.current[event.terminalId] ??
+                emptyTerminalOutput,
+              event.dataBase64,
+            );
+      } catch {
+        report(t(settingsRef.current.language, "operationFailed"));
+      }
+    }).then((stop) => {
+      if (active) unlisten = stop;
+      else stop();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+      terminalListenerReady.current = null;
+    };
+  }, [w?.workspaceId, report]);
+
+  async function setPreference(next: UserSettings) {
+    try {
+      const changes = Object.fromEntries(
+        Object.keys(next)
+          .filter(
+            (key) =>
+              key !== "settingsRevision" &&
+              JSON.stringify(next[key as keyof UserSettings]) !==
+                JSON.stringify(settings[key as keyof UserSettings]),
+          )
+          .map((key) => [key, next[key as keyof UserSettings]]),
+      ) as Partial<UserSettings>;
+      await persistSettings((current) => ({ ...current, ...changes }));
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function enterWorkspace(opened: NonNullable<typeof w>) {
+    setSessionReady(false);
+    missingRecoveryPreferredGroup.current = {};
+    setAssetPreviews({});
+    setAssetErrors({});
+    assetRequests.current.clear();
+    await model.loadWorkspace(opened);
+    if (opened.projectConfigError) {
+      try {
+        setConfigRepair(await api.readProjectConfigSource(opened.workspaceId));
+        setModal("repairConfig");
+      } catch (error) {
+        report(displayAppError(error, language));
+      }
+    }
+    const session = settingsRef.current.workspaceSessions[opened.workspaceId];
+    let selectedPreviewTarget: BuildTarget = "pdf";
+    if (session) {
+      const sourcePaths = new Set([
+        ...session.tabs,
+        ...(session.groups ?? []).flatMap((group) =>
+          group.tabs
+            .filter((tab) => tab.kind === "source" && tab.path)
+            .map((tab) => tab.path!),
+        ),
+      ]);
+      const openedPaths = new Set<string>();
+      for (const path of sourcePaths)
+        if ((await model.openDocument(path)) === "opened") openedPaths.add(path);
+      if (session.active && openedPaths.has(session.active))
+        model.setActive(session.active);
+      if (session.groups?.length) {
+        for (const group of session.groups)
+          for (const tab of group.tabs)
+            if (tab.kind === "source" && tab.path)
+              missingRecoveryPreferredGroup.current[tab.path] = group.id;
+        const restoredGroups = pruneUnavailableSources(
+          session.groups,
+          openedPaths,
+        );
+        const restoredActiveGroup =
+          session.activeGroup ?? session.groups[0].id;
+        setGroups(restoredGroups);
+        setActiveGroup(restoredActiveGroup);
+        selectedPreviewTarget = preferredPreviewTarget(
+          restoredGroups,
+          restoredActiveGroup,
+          settingsRef.current.layout.rightTab,
+        );
+        setGroupSizes(
+          session.groupSizes?.length === session.groups.length
+            ? session.groupSizes
+            : session.groups.map(() => 100 / session.groups!.length),
+        );
+      } else {
+        setGroups(
+          session.active && openedPaths.has(session.active)
+            ? addTab(initialGroups, "source", {
+                kind: "source",
+                path: session.active,
+              })
+            : initialGroups,
+        );
+        setActiveGroup("source");
+        setGroupSizes([
+          settingsRef.current.layout.workSplit,
+          100 - settingsRef.current.layout.workSplit,
+        ]);
+      }
+    } else {
+      setGroups(initialGroups);
+      setActiveGroup("source");
+      setGroupSizes([
+        settingsRef.current.layout.workSplit,
+        100 - settingsRef.current.layout.workSplit,
+      ]);
+    }
+    setRightTab(selectedPreviewTarget);
+    model.setPreviewTarget(selectedPreviewTarget);
+    setSessionReady(true);
+  }
+  async function openSource(path: string) {
+    const outcome = await model.openDocument(path);
+    if (outcome === "binary") {
+      await openAsset(path);
+      return;
+    }
+    if (outcome !== "opened") return;
+    const current = groupsRef.current;
+    const destination = sourceGroupForPath(current, path, activeGroup);
+    if (!destination) return;
+    setGroups((old) => addTab(old, destination, { kind: "source", path }));
+    setActiveGroup(destination);
+  }
+  async function openWorkspace() {
+    try {
+      const opened = await api.pickWorkspace();
+      if (opened && !opened.focusedElsewhere) await enterWorkspace(opened);
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function createProject() {
+    if (projectCreationPending.current) return;
+    projectCreationPending.current = true;
+    setProjectCreating(true);
+    try {
+      const result = await api.createWorkspace(
+        parentPath,
+        projectName,
+        template,
+      );
+      if (!result.focusedElsewhere) await enterWorkspace(result);
+      setModal(null);
+    } finally {
+      projectCreationPending.current = false;
+      setProjectCreating(false);
+    }
+  }
+  async function chooseParent() {
+    try {
+      const result = await api.pickParentDirectory();
+      if (result) setParentPath(result.path);
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function createEntry(kind: "file" | "directory") {
+    if (!w || !entryName.trim()) return;
+    try {
+      await api.createEntry(w.workspaceId, entryName.trim(), kind);
+      await model.refreshTree();
+      setModal(null);
+      setEntryName("");
+      if (kind === "file") await openSource(entryName.trim());
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function moveEntry() {
+    if (!w || !selectedEntry || !entryName.trim()) return;
+    const from = selectedEntry.path;
+    const to = entryName.trim();
+    if (!model.canMutatePath(from)) {
+      report(t(language, "saveBeforeMove"));
+      return;
+    }
+    try {
+      const preview = await api.previewMove(w.workspaceId, from, to);
+      const changes = preview.changes;
+      model.setReview({
+        title: t(language, "reviewTitle"),
+        changes,
+        warnings: preview.warnings,
+        apply: async () => {
+          if (
+            !model.canMutatePath(from) ||
+            changes.some((change) => !model.canMutatePath(change.path))
+          )
+            throw new Error(t(language, "saveBeforeMove"));
+          await api.moveEntry(w.workspaceId, from, to, changes);
+          await model.remapOpenPaths(from, to);
+          setGroups((old) =>
+            old.map((group) => ({
+              ...group,
+              tabs: group.tabs.map((tab) =>
+                tab.kind === "source" &&
+                tab.path &&
+                (tab.path === from || tab.path.startsWith(`${from}/`))
+                  ? { ...tab, path: `${to}${tab.path.slice(from.length)}` }
+                  : tab,
+              ),
+              active:
+                group.active?.startsWith("source:") &&
+                (group.active.slice(7) === from ||
+                  group.active.slice(7).startsWith(`${from}/`))
+                  ? `source:${to}${group.active.slice(7 + from.length)}`
+                  : group.active,
+            })),
+          );
+          await Promise.all([model.refreshTree(), model.refreshConfig()]);
+          model.setReview(null);
+        },
+      });
+      setModal(null);
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function deleteEntry() {
+    if (!w || !selectedEntry) return;
+    const path = selectedEntry.path;
+    if (!model.canMutatePath(path)) {
+      report(t(language, "saveBeforeMove"));
+      return;
+    }
+    try {
+      await api.deleteEntry(
+        w.workspaceId,
+        path,
+        model.documents[path]?.revision,
+      );
+      await model.removeOpenPaths(path);
+      setGroups((old) =>
+        old.map((group) => {
+          const tabs = group.tabs.filter(
+            (tab) =>
+              tab.kind !== "source" ||
+              !tab.path ||
+              !(tab.path === path || tab.path.startsWith(`${path}/`)),
+          );
+          return {
+            ...group,
+            tabs,
+            active:
+              group.active && tabs.some((tab) => tabKey(tab) === group.active)
+                ? group.active
+                : tabs.length
+                  ? tabKey(tabs[0])
+                  : null,
+          };
+        }),
+      );
+      await model.refreshTree();
+      setModal(null);
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function replaceAll() {
+    if (
+      !w ||
+      !search ||
+      !results.length ||
+      searchTruncated ||
+      searchScopeLimited ||
+      searchRunning
+    ) {
+      if (searchTruncated || searchScopeLimited)
+        report(
+          t(
+            language,
+            searchTruncated ? "searchTruncated" : "searchScopeLimited",
+          ),
+        );
+      return;
+    }
+    try {
+      const paths = [...new Set(results.map((item) => item.path))];
+      const changes: ReviewedChange[] = [];
+      for (const path of paths) {
+        const data = await api.readDocument(w.workspaceId, path);
+        const after = replaceSearchMatches(
+          data.content,
+          search,
+          replace,
+          caseSensitive,
+        );
+        if (after !== data.content)
+          changes.push({
+            path,
+            before: data.content,
+            after,
+            expectedRevision: data.revision,
+          });
+      }
+      model.setReview({
+        title: t(language, "reviewTitle"),
+        changes,
+        apply: () => model.applyReview(changes),
+      });
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function forward(path: string, line: number, column: number) {
+    if (!w) return;
+    try {
+      const point = await api.synctexForward(w.workspaceId, path, line, column);
+      if (point) {
+        setRightTab("pdf");
+        model.setPreviewTarget("pdf");
+        setPdfJump(point);
+      } else report(t(language, "syncUnavailable"));
+    } catch (error) {
+      report(displayAppError(error, language, "syncUnavailable"));
+    }
+  }
+  async function inverse(path: string, line: number, column: number) {
+    await openSource(path);
+    setNavigation({ path, line, column, id: Date.now() });
+  }
+  async function definition(path: string, line: number, column: number) {
+    await openSource(path);
+    setNavigation({ path, line, column, id: Date.now() });
+  }
+  async function openAsset(path: string) {
+    if (!w) return;
+    const destination = groupsRef.current.some(
+      (group) => group.id === activeGroup,
+    )
+      ? activeGroup
+      : groupsRef.current[0]?.id;
+    if (!destination) return;
+    setGroups((old) => addTab(old, destination, { kind: "asset", path }));
+    setActiveGroup(destination);
+  }
+  useEffect(() => {
+    if (!w) return;
+    const workspaceId = w.workspaceId;
+    for (const group of groups)
+      for (const tab of group.tabs) {
+        if (tab.kind !== "asset" || !tab.path) continue;
+        const path = tab.path;
+        const requestKey = `${workspaceId}:${path}`;
+        if (
+          assetPreviews[path] ||
+          assetErrors[path] ||
+          assetRequests.current.has(requestKey)
+        )
+          continue;
+        assetRequests.current.add(requestKey);
+        void api
+          .readWorkspaceAsset(workspaceId, path)
+          .then((asset) => {
+            if (modelRef.current.workspace?.workspaceId !== workspaceId) return;
+            setAssetPreviews((old) => ({
+              ...old,
+              [path]: {
+                mimeType: asset.mimeType,
+                artifact: {
+                  artifactId: `${path}:${asset.revision}`,
+                  target: "pdf",
+                  mimeType: asset.mimeType,
+                  dataBase64: asset.dataBase64,
+                  byteLength: asset.byteLength,
+                  stale: false,
+                  buildId: "",
+                  workspaceRevision:
+                    modelRef.current.workspace!.workspaceRevision,
+                },
+              },
+            }));
+          })
+          .catch((error) => {
+            if (modelRef.current.workspace?.workspaceId === workspaceId)
+              setAssetErrors((old) => ({
+                ...old,
+                [path]: displayAppError(error, settingsRef.current.language),
+              }));
+          })
+          .finally(() => assetRequests.current.delete(requestKey));
+      }
+  }, [w?.workspaceId, groups, assetPreviews, assetErrors]);
+  async function activateTheme(candidate: Theme) {
+    try {
+      const valid = validateTheme(candidate, [
+        graphite.id,
+        ...(theme.id === graphite.id ? [] : [theme.id]),
+      ]);
+      setTheme(valid);
+      await setPreference({ ...settings, selectedTheme: valid.id });
+    } catch (error) {
+      report(displayAppError(error, language, "themeInvalid"));
+    }
+  }
+  async function format() {
+    if (!w || !model.active || !activeDocument) return;
+    const workspaceId = w.workspaceId,
+      path = model.active,
+      version = activeDocument.editVersion,
+      content = activeDocument.content;
+    try {
+      const result = await api.formatDocument(workspaceId, path, content);
+      const current = modelRef.current;
+      if (
+        current.workspace?.workspaceId !== workspaceId ||
+        current.documents[path]?.editVersion !== version ||
+        current.documents[path]?.content !== content
+      )
+        return;
+      current.changeDocument(path, result.content);
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function zoteroSearch() {
+    const sequence = ++zoteroSearchSequence.current;
+    setZoteroItems([]);
+    setZoteroSelected(null);
+    setZoteroStatus("searching");
+    try {
+      const result = await api.zoteroSearch(zoteroQuery);
+      if (zoteroSearchSequence.current !== sequence) return;
+      setZoteroItems(result.items);
+      setZoteroStatus("ready");
+    } catch (error) {
+      if (zoteroSearchSequence.current !== sequence) return;
+      setZoteroItems([]);
+      setZoteroSelected(null);
+      setZoteroStatus("unavailable");
+      if (asAppError(error).code === "ZOTERO_INVALID_QUERY")
+        report(t(language, "zoteroQueryTooLong"));
+    }
+  }
+  async function zoteroPreview(onCollision?: "reuse" | "newKey") {
+    if (
+      !w ||
+      !zoteroSelected ||
+      zoteroStatus !== "ready" ||
+      !w.projectConfig.bibliographyFile ||
+      !model.active ||
+      !activeDocument
+    )
+      return;
+    if (activeDocument.dirty) {
+      report(t(language, "saveBeforeCitation"));
+      return;
+    }
+    try {
+      const result = await api.zoteroPreview(
+        w.workspaceId,
+        zoteroSelected,
+        w.projectConfig.bibliographyFile,
+        model.active,
+        activeDocument.revision,
+        cursor.line,
+        cursor.column,
+        onCollision,
+        onCollision === "newKey" ? zoteroNewKey : undefined,
+      );
+      if (result.collision) {
+        setZoteroCollision(result.collision);
+        setZoteroNewKey(result.collision.suggestedKey);
+        setModal("zoteroCollision");
+        return;
+      }
+      if (!result.changes.length) {
+        report(t(language, "operationFailed"));
+        return;
+      }
+      model.setReview({
+        title: `${t(language, "citationPreview")}: ${result.citationKey ?? ""}`,
+        changes: result.changes,
+        apply: () => model.applyReview(result.changes),
+      });
+      setZoteroCollision(null);
+      setModal(null);
+    } catch (error) {
+      if (
+        ["ZOTERO_UNAVAILABLE", "ZOTERO_INVALID_RESPONSE"].includes(
+          asAppError(error).code,
+        )
+      ) {
+        zoteroSearchSequence.current += 1;
+        setZoteroItems([]);
+        setZoteroSelected(null);
+        setZoteroStatus("unavailable");
+      }
+      report(displayAppError(error, language));
+    }
+  }
+  async function assistantPreview() {
+    if (!w?.projectConfig.mainDocument) return;
+    try {
+      const result = await api.assistantPreview(
+        w.workspaceId,
+        assistantKind,
+        w.projectConfig.mainDocument,
+        assistantKey,
+        assistantName,
+        assistantDescription,
+      );
+      model.setReview({
+        title: t(language, "reviewTitle"),
+        changes: result.changes,
+        warnings: result.notes,
+        apply: () => model.applyReview(result.changes),
+      });
+      setModal(null);
+    } catch (error) {
+      report(displayAppError(error, language));
+    }
+  }
+  async function openTerminal() {
+    if (!w) return;
+    try {
+      await terminalListenerReady.current;
+      openingTerminal.current = true;
+      const result = await api.openTerminal(w.workspaceId, 100, 24);
+      terminalIdRef.current = result.terminalId;
+      setTerminalOutput(
+        pendingTerminalOutput.current[result.terminalId] ?? emptyTerminalOutput,
+      );
+      delete pendingTerminalOutput.current[result.terminalId];
+      setTerminalId(result.terminalId);
+      setBottom("terminal");
+      setBottomOpen(true);
+    } catch (error) {
+      report(displayAppError(error, language));
+    } finally {
+      openingTerminal.current = false;
+      pendingTerminalOutput.current = {};
+    }
+  }
+  async function checkUpdate() {
+    setUpdateStatus("checking");
+    try {
+      setUpdateInfo(await api.checkUpdate());
+      setUpdateStatus("ready");
+    } catch (error) {
+      setUpdateStatus(
+        asAppError(error).code === "UPDATE_NOT_CONFIGURED"
+          ? "unconfigured"
+          : "offline",
+      );
+    }
+  }
+  async function installUpdate(version: string) {
+    try {
+      setUpdateProgress({ downloadedBytes: 0 });
+      setUpdateStatus("installing");
+      const result = await installWithFinalFlush(version, {
+        prepare: api.installUpdate,
+        flush: () => model.flushForClose("save"),
+        complete: api.completeUpdateInstall,
+      });
+      if (result.blockedByUnsaved) report(t(language, "saveBeforeUpdate"));
+      setUpdateStatus(result.installed ? "installed" : "ready");
+    } catch (error) {
+      setUpdateStatus("ready");
+      report(displayAppError(error, language));
+    }
+  }
+  const commands = useMemo(
+    () => [
+      { label: t(language, "openProject"), action: openWorkspace },
+      {
+        label: t(language, "newProject"),
+        action: () => setModal("newProject"),
+      },
+      {
+        label: t(language, "save"),
+        action: () => model.active && model.saveDocument(model.active),
+      },
+      {
+        label: t(language, "buildPdf"),
+        action: () => model.startBuild("pdf", "manual"),
+      },
+      {
+        label: t(language, "buildHtml"),
+        action: () => model.startBuild("html", "manual"),
+      },
+      { label: t(language, "settings"), action: () => setModal("settings") },
+      { label: t(language, "search"), action: () => setSidebar("search") },
+      {
+        label: t(language, "zoomIn"),
+        action: () => setAppZoom((value) => Math.min(2, value + 0.25)),
+      },
+      {
+        label: t(language, "zoomOut"),
+        action: () => setAppZoom((value) => Math.max(0.75, value - 0.25)),
+      },
+      { label: t(language, "zoomReset"), action: () => setAppZoom(1) },
+      { label: t(language, "format"), action: format },
+      {
+        label: t(language, "formula"),
+        action: () =>
+          model.active ? setModal("math") : report(t(language, "selectFile")),
+      },
+      { label: t(language, "terminalOpen"), action: openTerminal },
+      { label: t(language, "zotero"), action: () => setModal("zotero") },
+      {
+        label: t(language, "assistants"),
+        action: () => setModal("assistants"),
+      },
+    ],
+    [
+      language,
+      model.active,
+      model.saveDocument,
+      model.startBuild,
+      w,
+      activeDocument,
+    ],
+  );
+  const visibleTree = useMemo(
+    () =>
+      model.tree
+        .filter((entry) => {
+          const parts = entry.path.split("/");
+          return parts
+            .slice(0, -1)
+            .every(
+              (_, index) => model.expanded[parts.slice(0, index + 1).join("/")],
+            );
+        })
+        .sort((a, b) =>
+          a.path.localeCompare(b.path, undefined, { numeric: true }),
+        ),
+    [model.tree, model.expanded],
+  );
+
+  return (
+    <UILanguage language={language}>
+      <div className="app-shell">
+        {fixtureEnabled && (
+          <div className="fixture-banner">{t(language, "fixture")}</div>
+        )}
+        <header className="topbar">
+          <IconButton
+            icon={<ListTree size={17} />}
+            label={t(
+              language,
+              sidebarCollapsed ? "showSidebar" : "hideSidebar",
+            )}
+            aria-pressed={!sidebarCollapsed}
+            onClick={() => setSidebarCollapsed((old) => !old)}
+          />
+          <strong>{w?.rootName ?? t(language, "appName")}</strong>
+          <Button className="quick-command" onClick={() => setModal("palette")}>
+            <Command size={14} />
+            {t(language, "commandPalette")} <kbd>Ctrl Shift P</kbd>
+          </Button>
+          <div className="spacer" />
+          <IconButton
+            icon={<FolderOpen size={17} />}
+            label={t(language, "openProject")}
+            onClick={() => void openWorkspace()}
+          />
+          <IconButton
+            icon={<Settings2 size={17} />}
+            label={t(language, "settings")}
+            onClick={() => setModal("settings")}
+          />
+        </header>
+        {model.missingRecovery.length > 0 && (
+          <Notice kind="warning">
+            {t(language, "missingRecoveryNotice")}{" "}
+            <Button onClick={() => setModal("missingRecovery")}>
+              {t(language, "restoreRecovery")}
+            </Button>
+          </Notice>
+        )}
+        {!w ? (
+          <main className="welcome">
+            <div className="welcome-card">
+              <div className="logo-mark">
+                <Braces size={28} />
+              </div>
+              <h1>{t(language, "noProject")}</h1>
+              <p>{t(language, "noProjectDetail")}</p>
+              <div className="welcome-actions">
+                <Button kind="primary" onClick={() => void openWorkspace()}>
+                  <FolderOpen size={16} />
+                  {t(language, "openProject")}
+                </Button>
+                <Button onClick={() => setModal("newProject")}>
+                  <FilePlus2 size={16} />
+                  {t(language, "newProject")}
+                </Button>
+              </div>
+            </div>
+          </main>
+        ) : (
+          <>
+            <div className="main-row">
+              <nav className="rail" aria-label={t(language, "workspaceViews")}>
+                <IconButton
+                  icon={<FolderOpen size={20} />}
+                  label={t(language, "explorer")}
+                  aria-pressed={sidebar === "explorer"}
+                  onClick={() => setSidebar("explorer")}
+                />
+                <IconButton
+                  icon={<Search size={20} />}
+                  label={t(language, "search")}
+                  aria-pressed={sidebar === "search"}
+                  onClick={() => setSidebar("search")}
+                />
+                <IconButton
+                  icon={<ListTree size={20} />}
+                  label={t(language, "outline")}
+                  aria-pressed={sidebar === "outline"}
+                  onClick={() => setSidebar("outline")}
+                />
+                <div className="spacer" />
+                <IconButton
+                  icon={<BookOpen size={20} />}
+                  label={t(language, "zotero")}
+                  onClick={() => setModal("zotero")}
+                />
+                <IconButton
+                  icon={<WandSparkles size={20} />}
+                  label={t(language, "assistants")}
+                  onClick={() => setModal("assistants")}
+                />
+              </nav>
+              <div className="workspace-area">
+                <div
+                  className="upper-row"
+                  style={
+                    bottomOpen ? { height: `${panelHeight}%` } : { flex: 1 }
+                  }
+                >
+                  <aside
+                    className="sidebar"
+                    style={{
+                      width: `${sidebarWidth}%`,
+                      display: sidebarCollapsed ? "none" : undefined,
+                    }}
+                  >
+                    <div className="section-header">
+                      <strong>{t(language, sidebar)}</strong>
+                      {sidebar === "explorer" && (
+                        <div>
+                          <IconButton
+                            icon={<FilePlus2 size={16} />}
+                            label={t(language, "newFile")}
+                            onClick={() => {
+                              setEntryName("");
+                              setModal("newFile");
+                            }}
+                          />
+                          <IconButton
+                            icon={<FolderPlus size={16} />}
+                            label={t(language, "newFolder")}
+                            onClick={() => {
+                              setEntryName("");
+                              setModal("newFolder");
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {sidebar === "explorer" && (
+                      <>
+                        <div className="project-controls">
+                          <Select
+                            label={t(language, "mainDocument")}
+                            value={w.projectConfig.mainDocument ?? ""}
+                            options={[
+                              { value: "", label: t(language, "noMain") },
+                              ...[
+                                ...new Set([
+                                  ...w.candidates,
+                                  ...model.tree
+                                    .filter((item) =>
+                                      /\.(tex|ltx)$/i.test(item.path),
+                                    )
+                                    .map((item) => item.path),
+                                ]),
+                              ].map((path) => ({ value: path, label: path })),
+                            ]}
+                            onChange={(path) =>
+                              void model.updateConfig({
+                                ...w.projectConfig,
+                                mainDocument: path || null,
+                              })
+                            }
+                          />
+                        </div>
+                        {Object.values(model.treeLoading).some(Boolean) && (
+                          <Notice>
+                            {t(language, "partialFiles").replace(
+                              "{count}",
+                              String(visibleTree.length),
+                            )}
+                          </Notice>
+                        )}
+                        <FileTree
+                          entries={visibleTree}
+                          expanded={model.expanded}
+                          selected={model.active}
+                          onContext={(entry) => {
+                            setSelectedEntry(entry);
+                            setEntryName(entry.path);
+                            setModal("move");
+                          }}
+                          onExpand={(entry) => {
+                            if (model.expanded[entry.path])
+                              model.cancelTreeLoad(entry.path);
+                            model.setExpanded((old) => ({
+                              ...old,
+                              [entry.path]: !old[entry.path],
+                            }));
+                            if (!model.expanded[entry.path])
+                              void model.ensureTree(entry.path);
+                          }}
+                          onOpen={(entry) => {
+                            if (entry.kind === "directory") {
+                              if (model.expanded[entry.path])
+                                model.cancelTreeLoad(entry.path);
+                              model.setExpanded((old) => ({
+                                ...old,
+                                [entry.path]: !old[entry.path],
+                              }));
+                              if (!model.expanded[entry.path])
+                                void model.ensureTree(entry.path);
+                            } else void openSource(entry.path);
+                          }}
+                        />
+                        {selectedEntry && (
+                          <div className="sidebar-actions">
+                            <span>{selectedEntry.name}</span>
+                            <IconButton
+                              icon="✎"
+                              label={t(language, "rename")}
+                              onClick={() => {
+                                setEntryName(selectedEntry.path);
+                                setModal("move");
+                              }}
+                            />
+                            <IconButton
+                              icon="×"
+                              label={t(language, "delete")}
+                              onClick={() => setModal("delete")}
+                            />
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {sidebar === "search" && (
+                      <div className="sidebar-search">
+                        <TextField
+                          label={t(language, "search")}
+                          value={search}
+                          placeholder={t(language, "searchPlaceholder")}
+                          onChange={(event) => setSearch(event.target.value)}
+                        />
+                        <TextField
+                          label={t(language, "replace")}
+                          value={replace}
+                          onChange={(event) => setReplace(event.target.value)}
+                        />
+                        <Toggle
+                          label={t(language, "caseSensitive")}
+                          checked={caseSensitive}
+                          onChange={setCaseSensitive}
+                        />
+                        <Button
+                          disabled={
+                            !results.length ||
+                            searchTruncated ||
+                            searchScopeLimited ||
+                            searchRunning
+                          }
+                          onClick={() => void replaceAll()}
+                        >
+                          {t(language, "replaceAll")}
+                        </Button>
+                        {searchTruncated && (
+                          <Notice kind="warning">
+                            {t(language, "searchTruncated")}
+                          </Notice>
+                        )}
+                        {searchScopeLimited && (
+                          <Notice kind="warning">
+                            {t(language, "searchScopeLimited")}
+                          </Notice>
+                        )}
+                        {searchRunning && (
+                          <Notice>{t(language, "loading")}</Notice>
+                        )}
+                        <div className="search-results">
+                          {results.length ? (
+                            results.map((result, index) => (
+                              <button
+                                key={`${result.path}-${result.line}-${index}`}
+                                onClick={() => {
+                                  void openSource(result.path);
+                                  setNavigation({
+                                    path: result.path,
+                                    line: result.line,
+                                    column: result.column,
+                                    id: Date.now(),
+                                  });
+                                }}
+                              >
+                                <strong>
+                                  {result.path}:{result.line}
+                                </strong>
+                                <span>{result.preview}</span>
+                              </button>
+                            ))
+                          ) : (
+                            <p>{t(language, "noResults")}</p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {sidebar === "outline" &&
+                      (fixtureEnabled ? (
+                        <Outline
+                          content={activeDocument?.content ?? ""}
+                          language={language}
+                        />
+                      ) : model.active ? (
+                        <LspTools
+                          workspaceId={w.workspaceId}
+                          path={model.active}
+                          language={language}
+                          position={cursor}
+                          diagnostics={model.diagnostics}
+                          lspVersion={model.lspVersion(model.active)}
+                          documentDirty={Boolean(activeDocument?.dirty)}
+                          onNavigate={(path, line, column) =>
+                            void definition(path, line, column)
+                          }
+                          onReview={(changes, title) =>
+                            model.setReview({
+                              title,
+                              changes,
+                              apply: () => model.applyReview(changes),
+                            })
+                          }
+                          onError={report}
+                        />
+                      ) : (
+                        <p>{t(language, "selectFile")}</p>
+                      ))}
+                  </aside>
+                  {!sidebarCollapsed && (
+                    <Splitter
+                      orientation="vertical"
+                      label={t(language, "resizeSidebar")}
+                      value={sidebarWidth}
+                      onChange={setSidebarWidth}
+                    />
+                  )}
+                  <WorkspaceGroups
+                    workspaceId={w.workspaceId}
+                    language={language}
+                    keybindings={settings.keybindings}
+                    groups={groups}
+                    activeGroup={activeGroup}
+                    groupSizes={groupSizes}
+                    onLayout={(nextGroups, nextActive, nextSizes) => {
+                      setGroups(nextGroups);
+                      setActiveGroup(nextActive);
+                      setGroupSizes(nextSizes);
+                      if (nextSizes.length === 2) setWorkSplit(nextSizes[0]);
+                    }}
+                    documents={model.documents}
+                    diagnostics={model.diagnostics}
+                    artifacts={model.artifacts}
+                    builds={model.builds}
+                    assetPreviews={assetPreviews}
+                    assetErrors={assetErrors}
+                    onRetryAsset={(path) =>
+                      setAssetErrors((old) => {
+                        const next = { ...old };
+                        delete next[path];
+                        return next;
+                      })
+                    }
+                    jump={pdfJump}
+                    navigation={navigation}
+                    insertion={insertion}
+                    onSelection={setSelectedText}
+                    onSourceSelect={model.setActive}
+                    onSourceClose={requestSourceClose}
+                    onSourceChange={model.changeDocument}
+                    onSourceSave={(path) => void model.saveDocument(path)}
+                    onCursor={(line, column) => setCursor({ line, column })}
+                    onForward={(path, line, column) =>
+                      void forward(path, line, column)
+                    }
+                    onDefinition={(path, line, column) =>
+                      void definition(path, line, column)
+                    }
+                    onInverse={(path, line, column) =>
+                      void inverse(path, line, column)
+                    }
+                    onTargetSelect={(target) => {
+                      setRightTab(target);
+                      model.setPreviewTarget(target);
+                      void model.refreshArtifact(target);
+                    }}
+                    onBuild={(target) =>
+                      void model.startBuild(target, "manual")
+                    }
+                    onCancelBuild={(target) => void model.cancelBuild(target)}
+                    onError={report}
+                  />
+                </div>
+                {bottomOpen && (
+                  <Splitter
+                    orientation="horizontal"
+                    label={t(language, "resizeBottomPanel")}
+                    value={panelHeight}
+                    onChange={setPanelHeight}
+                  />
+                )}
+                <section
+                  className={`bottom-panel ${bottomOpen ? "" : "collapsed"}`}
+                >
+                  <div className="bottom-tabs">
+                    <Tabs
+                      label={t(language, "bottomPanel")}
+                      items={[
+                        {
+                          id: "problems",
+                          label: `${t(language, "problems")} ${model.diagnostics.length}`,
+                        },
+                        { id: "log", label: t(language, "buildLog") },
+                        { id: "terminal", label: t(language, "terminal") },
+                      ]}
+                      selected={bottom}
+                      onSelect={(id) => {
+                        setBottom(id as Bottom);
+                        setBottomOpen(true);
+                      }}
+                    />
+                    <div className="spacer" />
+                    <IconButton
+                      icon={<PanelBottom size={15} />}
+                      label={
+                        bottomOpen
+                          ? t(language, "close")
+                          : t(language, "problems")
+                      }
+                      onClick={() => setBottomOpen(!bottomOpen)}
+                    />
+                  </div>
+                  {bottomOpen && (
+                    <div className="bottom-content">
+                      {bottom === "problems" &&
+                        (model.diagnostics.length ? (
+                          model.diagnostics.map((problem, index) => (
+                            <button
+                              className="problem-row"
+                              key={index}
+                              onClick={() => {
+                                void openSource(problem.uri);
+                                if (problem.range)
+                                  setNavigation({
+                                    path: problem.uri,
+                                    line: problem.range.startLine + 1,
+                                    column: problem.range.startColumn + 1,
+                                    id: Date.now(),
+                                  });
+                              }}
+                            >
+                              <CircleAlert size={15} />
+                              <span className={`severity-${problem.severity}`}>
+                                {diagnosticSeverityLabel(
+                                  language,
+                                  problem.severity,
+                                )}
+                              </span>
+                              <span>{problem.message}</span>
+                              <small>{problem.uri}</small>
+                            </button>
+                          ))
+                        ) : (
+                          <p>{t(language, "diagnosticsEmpty")}</p>
+                        ))}
+                      {bottom === "log" && (
+                        <>
+                          {model.builds[rightTab]?.errorCode && (
+                            <Notice kind="error">
+                              {displayErrorCode(
+                                model.builds[rightTab].errorCode,
+                                language,
+                              )}
+                            </Notice>
+                          )}
+                          <pre className="build-log">
+                            {model.logs[rightTab] ?? t(language, "buildLogEmpty")}
+                          </pre>
+                        </>
+                      )}
+                      {bottom === "terminal" &&
+                        (terminalId ? (
+                          <div className="terminal">
+                            <Suspense
+                              fallback={
+                                <div className="empty-preview">
+                                  {t(language, "loading")}
+                                </div>
+                              }
+                            >
+                              <TerminalView
+                                workspaceId={w.workspaceId}
+                                terminalId={terminalId}
+                                output={terminalOutput}
+                                language={language}
+                                themeMode={selectedMode}
+                                onError={report}
+                              />
+                            </Suspense>
+                            <Button
+                              kind="quiet"
+                              onClick={() => {
+                                void api
+                                  .closeTerminal(w.workspaceId, terminalId)
+                                  .catch((error) =>
+                                    report(
+                                      displayAppError(
+                                        error,
+                                        language,
+                                        "operationFailed",
+                                      ),
+                                    ),
+                                  );
+                                terminalIdRef.current = null;
+                                setTerminalId(null);
+                                setTerminalOutput(emptyTerminalOutput);
+                              }}
+                            >
+                              {t(language, "terminalClose")}
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button onClick={() => void openTerminal()}>
+                            <TerminalSquare size={16} />
+                            {t(language, "terminalOpen")}
+                          </Button>
+                        ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+            <footer className="statusbar">
+              <span>{w.rootName}</span>
+              <Button kind="quiet" onClick={() => setSidebar("explorer")}>
+                {w.projectConfig.mainDocument ?? t(language, "noMain")}
+              </Button>
+              <Button kind="quiet" onClick={() => setModal("settings")}>
+                {w.projectConfig.pdfProfile.kind === "latexmk"
+                  ? w.projectConfig.pdfProfile.engine
+                  : w.projectConfig.pdfProfile.id}
+              </Button>
+              <span>
+                {model.builds[rightTab]
+                  ? t(language, buildStateKey[model.builds[rightTab].state])
+                  : t(language, "statusReady")}
+              </span>
+              <span className="spacer" />
+              <span>
+                {cursor.line}:{cursor.column}
+              </span>
+              <span>{w.projectConfig.documentLanguage}</span>
+            </footer>
+          </>
+        )}
+        {notice && (
+          <div className="toast" role="alert">
+            <span>{notice}</span>
+            <IconButton
+              icon="×"
+              label={t(language, "close")}
+              onClick={() => setNotice(null)}
+            />
+          </div>
+        )}
+        {modal === "math" && (
+          <Suspense
+            fallback={
+              <div className="empty-preview">{t(language, "loading")}</div>
+            }
+          >
+            <MathAssistant
+              language={language}
+              selectedText={selectedText}
+              onClose={() => setModal(null)}
+              onInsert={(latex) => {
+                if (model.active)
+                  setInsertion({
+                    path: model.active,
+                    text: latex,
+                    id: Date.now(),
+                  });
+                setModal(null);
+              }}
+            />
+          </Suspense>
+        )}
+        {modal === "settings" && (
+          <SettingsView
+            settings={settings}
+            theme={theme}
+            projectConfig={w?.projectConfig}
+            workspaceId={w?.workspaceId}
+            updateInfo={updateInfo}
+            updateStatus={updateStatus}
+            updateProgress={updateProgress}
+            onCheckUpdate={checkUpdate}
+            onInstallUpdate={installUpdate}
+            onClose={() => setModal(null)}
+            onSettings={setPreference}
+            onProjectConfig={model.updateConfig}
+            onTheme={(candidate) => void activateTheme(candidate)}
+            report={report}
+          />
+        )}
+        {modal === "newProject" && (
+          <NewProjectDialog
+            language={language}
+            parentPath={parentPath}
+            projectName={projectName}
+            template={template}
+            busyExternally={projectCreating}
+            onParentPath={chooseParent}
+            onProjectName={setProjectName}
+            onTemplate={setTemplate}
+            onCreate={createProject}
+            onError={(error) => report(displayAppError(error, language))}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {(modal === "newFile" || modal === "newFolder") && (
+          <Dialog
+            title={t(language, modal)}
+            onClose={() => setModal(null)}
+            actions={
+              <>
+                <Button onClick={() => setModal(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void createEntry(modal === "newFile" ? "file" : "directory")
+                  }
+                >
+                  {t(language, "confirm")}
+                </Button>
+              </>
+            }
+          >
+            <TextField
+              label={t(language, "files")}
+              value={entryName}
+              onChange={(event) => setEntryName(event.target.value)}
+            />
+          </Dialog>
+        )}
+        {modal === "move" && (
+          <Dialog
+            title={t(language, "move")}
+            onClose={() => setModal(null)}
+            actions={
+              <>
+                <Button onClick={() => setModal(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button kind="primary" onClick={() => void moveEntry()}>
+                  {t(language, "previewChanges")}
+                </Button>
+              </>
+            }
+          >
+            <p>{selectedEntry?.path}</p>
+            <TextField
+              label={t(language, "move")}
+              value={entryName}
+              onChange={(event) => setEntryName(event.target.value)}
+            />
+          </Dialog>
+        )}
+        {modal === "delete" && (
+          <Dialog
+            title={t(language, "delete")}
+            onClose={() => setModal(null)}
+            actions={
+              <>
+                <Button onClick={() => setModal(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button kind="danger" onClick={() => void deleteEntry()}>
+                  {t(language, "delete")}
+                </Button>
+              </>
+            }
+          >
+            <p>{selectedEntry?.path}</p>
+          </Dialog>
+        )}
+        {modal === "palette" && (
+          <CommandPalette
+            language={language}
+            commands={commands}
+            onClose={() => setModal(null)}
+            onExecute={(action) => {
+              setModal(null);
+              void Promise.resolve(action()).catch((error) =>
+                report(displayAppError(error, language)),
+              );
+            }}
+          />
+        )}
+        {modal === "zotero" && (
+          <Dialog
+            title={t(language, "zotero")}
+            onClose={() => setModal(null)}
+            actions={
+              <Button
+                kind="primary"
+                disabled={
+                  !zoteroSelected ||
+                  zoteroStatus !== "ready" ||
+                  !w?.projectConfig.bibliographyFile ||
+                  !activeDocument
+                }
+                onClick={() => void zoteroPreview()}
+              >
+                {t(language, "importCitation")}
+              </Button>
+            }
+          >
+            <div className="inline-search">
+              <TextField
+                label={t(language, "zoteroSearch")}
+                value={zoteroQuery}
+                maxLength={200}
+                onChange={(event) => {
+                  zoteroSearchSequence.current += 1;
+                  setZoteroQuery(event.target.value);
+                  setZoteroItems([]);
+                  setZoteroSelected(null);
+                  setZoteroStatus("idle");
+                }}
+              />
+              <Button
+                disabled={zoteroStatus === "searching"}
+                onClick={() => void zoteroSearch()}
+              >
+                {t(language, "search")}
+              </Button>
+            </div>
+            {zoteroStatus === "unavailable" && (
+              <Notice kind="warning">
+                {t(language, "zoteroUnavailableDetail")}
+              </Notice>
+            )}
+            {zoteroStatus === "searching" && (
+              <Notice>{t(language, "loading")}</Notice>
+            )}
+            {zoteroStatus === "ready" && zoteroItems.length === 0 && (
+              <Notice>{t(language, "zoteroNoResults")}</Notice>
+            )}
+            {!w?.projectConfig.bibliographyFile && (
+              <Notice kind="warning">{t(language, "bibliography")}: —</Notice>
+            )}
+            <div className="item-list">
+              {zoteroItems.map((item) => (
+                <Button
+                  kind="quiet"
+                  className={zoteroSelected === item.key ? "selected" : ""}
+                  key={item.key}
+                  aria-pressed={zoteroSelected === item.key}
+                  onClick={() => setZoteroSelected(item.key)}
+                >
+                  <strong>{item.title}</strong>
+                  <span>
+                    {item.creators} · {item.year}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </Dialog>
+        )}
+        {modal === "zoteroCollision" && zoteroCollision && (
+          <Dialog
+            title={t(language, "citationCollision")}
+            onClose={() => setModal(null)}
+            actions={
+              <>
+                <Button onClick={() => setModal(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button onClick={() => void zoteroPreview("reuse")}>
+                  {t(language, "reuseCitation")}
+                </Button>
+                <Button
+                  kind="primary"
+                  disabled={!/^[A-Za-z0-9:_-]+$/.test(zoteroNewKey)}
+                  onClick={() => void zoteroPreview("newKey")}
+                >
+                  {t(language, "createCitationKey")}
+                </Button>
+              </>
+            }
+          >
+            <Notice kind="warning">
+              {t(language, "citationCollisionDetail")}:{" "}
+              {zoteroCollision.existingKey}
+            </Notice>
+            <TextField
+              label={t(language, "newCitationKey")}
+              value={zoteroNewKey}
+              onChange={(event) => setZoteroNewKey(event.target.value)}
+            />
+          </Dialog>
+        )}
+        {modal === "assistants" && (
+          <Dialog
+            title={t(language, "assistants")}
+            onClose={() => setModal(null)}
+            actions={
+              <Button
+                kind="primary"
+                disabled={!w?.projectConfig.mainDocument}
+                onClick={() => void assistantPreview()}
+              >
+                {t(language, "previewChanges")}
+              </Button>
+            }
+          >
+            <Select
+              label={t(language, "assistants")}
+              value={assistantKind}
+              options={(["index", "glossary", "nomenclature"] as const).map(
+                (value) => ({ value, label: t(language, value) }),
+              )}
+              onChange={setAssistantKind}
+            />
+            <TextField
+              label={t(language, "entryKey")}
+              value={assistantKey}
+              onChange={(event) => setAssistantKey(event.target.value)}
+            />
+            <TextField
+              label={t(language, "entryName")}
+              value={assistantName}
+              onChange={(event) => setAssistantName(event.target.value)}
+            />
+            <TextField
+              label={t(language, "description")}
+              value={assistantDescription}
+              onChange={(event) => setAssistantDescription(event.target.value)}
+            />
+          </Dialog>
+        )}
+        {model.review && (
+          <Dialog
+            title={model.review.title}
+            onClose={() => model.setReview(null)}
+            actions={
+              <>
+                <Button onClick={() => model.setReview(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void model
+                      .review!.apply()
+                      .catch((error) =>
+                        report(displayAppError(error, language, "staleReview")),
+                      )
+                  }
+                >
+                  {t(language, "apply")}
+                </Button>
+              </>
+            }
+          >
+            {model.review.warnings?.map((warning) => (
+              <Notice key={warning} kind="warning">
+                {warning}
+              </Notice>
+            ))}
+            <DiffReview changes={model.review.changes} />
+          </Dialog>
+        )}
+        {activeDocument?.conflict && model.active && (
+          <Dialog
+            title={t(language, "externalConflict")}
+            dismissible={false}
+            onClose={() => {}}
+            actions={
+              <>
+                <Button
+                  onClick={() =>
+                    void model
+                      .resolveConflict(model.active!, false)
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "useDisk")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void model
+                      .resolveConflict(model.active!, true)
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "keepMine")}
+                </Button>
+              </>
+            }
+          >
+            <DiffReview
+              changes={[
+                {
+                  path: model.active,
+                  before: activeDocument.conflict.diskContent,
+                  after: activeDocument.content,
+                },
+              ]}
+            />
+          </Dialog>
+        )}
+        {model.trustRequest && (
+          <Dialog
+            title={t(language, "trustTitle")}
+            onClose={() => model.setTrustRequest(null)}
+            actions={
+              <>
+                <Button onClick={() => model.setTrustRequest(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void model
+                      .grantTrustAndBuild()
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "trustAndRun")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t(language, "trustDetail")}</p>
+            <pre className="trust-recipe">{model.trustRequest.reviewText}</pre>
+            <small>{model.trustRequest.fingerprint}</small>
+          </Dialog>
+        )}
+        {(model.packageRequest || model.packageInstall) && (
+          <Dialog
+            title={t(
+              language,
+              model.packageInstall ? "packageInstalling" : "packagePolicy",
+            )}
+            dismissible={!model.packageInstall}
+            onClose={() => {
+              if (!model.packageInstall) model.setPackageRequest(null);
+            }}
+            actions={
+              model.packageInstall ? (
+                <Button
+                  disabled={model.packageInstall.canceling}
+                  onClick={() => void model.cancelPackageInstall()}
+                >
+                  {t(
+                    language,
+                    model.packageInstall.canceling
+                      ? "packageInstallCanceling"
+                      : "cancel",
+                  )}
+                </Button>
+              ) : (
+                <>
+                  <Button onClick={() => model.setPackageRequest(null)}>
+                    {t(language, "cancel")}
+                  </Button>
+                  {model.packageRequest?.canInstall && (
+                    <Button
+                      kind="primary"
+                      onClick={() =>
+                        void model
+                          .installAndRetry()
+                          .catch((error) =>
+                            report(
+                              displayAppError(
+                                error,
+                                language,
+                                "operationFailed",
+                              ),
+                            ),
+                          )
+                      }
+                    >
+                      {t(language, "confirm")}
+                    </Button>
+                  )}
+                </>
+              )
+            }
+          >
+            <p>
+              {model.packageInstall?.packageName ??
+                model.packageRequest?.packageName}
+            </p>
+            {model.packageInstall ? (
+              <>
+                <pre className="package-install-log" role="log">
+                  {model.packageInstall.log || t(language, "loading")}
+                </pre>
+                {model.packageInstall.truncated && (
+                  <Notice kind="warning">
+                    {t(language, "packageInstallLogTruncated")}
+                  </Notice>
+                )}
+              </>
+            ) : (
+              <>
+                <Notice kind="warning">
+                  {model.packageRequest?.manualInstruction}
+                </Notice>
+                {model.packageRequest?.installLog && (
+                  <pre className="package-install-log" role="log">
+                    {model.packageRequest.installLog}
+                  </pre>
+                )}
+                {model.packageRequest?.installTruncated && (
+                  <Notice kind="warning">
+                    {t(language, "packageInstallLogTruncated")}
+                  </Notice>
+                )}
+              </>
+            )}
+          </Dialog>
+        )}
+        {modal === "repairConfig" && w?.projectConfigError && configRepair && (
+          <Dialog
+            title={t(language, "repairConfig")}
+            onClose={() => setModal(null)}
+            actions={
+              <>
+                <Button onClick={() => setModal(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void api
+                      .repairProjectConfig(
+                        w.workspaceId,
+                        configRepair.content,
+                        configRepair.revision,
+                      )
+                      .then(async () => {
+                        await model.refreshConfig();
+                        setModal(null);
+                      })
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "apply")}
+                </Button>
+              </>
+            }
+          >
+            <Notice kind="warning">
+              <strong>
+                {t(language, "repairConfig")} ({w.projectConfigError.code})
+              </strong>
+              <br />
+              {w.projectConfigError.detail}
+            </Notice>
+            <TextAreaField
+              label={t(language, "projectConfigSource")}
+              rows={18}
+              value={configRepair.content}
+              onChange={(event) =>
+                setConfigRepair({
+                  ...configRepair,
+                  content: event.target.value,
+                })
+              }
+            />
+          </Dialog>
+        )}
+        {modal === "missingRecovery" && model.missingRecovery[0] && (
+          <Dialog
+            title={t(language, "restoreRecovery")}
+            onClose={() => setModal(null)}
+            actions={
+              <>
+                <Button onClick={() => setModal(null)}>
+                  {t(language, "later")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void model
+                      .restoreMissingRecovery(
+                        model.missingRecovery[0].path,
+                        recoveryDestination,
+                      )
+                      .then((newPath) => {
+                        if (!newPath) return;
+                        const oldPath = model.missingRecovery[0].path;
+                        const preferred =
+                          missingRecoveryPreferredGroup.current[oldPath];
+                        const destination =
+                          groupsRef.current.some((group) => group.id === preferred)
+                            ? preferred
+                            : sourceGroupForPath(
+                                groupsRef.current,
+                                newPath,
+                                activeGroup,
+                              );
+                        if (destination) {
+                          setGroups((old) =>
+                            addTab(
+                              old.map((group) => {
+                                const tabs = group.tabs.filter(
+                                  (tab) =>
+                                    tab.kind !== "source" ||
+                                    tab.path !== oldPath,
+                                );
+                                return {
+                                  ...group,
+                                  tabs,
+                                  active: tabs.some(
+                                    (tab) => tabKey(tab) === group.active,
+                                  )
+                                    ? group.active
+                                    : tabs.length
+                                      ? tabKey(tabs[0])
+                                      : null,
+                                };
+                              }),
+                              destination,
+                              { kind: "source", path: newPath },
+                            ),
+                          );
+                          setActiveGroup(destination);
+                        }
+                        delete missingRecoveryPreferredGroup.current[oldPath];
+                        setModal(null);
+                      })
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "saveRecoveredAs")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t(language, "missingRecoveryDetail")}</p>
+            <p>{model.missingRecovery[0].path}</p>
+            <TextField
+              label={t(language, "recoveredPath")}
+              value={recoveryDestination}
+              onChange={(event) => setRecoveryDestination(event.target.value)}
+            />
+            <TextAreaField
+              label={t(language, "recoveredText")}
+              rows={10}
+              value={model.missingRecovery[0].content}
+              readOnly
+            />
+          </Dialog>
+        )}
+        {pendingTabClose && (
+          <Dialog
+            title={t(language, "unsavedClose")}
+            onClose={cancelSourceClose}
+            actions={
+              <>
+                <Button onClick={cancelSourceClose}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  kind="danger"
+                  onClick={() => void discardAndCloseSource()}
+                >
+                  {t(language, "discardChanges")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t(language, "discardTabDetail")}</p>
+            <p>{pendingTabClose}</p>
+          </Dialog>
+        )}
+        {model.buildSaveRequest && (
+          <Dialog
+            title={t(language, "saveBeforeBuild")}
+            onClose={() => model.setBuildSaveRequest(null)}
+            actions={
+              <>
+                <Button onClick={() => model.setBuildSaveRequest(null)}>
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() => {
+                    const target = model.buildSaveRequest!;
+                    model.setBuildSaveRequest(null);
+                    void model.startBuild(target, "manual", undefined, true);
+                  }}
+                >
+                  {t(language, "saveAndBuild")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t(language, "saveBeforeBuild")}</p>
+          </Dialog>
+        )}
+        {updateStatus === "installing" && (
+          <Dialog
+            title={t(language, "updateInstalling")}
+            dismissible={false}
+            onClose={() => {}}
+          >
+            <p>{t(language, "updateEditingPaused")}</p>
+            {updateProgress?.totalBytes ? (
+              <p role="status">
+                {Math.min(
+                  100,
+                  Math.round(
+                    (updateProgress.downloadedBytes /
+                      updateProgress.totalBytes) *
+                      100,
+                  ),
+                )}
+                %
+              </p>
+            ) : (
+              <p role="status">{t(language, "loading")}</p>
+            )}
+          </Dialog>
+        )}
+        {closeRequested && (
+          <Dialog
+            title={t(language, "unsavedClose")}
+            onClose={() => {
+              setCloseRequested(false);
+              void api.completeWindowClose("cancel");
+            }}
+            actions={
+              <>
+                <Button
+                  onClick={() => {
+                    setCloseRequested(false);
+                    void api.completeWindowClose("cancel");
+                  }}
+                >
+                  {t(language, "cancel")}
+                </Button>
+                <Button
+                  onClick={() =>
+                    void model
+                      .flushForClose("preserve")
+                      .then((ready) => {
+                        if (ready) return api.completeWindowClose("close");
+                        report(t(language, "operationFailed"));
+                      })
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "preserveRecovery")}
+                </Button>
+                <Button
+                  kind="primary"
+                  onClick={() =>
+                    void model
+                      .flushForClose("save")
+                      .then((ready) => {
+                        if (ready) return api.completeWindowClose("close");
+                        report(t(language, "operationFailed"));
+                      })
+                      .catch((error) =>
+                        report(
+                          displayAppError(error, language, "operationFailed"),
+                        ),
+                      )
+                  }
+                >
+                  {t(language, "save")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t(language, "unsavedCloseDetail")}</p>
+          </Dialog>
+        )}
+      </div>
+    </UILanguage>
+  );
+}
+
+function Outline({
+  content,
+  language,
+}: {
+  content: string;
+  language: Language;
+}) {
+  const headings = [
+    ...content.matchAll(
+      /\\(part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}/g,
+    ),
+  ].map((match) => ({ level: match[1], title: match[2] }));
+  return (
+    <div className="outline">
+      {headings.length ? (
+        headings.map((heading, index) => (
+          <div
+            key={index}
+            style={{
+              paddingInlineStart: heading.level.startsWith("sub") ? 24 : 8,
+            }}
+          >
+            {heading.title}
+          </div>
+        ))
+      ) : (
+        <p>{t(language, "noOutline")}</p>
+      )}
+    </div>
+  );
+}

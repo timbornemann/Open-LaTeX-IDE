@@ -1,0 +1,216 @@
+/* Development-only browser fixture. Never used by a packaged Tauri build. */
+import type { ProjectConfig, UserSettings, Workspace } from "./bridge";
+
+export const fixtureEnabled =
+  import.meta.env.DEV &&
+  new URLSearchParams(location.search).get("fixture") === "1";
+const projectConfig: ProjectConfig = {
+  schemaVersion: 1,
+  mainDocument: "main.tex",
+  bibliographyFile: "references.bib",
+  documentLanguage: "auto",
+  pdfProfile: { kind: "latexmk", engine: "pdflatex" },
+  htmlProfile: { kind: "make4ht" },
+  customProfiles: [],
+  outputDirectory: null,
+};
+const workspace: Workspace = {
+  workspaceId: "browser-fixture",
+  rootName: "Research article",
+  rootPath: "Browser fixture (no disk access)",
+  workspaceRevision: 1,
+  projectConfig,
+  candidates: ["main.tex"],
+};
+const files: Record<string, string> = {
+  "main.tex": String.raw`\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\title{A calm place to write}
+\author{Open-LaTeX-IDE}
+\begin{document}
+\maketitle
+\section{Introduction}
+This local browser fixture lets reviewers inspect the editor without opening a project.
+See Section~\ref{sec:method} and cite \cite{knuth1984}.
+\input{sections/method}
+\section{Conclusion}
+The work stays on your computer.
+\bibliography{references}
+\end{document}
+`,
+  "sections/method.tex": String.raw`\section{Method}\label{sec:method}
+We compare two expressions:
+\[
+  E = mc^2, \qquad \alpha + \beta = \gamma.
+\]
+German text: Überprüfung, Größe, Straße.
+`,
+  "references.bib":
+    "@book{knuth1984,\n  author = {Donald Knuth},\n  title = {The TeXbook},\n  year = {1984}\n}\n",
+};
+let settings: UserSettings = {
+  schemaVersion: 1,
+  language: "en",
+  appearance: "system",
+  accent: "#4E5B66",
+  autoSave: true,
+  previewMode: "idle",
+  previewIdleMs: 1200,
+  previewIntervalSeconds: 30,
+  packageInstallMode: "confirm",
+  formatOnSave: false,
+  texBinPath: null,
+  selectedTheme: null,
+  editorFontSize: 14,
+  density: "comfortable",
+  personalDictionary: {},
+  layout: {
+    sidebarWidth: 19,
+    workSplit: 55,
+    panelHeight: 72,
+    bottomOpen: false,
+    sidebar: "explorer",
+    bottom: "problems",
+    rightTab: "pdf",
+  },
+  keybindings: {},
+  workspaceSessions: {},
+};
+let revision = 1;
+const fingerprint = (path: string) =>
+  `fixture:${path}:${files[path]?.length ?? 0}:${revision}`;
+const fail = (code: string, detail: string): never => {
+  throw { code, localizationKey: "operationFailed", detail, retryable: false };
+};
+
+export async function fixtureCall<T>(
+  name: string,
+  request?: Record<string, unknown>,
+): Promise<T> {
+  const r = request ?? {};
+  let result: unknown;
+  switch (name) {
+    case "get_user_settings":
+      result = settings;
+      break;
+    case "set_user_settings":
+      settings = r.settings as UserSettings;
+      result = settings;
+      break;
+    case "pick_workspace":
+    case "current_workspace":
+      result = workspace;
+      break;
+    case "list_tree": {
+      const directory = String(r.directory ?? "");
+      const entries = Object.keys(files).flatMap((path) => {
+        const parts = path.split("/");
+        return [
+          { path, name: parts.at(-1)!, kind: "file" as const },
+          ...(parts.length > 1
+            ? [{ path: parts[0], name: parts[0], kind: "directory" as const }]
+            : []),
+        ];
+      });
+      result = {
+        entries: [
+          ...new Map(entries.map((entry) => [entry.path, entry])).values(),
+        ].filter((entry) =>
+          entry.path.includes("/")
+            ? entry.path.slice(0, entry.path.lastIndexOf("/")) === directory
+            : directory === "",
+        ),
+        nextCursor: null,
+        workspaceRevision: revision,
+      };
+      break;
+    }
+    case "read_document": {
+      const path = String(r.path);
+      if (!(path in files)) fail("NOT_FOUND", path);
+      result = {
+        path,
+        content: files[path],
+        revision: fingerprint(path),
+        workspaceRevision: revision,
+      };
+      break;
+    }
+    case "save_document": {
+      const path = String(r.path);
+      if (r.expectedRevision !== fingerprint(path))
+        fail(
+          "EXTERNAL_CHANGE",
+          JSON.stringify({
+            diskContent: files[path],
+            diskRevision: fingerprint(path),
+          }),
+        );
+      files[path] = String(r.content);
+      revision++;
+      result = {
+        path,
+        revision: fingerprint(path),
+        workspaceRevision: revision,
+      };
+      break;
+    }
+    case "search_workspace": {
+      const query = String(r.query).toLowerCase();
+      result = {
+        matches: Object.entries(files).flatMap(([path, content]) =>
+          content
+            .split("\n")
+            .flatMap((line, index) =>
+              line.toLowerCase().includes(query)
+                ? [
+                    {
+                      path,
+                      line: index + 1,
+                      column: line.toLowerCase().indexOf(query) + 1,
+                      preview: line,
+                    },
+                  ]
+                : [],
+            ),
+        ),
+        truncated: false,
+      };
+      break;
+    }
+    case "list_recovery":
+      result = { buffers: [] };
+      break;
+    case "store_recovery":
+      result = { saved: true };
+      break;
+    case "clear_recovery":
+      result = { cleared: true };
+      break;
+    case "set_project_config":
+      workspace.projectConfig = r.config as ProjectConfig;
+      revision++;
+      result = {
+        workspaceRevision: revision,
+        projectConfig: workspace.projectConfig,
+      };
+      break;
+    case "get_artifact":
+      result = null;
+      break;
+    case "start_build":
+      fail(
+        "FIXTURE_ONLY",
+        "Builds require the desktop app and a TeX installation.",
+      );
+      break;
+    case "detect_tex":
+      result = { installations: [], selected: null };
+      break;
+    default:
+      fail("FIXTURE_ONLY", `${name} requires the desktop app.`);
+  }
+  return result as T;
+}

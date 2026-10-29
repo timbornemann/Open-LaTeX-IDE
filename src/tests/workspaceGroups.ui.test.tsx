@@ -1,0 +1,180 @@
+import { useState } from "react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { EditorGroup, GroupTab } from "../bridge";
+
+vi.mock("../Editor", () => ({
+  Editor: ({ path }: { path: string }) => <button>{`Editor ${path}`}</button>,
+}));
+vi.mock("../Preview", () => ({ Preview: () => <div>Preview content</div> }));
+import { WorkspaceGroups, moveTab, tabKey } from "../WorkspaceGroups";
+
+const source = { kind: "source" as const, path: "main.tex" };
+
+describe("editor group interactions", () => {
+  it("keeps two asset tabs independent and moves only the selected asset", () => {
+    const first = { kind: "asset" as const, path: "figures/one.png" };
+    const second = { kind: "asset" as const, path: "figures/two.png" };
+    const groups: EditorGroup[] = [
+      { id: "left", tabs: [first], active: tabKey(first) },
+      { id: "right", tabs: [second], active: tabKey(second) },
+    ];
+    expect(tabKey(first)).not.toBe(tabKey(second));
+    const moved = moveTab(groups, "left", "right", tabKey(first));
+    expect(moved[0].tabs).toEqual([]);
+    expect(moved[1].tabs).toEqual([second, first]);
+    expect(moved[1].active).toBe(tabKey(first));
+    expect(groups[0].tabs).toEqual([first]);
+    const asset = (path: string) => ({
+      mimeType: "image/png",
+      artifact: {
+        artifactId: path,
+        target: "pdf" as const,
+        mimeType: "image/png",
+        dataBase64: "AA==",
+        stale: false,
+        buildId: "",
+        workspaceRevision: 1,
+      },
+    });
+    const view = render(
+      <WorkspaceGroups
+        workspaceId="one"
+        language="en"
+        groups={groups}
+        activeGroup="left"
+        groupSizes={[50, 50]}
+        onLayout={() => {}}
+        documents={{}}
+        diagnostics={[]}
+        artifacts={{}}
+        builds={{}}
+        assetPreviews={{
+          "figures/one.png": asset("one"),
+          "figures/two.png": asset("two"),
+        }}
+        assetErrors={{}}
+        onRetryAsset={() => {}}
+        jump={null}
+        navigation={null}
+        onSourceSelect={() => {}}
+        onSourceClose={async () => true}
+        onSourceChange={() => {}}
+        onSourceSave={() => {}}
+        onCursor={() => {}}
+        onForward={() => {}}
+        onDefinition={() => {}}
+        onInverse={() => {}}
+        onTargetSelect={() => {}}
+        onBuild={() => {}}
+        onCancelBuild={() => {}}
+        onError={() => {}}
+      />,
+    );
+    const panes = view.container.querySelectorAll(".workspace-group");
+    expect(
+      within(panes[0] as HTMLElement).getByRole("img", {
+        name: "figures/one.png",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(panes[1] as HTMLElement).getByRole("img", {
+        name: "figures/two.png",
+      }),
+    ).toBeInTheDocument();
+  });
+  it("focuses an existing source group, closes a duplicate tab locally, and restores a single group", async () => {
+    const onSourceSelect = vi.fn();
+    const onSourceClose = vi.fn(async () => true);
+    function Harness() {
+      const [groups, setGroups] = useState<EditorGroup[]>([
+        { id: "source", tabs: [source], active: tabKey(source) },
+        { id: "preview", tabs: [source, { kind: "pdf" }], active: "pdf" },
+      ]);
+      const [activeGroup, setActiveGroup] = useState("preview");
+      const [sizes, setSizes] = useState([55, 45]);
+      return (
+        <>
+          <div data-testid="session">
+            {JSON.stringify({ groups, activeGroup, sizes })}
+          </div>
+          <WorkspaceGroups
+            workspaceId="one"
+            language="en"
+            groups={groups}
+            activeGroup={activeGroup}
+            groupSizes={sizes}
+            onLayout={(next, selected, nextSizes) => {
+              setGroups(next);
+              setActiveGroup(selected);
+              setSizes(nextSizes);
+            }}
+            documents={{
+              "main.tex": {
+                path: "main.tex",
+                content: "text",
+                revision: "r1",
+                workspaceRevision: 1,
+                dirty: false,
+                editVersion: 0,
+              },
+            }}
+            diagnostics={[]}
+            artifacts={{}}
+            builds={{}}
+            assetPreviews={{}}
+            assetErrors={{}}
+            onRetryAsset={() => {}}
+            jump={null}
+            navigation={null}
+            onSourceSelect={onSourceSelect}
+            onSourceClose={onSourceClose}
+            onSourceChange={() => {}}
+            onSourceSave={() => {}}
+            onCursor={() => {}}
+            onForward={() => {}}
+            onDefinition={() => {}}
+            onInverse={() => {}}
+            onTargetSelect={() => {}}
+            onBuild={() => {}}
+            onCancelBuild={() => {}}
+            onError={() => {}}
+          />
+        </>
+      );
+    }
+    const { container, getByTestId } = render(<Harness />);
+    const groupElements = container.querySelectorAll(".workspace-group");
+    fireEvent.mouseDown(
+      within(groupElements[0] as HTMLElement).getByText("Editor main.tex"),
+    );
+    expect(onSourceSelect).toHaveBeenCalledWith("main.tex");
+    expect(JSON.parse(getByTestId("session").textContent!).activeGroup).toBe(
+      "source",
+    );
+
+    fireEvent.click(
+      within(groupElements[1] as HTMLElement).getByRole("button", {
+        name: "Close main.tex",
+      }),
+    );
+    expect(onSourceClose).not.toHaveBeenCalled();
+    expect(
+      JSON.parse(getByTestId("session").textContent!).groups[0].tabs,
+    ).toEqual([source]);
+
+    fireEvent.click(
+      within(groupElements[1] as HTMLElement).getByRole("button", {
+        name: "Close split",
+      }),
+    );
+    await waitFor(() =>
+      expect(container.querySelectorAll(".workspace-group")).toHaveLength(1),
+    );
+    const session = JSON.parse(getByTestId("session").textContent!);
+    expect(session.sizes).toEqual([100]);
+    expect(
+      session.groups[0].tabs.some((tab: GroupTab) => tab.kind === "pdf"),
+    ).toBe(true);
+  });
+});

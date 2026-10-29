@@ -1,0 +1,6 @@
+packages:
+  - .
+allowBuilds:
+  esbuild: true
+overrides:
+  source-map-js: ^1.2.2

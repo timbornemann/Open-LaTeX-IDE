@@ -1,0 +1,4198 @@
+[
+  {
+    "path": "ACKNOWLEDGMENTS.md",
+    "type": "upstream_notice",
+    "component": "LTeX+ LS",
+    "version": "18.7.0",
+    "licenseEvidence": "MPL-2.0 and listed third-party notices",
+    "source": "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0",
+    "internalNotices": [],
+    "sha256": "59398F0E2158B1FD3D817633B6D3C89D798C2046167607BA2CDFBF429FFC5B47",
+    "bytes": 86677
+  },
+  {
+    "path": "LICENSE.md",
+    "type": "upstream_notice",
+    "component": "LTeX+ LS",
+    "version": "18.7.0",
+    "licenseEvidence": "MPL-2.0 and listed third-party notices",
+    "source": "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0",
+    "internalNotices": [],
+    "sha256": "94536A6248D4B2C02844716045EA6E4C3FB46AB799BC8FA1D200A21A857E48F7",
+    "bytes": 15484
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "A69BCE275BA7A3570AF6579CB0F55682CD75FEDFCD49E0E8E9022270C447C916",
+    "bytes": 2114
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/aes.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "45C6D4DA48325EDFBFF3DCF71C704E504C057904435ED23C6D57046D551EB69D",
+    "bytes": 1444
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/asm.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "683BE15695BD248272D60F5B7FBE5E126A935EA6BF231A624A9AA164733E1D1D",
+    "bytes": 1582
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "75292F03BF23D3DB7C985AECC191029B93883200721ED23ED34A2E601463DF33",
+    "bytes": 1514
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/c-libutl.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "BEF40679922D6FDFB7E4DDB223AD6722300F6054BA737BBF6188D60FCEC517F9",
+    "bytes": 1556
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/cldr.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "19515E14A240E022640E95B61B5095127FA9690755950B4A2B0A02E783E08163",
+    "bytes": 9601
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/icu.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "1BF28459C6E0AF9F3429F4F8BECD1668D6544055F8DF240277456BC4B3D8A752",
+    "bytes": 30197
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "4B9ABEBC4338048A7C2DC184E9F800DEB349366BDF28EB23C2677A77B4C87726",
+    "bytes": 19274
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/public_suffix.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D7818E02EBFC4E5CD82613E003E7BA6BE2E9D5949EA4AA0BA88D4D2F7CA69999",
+    "bytes": 17783
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/siphash.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "5A792B5A74AD2A5F3D6A7AD8B7A841116E58A772C18BC6E392320A365B222C76",
+    "bytes": 8256
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/unicode.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "6F72F10D166B2C2E8A395E03E734C5AFC852B59AECA73CED124F6B9C96268D53",
+    "bytes": 9078
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/wepoll.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "3AC2992770080453B98C42AFA807BA4B2C1738EF756B92A55C645F55E7DF48F0",
+    "bytes": 1454
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.base/zlib.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "809B62BA648E02302F7D9EA6B6886C10D5253AC86AD528038A50C73EADA5FCE2",
+    "bytes": 1010
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.compiler/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.compiler/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.compiler/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.datatransfer/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.datatransfer/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.datatransfer/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/colorimaging.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "04D61E3E8E71DD452EBE52008AF5378D9F6640D14578AEB515DC5375973B0189",
+    "bytes": 167
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/freetype.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "F49D5FB98475239073DC657E689B85D3125A2B30BF3EE137DB17541878F1CBE8",
+    "bytes": 30422
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/giflib.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "6CD971730D3047EA57F6865B7BDCA2509A9876AE24D5C0ED0C4E32DEF5F9107E",
+    "bytes": 1646
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/harfbuzz.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "B3F327A8B36D56BEB152B3FD1BB5A7F245362CBEA123EBBC68F8907F741B552A",
+    "bytes": 3628
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/jpeg.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "C1DFB9719A71AD9F861F8728550542D681E25C8EF40E6393606E6E2A0C1D653A",
+    "bytes": 3474
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/lcms.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "FC1D7F60C7CDC96B5CADAFD4F3610C6A74F2D0AFA08852036929C7A1474EBAB6",
+    "bytes": 2641
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/libpng.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "A593474FEA8C8503FEBF77AE12C11F0A04F3D0194888EB50475A75F88FF4EC50",
+    "bytes": 7311
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.desktop/mesa3d.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "63F4E6F75CAEBBCCB95D903FB43E46AC7111B3624D0A34F146B276D7D9E7B152",
+    "bytes": 5732
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.instrument/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.instrument/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.instrument/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.logging/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.logging/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.logging/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.management/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.management/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.management/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.management.rmi/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.management.rmi/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.management.rmi/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.naming/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.naming/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.naming/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.net.http/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.net.http/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.net.http/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.prefs/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.prefs/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.prefs/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.rmi/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.rmi/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.rmi/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.scripting/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.scripting/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.scripting/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.se/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.se/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.se/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.security.jgss/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.security.jgss/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.security.jgss/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.security.sasl/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.security.sasl/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.security.sasl/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.smartcardio/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.smartcardio/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.smartcardio/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.sql/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.sql/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.sql/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.sql.rowset/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.sql.rowset/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.sql.rowset/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.transaction.xa/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.transaction.xa/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.transaction.xa/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/bcel.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "853A1E7CE397BB10DE0E2B3BDE0844BCC651F17D983DECD07D2D003C0304C311",
+    "bytes": 11195
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/dom.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "6686E8877667584A3A7C07344BAADCA1A03E29F677162D87C3C0811E990D1148",
+    "bytes": 3761
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/jcup.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "8D5DCFDF50455A3C34C753A98F21E953248AF200415A9084E3F102CB6C43B8BF",
+    "bytes": 1448
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/xalan.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "C27EB875DA4BE683D4D7422BE986E5E30F636EDE31958FF1D39F9CD6109E7A00",
+    "bytes": 13477
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml/xerces.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "4A6BF6B367193EE68681CB2D9FED30FFC5D62DD2D477BD62E0271707D71B3244",
+    "bytes": 11848
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml.crypto/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml.crypto/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml.crypto/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/java.xml.crypto/santuario.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D08690D25F660F145C73365D260ED522CD0AACE8A0E1396706551B7A1AE8C9A3",
+    "bytes": 11505
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.accessibility/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.accessibility/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.accessibility/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.charsets/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.charsets/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.charsets/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.cryptoki/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.cryptoki/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.cryptoki/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.cryptoki/pkcs11cryptotoken.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "1F36FF1342A581142C858F90064E20633D43529AC82ADB85345BD902A14E18B2",
+    "bytes": 4095
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.cryptoki/pkcs11wrapper.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "371974B1FCA3744A3892C7EE1FCC593B8B4281FC218F4CAFD2F709E9DF5FD81D",
+    "bytes": 2131
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.ec/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.ec/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.crypto.ec/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.dynalink/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.dynalink/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.dynalink/dynalink.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "17312591CABEE3EF6C34ED8897D92E4E361BA9CEA41EC00DCD61A322A8FC2CDB",
+    "bytes": 1502
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.dynalink/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.httpserver/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.httpserver/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.httpserver/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.incubator.vector/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.incubator.vector/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.incubator.vector/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.ci/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.ci/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.ci/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.compiler/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.compiler/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.compiler/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.compiler.management/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.compiler.management/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.internal.vm.compiler.management/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jdwp.agent/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jdwp.agent/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jdwp.agent/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jfr/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jfr/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jfr/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jsobject/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jsobject/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.jsobject/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.localedata/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.localedata/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.localedata/cldr.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D967A8F405BF6C21E8D1D5908362DA60D618943345F5B722BE95066E6C9D77DD",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.localedata/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.localedata/thaidict.md",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "C326144A2351C9608FA708B5D7D3C5A3DA03E82B66479B128E9DB4969539824A",
+    "bytes": 1346
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.management/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.management/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.management/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.management.agent/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.management.agent/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.management.agent/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.naming.dns/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.naming.dns/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.naming.dns/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.naming.rmi/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.naming.rmi/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.naming.rmi/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.net/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.net/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.net/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.nio.mapmode/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.nio.mapmode/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.nio.mapmode/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.sctp/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.sctp/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.sctp/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.security.auth/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.security.auth/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.security.auth/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.security.jgss/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.security.jgss/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.security.jgss/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.unsupported/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.unsupported/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.unsupported/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.xml.dom/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.xml.dom/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.xml.dom/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.zipfs/ADDITIONAL_LICENSE_INFO",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D255311B0A181E243DE326D111502A8B1DC7277B534A295A8340AB5230E74C83",
+    "bytes": 48
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.zipfs/ASSEMBLY_EXCEPTION",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "7901499314E881A978D80A31970F0DAEC92D4995F3305E31FB53C38D9CC6EC3B",
+    "bytes": 43
+  },
+  {
+    "path": "jdk-21.0.10+7/legal/jdk.zipfs/LICENSE",
+    "type": "jdk_legal_notice",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See notice file and JDK legal tree",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "D60635C89C9F352AE1E66EF414344F290F5B5F7CE5C23D9633D41FDE0909DF80",
+    "bytes": 32
+  },
+  {
+    "path": "jdk-21.0.10+7/lib/jrt-fs.jar",
+    "type": "jar_binary",
+    "component": "Eclipse Temurin/OpenJDK",
+    "version": "21.0.10+7",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.10%2B7",
+    "internalNotices": [],
+    "sha256": "C182853A89ADBB6DBEB78C3B19A189883A9B05EA142DD716BF97677322C71696",
+    "bytes": 110122
+  },
+  {
+    "path": "lib/aho-corasick-double-array-trie-1.2.2.jar",
+    "type": "jar_binary",
+    "component": "com.hankcs:aho-corasick-double-array-trie",
+    "version": "1.2.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/hankcs/aho-corasick-double-array-trie/1.2.2/",
+    "internalNotices": [],
+    "sha256": "CBC79BADB1E3D18DD18FDB77850DA17D4566371C955E5AE85654B770C6E17858",
+    "bytes": 16929
+  },
+  {
+    "path": "lib/angus-activation-2.0.2.jar",
+    "type": "jar_binary",
+    "component": "org.eclipse.angus:angus-activation",
+    "version": "2.0.2",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-activation/2.0.2/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/angus-activation-2.0.2/META-INF-LICENSE.md",
+        "sha256": "87EBA02F8A415F1A25DE6CA3AC6B5C77EB33F33F00AE5A5F9D6EE963147F7956"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/angus-activation-2.0.2/META-INF-NOTICE.md",
+        "sha256": "203414DF1BDC467FF3D2C53E44ED7A7B9BCBA90067BD2F3442B1D509A308B21E"
+      }
+    ],
+    "sha256": "6DD3BCFFC22BCE83B07376A0E2E094E4964A3195D4118FB43E380EF35436CC1E",
+    "bytes": 27050
+  },
+  {
+    "path": "lib/animal-sniffer-annotations-1.24.jar",
+    "type": "jar_binary",
+    "component": "org.codehaus.mojo:animal-sniffer-annotations",
+    "version": "1.24",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.24/",
+    "internalNotices": [],
+    "sha256": "C720E6E5BCBE6B2F48DED75A47BCCDB763EEDE79D14330102E0D352E3D89ED92",
+    "bytes": 3112
+  },
+  {
+    "path": "lib/annotations-12.0.jar",
+    "type": "jar_binary",
+    "component": "com.intellij:annotations",
+    "version": "12.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/intellij/annotations/12.0/",
+    "internalNotices": [],
+    "sha256": "F8AB13B14BE080FE2F617F90E55599760E4A1B4DEEEA5C595DF63D0D6375ED6D",
+    "bytes": 20195
+  },
+  {
+    "path": "lib/annotations-13.0.jar",
+    "type": "jar_binary",
+    "component": "org.jetbrains:annotations",
+    "version": "13.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/",
+    "internalNotices": [],
+    "sha256": "ACE2A10DC8E2D5FD34925ECAC03E4988B2C0F851650C94B8CEF49BA1BD111478",
+    "bytes": 17536
+  },
+  {
+    "path": "lib/annotations-4.1.1.4.jar",
+    "type": "jar_binary",
+    "component": "com.google.android:annotations",
+    "version": "4.1.1.4",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/android/annotations/4.1.1.4/",
+    "internalNotices": [],
+    "sha256": "BA734E1E84C09D615AF6A09D33034B4F0442F8772DEC120EFB376D86A565AE15",
+    "bytes": 3120
+  },
+  {
+    "path": "lib/asturian-pos-dict-0.1.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:asturian-pos-dict",
+    "version": "0.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/asturian-pos-dict/0.1/",
+    "internalNotices": [],
+    "sha256": "772FC113D9DA478A242E4539F1C963561C45443DD63A9F1838B2564E0018BE44",
+    "bytes": 990589
+  },
+  {
+    "path": "lib/catalan-pos-dict-3.3.jar",
+    "type": "jar_binary",
+    "component": "org.softcatala:catalan-pos-dict",
+    "version": "3.3",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/softcatala/catalan-pos-dict/3.3/",
+    "internalNotices": [],
+    "sha256": "E5F32AADD1852E8E442810611D89906C06369A94D2A62C1A142EB3E8F5BDA2F1",
+    "bytes": 9299914
+  },
+  {
+    "path": "lib/commons-digester-2.1.jar",
+    "type": "jar_binary",
+    "component": "commons-digester:commons-digester",
+    "version": "2.1",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/commons-digester/commons-digester/2.1/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-digester-2.1/META-INF-LICENSE.txt",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-digester-2.1/META-INF-NOTICE.txt",
+        "sha256": "66CC700C3B71E517739D5DE08FC34BBCC52382ADD43F0F2B40ABBC8BFDA447E9"
+      }
+    ],
+    "sha256": "E0B2B980A84FC6533C5CE291F1917B32C507F62BCAD64198FFF44368C2196A3D",
+    "bytes": 196768
+  },
+  {
+    "path": "lib/commons-lang3-3.18.0.jar",
+    "type": "jar_binary",
+    "component": "org.apache.commons:commons-lang3",
+    "version": "3.18.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.18.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-lang3-3.18.0/META-INF-LICENSE.txt",
+        "sha256": "B1D2870F1A00E4D7F56576E5F0870CBA109E041F8AF66866CF5B499478E654E7"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-lang3-3.18.0/META-INF-NOTICE.txt",
+        "sha256": "64BC8696AF3F6C770521412B85D3A733FA44B2EF5B0F4BD739E0C4D02ECA492A"
+      }
+    ],
+    "sha256": "4EEEAE8D20C078ABB64B015EC158ADD383AC581571CDDC45C68F0C9AE0230720",
+    "bytes": 702952
+  },
+  {
+    "path": "lib/commons-logging-1.3.4.jar",
+    "type": "jar_binary",
+    "component": "commons-logging:commons-logging",
+    "version": "1.3.4",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.3.4/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-logging-1.3.4/META-INF-LICENSE.txt",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-logging-1.3.4/META-INF-NOTICE.txt",
+        "sha256": "4642D2677BC882404138231D49F208C335C1C52B23D925B16BFDD92FCE2E54CD"
+      }
+    ],
+    "sha256": "BC2DFE32F1EF06509E6A065144C1ADF7B420EABF11A87F30BD127F8FAA332016",
+    "bytes": 73721
+  },
+  {
+    "path": "lib/commons-pool2-2.12.0.jar",
+    "type": "jar_binary",
+    "component": "org.apache.commons:commons-pool2",
+    "version": "2.12.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-pool2/2.12.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-pool2-2.12.0/META-INF-LICENSE.txt",
+        "sha256": "8F8441A968C10A65A27D75935CB16937775E2FCFC2D73066CA4B2AE9A6597B4F"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-pool2-2.12.0/META-INF-NOTICE.txt",
+        "sha256": "8842303D7EB3AB21179DEF02CBCF139DBF8F24FF5CF8B73D7CB54F78A79590F1"
+      }
+    ],
+    "sha256": "6D3BD18DF8410F3E31B031ACA582CC109342358A62A2759EBD0C4CDF30D06F8B",
+    "bytes": 150048
+  },
+  {
+    "path": "lib/commons-text-1.12.0.jar",
+    "type": "jar_binary",
+    "component": "org.apache.commons:commons-text",
+    "version": "1.12.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-text/1.12.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-text-1.12.0/META-INF-LICENSE.txt",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-text-1.12.0/META-INF-NOTICE.txt",
+        "sha256": "FD51C935F770C3298580CD241639CB3650D14B6645E9E352D1E61578A811AA7E"
+      }
+    ],
+    "sha256": "DE023257FF166044A56BD1AA9124E843CD05DAC5806CC705A9311F3556D5A15F",
+    "bytes": 251227
+  },
+  {
+    "path": "lib/commons-validator-1.9.0.jar",
+    "type": "jar_binary",
+    "component": "commons-validator:commons-validator",
+    "version": "1.9.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/commons-validator/commons-validator/1.9.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-validator-1.9.0/META-INF-LICENSE.txt",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/commons-validator-1.9.0/META-INF-NOTICE.txt",
+        "sha256": "17CCC300089BAF2587396266349148C652B3A27C6EEFA624D15094A82BC4E9CE"
+      }
+    ],
+    "sha256": "C3C14748E2D78DB58DF88808740711BD643B32C45FFA7B8A739F00FB467CD7D7",
+    "bytes": 201424
+  },
+  {
+    "path": "lib/dutch-pos-dict-0.1.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:dutch-pos-dict",
+    "version": "0.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/dutch-pos-dict/0.1/",
+    "internalNotices": [],
+    "sha256": "F91C712EE961889F2950A5C9C97F4F84791B2FEC59706AF1970DADEE5BABA677",
+    "bytes": 34506897
+  },
+  {
+    "path": "lib/english-pos-dict-0.6.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:english-pos-dict",
+    "version": "0.6",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/english-pos-dict/0.6/",
+    "internalNotices": [],
+    "sha256": "2A3E96B49854E5275F8EB7A1BB5B3B85B82F687FED272F3043882CCC0B1634B1",
+    "bytes": 4650617
+  },
+  {
+    "path": "lib/error_prone_annotations-2.48.0.jar",
+    "type": "jar_binary",
+    "component": "com.google.errorprone:error_prone_annotations",
+    "version": "2.48.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.48.0/",
+    "internalNotices": [],
+    "sha256": "B49C5C958316ED67A09C699DDA9AA749CAF434D51D863DEA599EF36A49B9C855",
+    "bytes": 20255
+  },
+  {
+    "path": "lib/failureaccess-1.0.3.jar",
+    "type": "jar_binary",
+    "component": "com.google.guava:failureaccess",
+    "version": "1.0.3",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/google/guava/failureaccess/1.0.3/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/failureaccess-1.0.3/META-INF-LICENSE",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      }
+    ],
+    "sha256": "CBFC3906B19B8F55DD7CFD6DFE0AA4532E834250D7F080BD8D211A3E246B59CB",
+    "bytes": 10763
+  },
+  {
+    "path": "lib/fastutil-core-8.5.14.jar",
+    "type": "jar_binary",
+    "component": "it.unimi.dsi:fastutil-core",
+    "version": "8.5.14",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/it/unimi/dsi/fastutil-core/8.5.14/",
+    "internalNotices": [],
+    "sha256": "8FB6FE5989A32A74DF3158FD8D6B91A4DFC44348772A8654C47DCADD1090A4D8",
+    "bytes": 6633624
+  },
+  {
+    "path": "lib/flexmark-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark/0.64.8/",
+    "internalNotices": [],
+    "sha256": "3133878D108F0E1964D7D427F379A7433E1B71A45F9F3C1FAB7ED0AC0301D3B0",
+    "bytes": 446356
+  },
+  {
+    "path": "lib/flexmark-ext-definition-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-ext-definition",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-ext-definition/0.64.8/",
+    "internalNotices": [],
+    "sha256": "D8DAC5E0732C405702C932B3C495A0FC413224335333CE6009D830734E31E0E6",
+    "bytes": 31783
+  },
+  {
+    "path": "lib/flexmark-ext-gfm-strikethrough-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-ext-gfm-strikethrough",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-ext-gfm-strikethrough/0.64.8/",
+    "internalNotices": [],
+    "sha256": "FC6CAD026FBD036B3FFD0448264360A5F1B572756EF3427FF022715B7FC5F1C3",
+    "bytes": 23263
+  },
+  {
+    "path": "lib/flexmark-ext-gitlab-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-ext-gitlab",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-ext-gitlab/0.64.8/",
+    "internalNotices": [],
+    "sha256": "36DBD3E3253BC16F09C9773BB4C9B4E3476769C0F53430380B12AC1A47D59983",
+    "bytes": 31839
+  },
+  {
+    "path": "lib/flexmark-ext-tables-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-ext-tables",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-ext-tables/0.64.8/",
+    "internalNotices": [],
+    "sha256": "CDF82D26E112E96ADE7E370138AEB16920B7E2D411D20C6C15CB1ACFACD1EF1F",
+    "bytes": 47409
+  },
+  {
+    "path": "lib/flexmark-ext-yaml-front-matter-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-ext-yaml-front-matter",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-ext-yaml-front-matter/0.64.8/",
+    "internalNotices": [],
+    "sha256": "6C60B85DB4CC851301C1A52D712DC0909C5D2DA9BD17EBAE4D97A3A03AFE22EE",
+    "bytes": 16150
+  },
+  {
+    "path": "lib/flexmark-test-util-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-test-util",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-test-util/0.64.8/",
+    "internalNotices": [],
+    "sha256": "1075EB33A266FF79F49F7425B2328900DF24E589FFB1CCB683B4565CA42792E4",
+    "bytes": 77501
+  },
+  {
+    "path": "lib/flexmark-util-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util/0.64.8/",
+    "internalNotices": [],
+    "sha256": "1E24C891DAC9532BB722BE7122C7026FB47868C3DE36C02400EED8E9AD535727",
+    "bytes": 1828
+  },
+  {
+    "path": "lib/flexmark-util-ast-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-ast",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-ast/0.64.8/",
+    "internalNotices": [],
+    "sha256": "A5342F644C6A5F37D502F225C3A0CB699C263621C82E720D9C08EBA5A9F3B8D3",
+    "bytes": 65820
+  },
+  {
+    "path": "lib/flexmark-util-builder-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-builder",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-builder/0.64.8/",
+    "internalNotices": [],
+    "sha256": "AFB9C88D9F652451E75F1AB069AD7DDD791D712EB211C51D8D2A83494240875D",
+    "bytes": 5179
+  },
+  {
+    "path": "lib/flexmark-util-collection-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-collection",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-collection/0.64.8/",
+    "internalNotices": [],
+    "sha256": "031FF01408D0F54C6235DB18D451DC6E6B15B859B0EC1E40FF3429A82375082A",
+    "bytes": 66711
+  },
+  {
+    "path": "lib/flexmark-util-data-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-data",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-data/0.64.8/",
+    "internalNotices": [],
+    "sha256": "83CEB5989AB0205054BF1B42446F55CB6DA14C10AA7C2BDA05D6A2504670F353",
+    "bytes": 25102
+  },
+  {
+    "path": "lib/flexmark-util-dependency-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-dependency",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-dependency/0.64.8/",
+    "internalNotices": [],
+    "sha256": "E41ADB5E8144699B61B78D50EB004EEB7DE84F90C4C63626609E6CEE5EA28B42",
+    "bytes": 16350
+  },
+  {
+    "path": "lib/flexmark-util-format-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-format",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-format/0.64.8/",
+    "internalNotices": [],
+    "sha256": "6C9AC87686474EDF0117B3F838D9DCB3B965FA72BE4998D2177B598013679F73",
+    "bytes": 109830
+  },
+  {
+    "path": "lib/flexmark-util-html-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-html",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-html/0.64.8/",
+    "internalNotices": [],
+    "sha256": "5B19E6506AFF7913C74AD725AF7C2B8A9F23958E6324BF0710C5A645A4663017",
+    "bytes": 44429
+  },
+  {
+    "path": "lib/flexmark-util-misc-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-misc",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-misc/0.64.8/",
+    "internalNotices": [],
+    "sha256": "74472CA81A9080E51EA1A4F11C270898E3D6C242C92275FAB47EB993806C8F2B",
+    "bytes": 59478
+  },
+  {
+    "path": "lib/flexmark-util-options-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-options",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-options/0.64.8/",
+    "internalNotices": [],
+    "sha256": "2489F41E9CAF1D9F8061833B311B25403925CBB631FFF2B8C069192804D6FC88",
+    "bytes": 11779
+  },
+  {
+    "path": "lib/flexmark-util-sequence-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-sequence",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-sequence/0.64.8/",
+    "internalNotices": [],
+    "sha256": "6E22976FE4E9B8DE94FD529991ECB2D79CC482AAD94985367470A93BE1D82631",
+    "bytes": 236743
+  },
+  {
+    "path": "lib/flexmark-util-visitor-0.64.8.jar",
+    "type": "jar_binary",
+    "component": "com.vladsch.flexmark:flexmark-util-visitor",
+    "version": "0.64.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark-util-visitor/0.64.8/",
+    "internalNotices": [],
+    "sha256": "D9B3002A833A078C45E139568B306DAB0AC117FF9046C6A1F9E180C0154563FC",
+    "bytes": 6663
+  },
+  {
+    "path": "lib/french-pos-dict-0.7.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:french-pos-dict",
+    "version": "0.7",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/french-pos-dict/0.7/",
+    "internalNotices": [],
+    "sha256": "D3A92261EF88802B648DD63387794947FE1E3CAE984F1150F87B809CA8350ADE",
+    "bytes": 1414238
+  },
+  {
+    "path": "lib/german-pos-dict-1.2.4.jar",
+    "type": "jar_binary",
+    "component": "de.danielnaber:german-pos-dict",
+    "version": "1.2.4",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/de/danielnaber/german-pos-dict/1.2.4/",
+    "internalNotices": [],
+    "sha256": "56F0B00ADB704CBC1E86776B45F6890EFE90685AB370A34B5B299593CDCAAE22",
+    "bytes": 1517999
+  },
+  {
+    "path": "lib/grpc-api-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-api",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-api/1.75.0/",
+    "internalNotices": [],
+    "sha256": "7F309616691FA655D02512762049ED18BF4AB2B52CED424CAB2F527D0BB8E3FC",
+    "bytes": 323413
+  },
+  {
+    "path": "lib/grpc-context-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-context",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-context/1.75.0/",
+    "internalNotices": [],
+    "sha256": "7E1DE7847EA621A9EC7CB988A8BAA947748D0EAEF94BFE457D04D9B57105079F",
+    "bytes": 293
+  },
+  {
+    "path": "lib/grpc-core-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-core",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-core/1.75.0/",
+    "internalNotices": [],
+    "sha256": "F10CDBE558378494E4FFC6B1BB328B8A137F3201D46C8B24F0154EB9E51191A1",
+    "bytes": 655917
+  },
+  {
+    "path": "lib/grpc-netty-shaded-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-netty-shaded",
+    "version": "1.75.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-netty-shaded/1.75.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/grpc-netty-shaded-1.75.0/META-INF-LICENSE.txt",
+        "sha256": "C71D239DF91726FC519C6EB72D318EC65820627232B2F796219E87DCF35D0AB4"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/grpc-netty-shaded-1.75.0/META-INF-NOTICE.txt",
+        "sha256": "7B09C1E4B11188E8852F373EE584CC377597F90760A12F9948F1F9A44A729D8A"
+      },
+      {
+        "archivePath": "META-INF/license/LICENSE.aix-netbsd.txt",
+        "recordPath": "third-party/notices/ltex-jars/grpc-netty-shaded-1.75.0/META-INF-license-LICENSE.aix-netbsd.txt",
+        "sha256": "C32913B33252E71190AF2066F08115C69BC9FDDADF3BF29296E20C835389841C"
+      },
+      {
+        "archivePath": "META-INF/license/LICENSE.boringssl.txt",
+        "recordPath": "third-party/notices/ltex-jars/grpc-netty-shaded-1.75.0/META-INF-license-LICENSE.boringssl.txt",
+        "sha256": "13E4033919B919B98570F9647FD9EB59C529FC1F3FD33218A6DEF77DAA97B49D"
+      },
+      {
+        "archivePath": "META-INF/license/LICENSE.mvn-wrapper.txt",
+        "recordPath": "third-party/notices/ltex-jars/grpc-netty-shaded-1.75.0/META-INF-license-LICENSE.mvn-wrapper.txt",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/license/LICENSE.tomcat-native.txt",
+        "recordPath": "third-party/notices/ltex-jars/grpc-netty-shaded-1.75.0/META-INF-license-LICENSE.tomcat-native.txt",
+        "sha256": "43070E2D4E532684DE521B885F385D0841030EFA2B1A20BAFB76133A5E1379C1"
+      }
+    ],
+    "sha256": "D33D47A9720A392512C4E4CEAA17A458A0E3ED6188D17E98D6C4FAF0679374D7",
+    "bytes": 10573999
+  },
+  {
+    "path": "lib/grpc-protobuf-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-protobuf",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf/1.75.0/",
+    "internalNotices": [],
+    "sha256": "F52B53C349B0776815E437636DFF3D3844E9B10CBB25BE419A786BF3D6F20269",
+    "bytes": 5204
+  },
+  {
+    "path": "lib/grpc-protobuf-lite-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-protobuf-lite",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-protobuf-lite/1.75.0/",
+    "internalNotices": [],
+    "sha256": "60FAFC627AA04BCAB328DCC9206F0E7AA71D95F1B612774A18272DFE7DC24CF1",
+    "bytes": 7815
+  },
+  {
+    "path": "lib/grpc-stub-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-stub",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-stub/1.75.0/",
+    "internalNotices": [],
+    "sha256": "DC98FE18654206948666E6657E13FE301AD0754751F28C6C10961E1E6C457997",
+    "bytes": 61041
+  },
+  {
+    "path": "lib/grpc-util-1.75.0.jar",
+    "type": "jar_binary",
+    "component": "io.grpc:grpc-util",
+    "version": "1.75.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/grpc/grpc-util/1.75.0/",
+    "internalNotices": [],
+    "sha256": "92B5A1195DAD4CBD7C405B01CBD9FD2DBBD548D13D4CFABF9D2D6A37BAD4CB81",
+    "bytes": 98878
+  },
+  {
+    "path": "lib/gson-2.14.0.jar",
+    "type": "jar_binary",
+    "component": "com.google.code.gson:gson",
+    "version": "2.14.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.14.0/",
+    "internalNotices": [],
+    "sha256": "2CBD119BF1961C28788310963DC80BA65F58CDEEC1DD139C8BDB1240FAA2C36F",
+    "bytes": 313604
+  },
+  {
+    "path": "lib/guava-33.5.0-jre.jar",
+    "type": "jar_binary",
+    "component": "com.google.guava:guava",
+    "version": "33.5.0-jre",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/google/guava/guava/33.5.0-jre/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/guava-33.5.0-jre/META-INF-LICENSE",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      }
+    ],
+    "sha256": "1E301F0C52AC248B0B14FDC3D12283C77252D4D6F48521D572E7D8C4C2CC4AC7",
+    "bytes": 3017283
+  },
+  {
+    "path": "lib/hamcrest-core-1.3.jar",
+    "type": "jar_binary",
+    "component": "org.hamcrest:hamcrest-core",
+    "version": "1.3",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/",
+    "internalNotices": [
+      {
+        "archivePath": "LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/hamcrest-core-1.3/LICENSE.txt",
+        "sha256": "1CDE867CAB5C8E842929DA5391CEF98B4017314822270E934E8E2EEF3767C666"
+      }
+    ],
+    "sha256": "66FDEF91E9739348DF7A096AA384A5685F4E875584CCE89386A7A47251C4D8E9",
+    "bytes": 45024
+  },
+  {
+    "path": "lib/hanlp-portable-1.8.2.jar",
+    "type": "jar_binary",
+    "component": "com.hankcs:hanlp",
+    "version": "portable-1.8.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/hankcs/hanlp/portable-1.8.2/",
+    "internalNotices": [],
+    "sha256": "F4E8E42211F62DC952A669329F43B78C72927690407B1CCEA37448C76F843379",
+    "bytes": 8139979
+  },
+  {
+    "path": "lib/HdrHistogram-2.1.12.jar",
+    "type": "jar_binary",
+    "component": "org.hdrhistogram:HdrHistogram",
+    "version": "2.1.12",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.1.12/",
+    "internalNotices": [],
+    "sha256": "9B47FBAE444FEAAC4B7E04F0EA294569E4BC282BC69D8C2CE2AC3F23577281E2",
+    "bytes": 173763
+  },
+  {
+    "path": "lib/hppc-0.8.2.jar",
+    "type": "jar_binary",
+    "component": "com.carrotsearch:hppc",
+    "version": "0.8.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/carrotsearch/hppc/0.8.2/",
+    "internalNotices": [],
+    "sha256": "97E45D4E0106D98DD3E76D9610E0BD3895409BD1AB1ED189855B05AF0571025E",
+    "bytes": 1179544
+  },
+  {
+    "path": "lib/hunspell-2.1.2.jar",
+    "type": "jar_binary",
+    "component": "com.gitlab.dumonts:hunspell",
+    "version": "2.1.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/gitlab/dumonts/hunspell/2.1.2/",
+    "internalNotices": [],
+    "sha256": "973329AE3A43D35DACD618B93A5773A0A9210C8BF2B58A6B2D2A1E1C9F0389E9",
+    "bytes": 849577
+  },
+  {
+    "path": "lib/icu4j-77.1.jar",
+    "type": "jar_binary",
+    "component": "com.ibm.icu:icu4j",
+    "version": "77.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/ibm/icu/icu4j/77.1/",
+    "internalNotices": [],
+    "sha256": "B3640B9F416A4411FD33C59ABBEEA8FD57D024C23E1819BF9673220A97499FE3",
+    "bytes": 14663227
+  },
+  {
+    "path": "lib/indriya-1.3.jar",
+    "type": "jar_binary",
+    "component": "tech.units:indriya",
+    "version": "1.3",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/tech/units/indriya/1.3/",
+    "internalNotices": [],
+    "sha256": "7CBAA6F42E2C8412EF13CD0FB7F81936D64A1C3EA7C4F69CF75BB4E9410CB76B",
+    "bytes": 251659
+  },
+  {
+    "path": "lib/istack-commons-runtime-4.1.2.jar",
+    "type": "jar_binary",
+    "component": "com.sun.istack:istack-commons-runtime",
+    "version": "4.1.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/sun/istack/istack-commons-runtime/4.1.2/",
+    "internalNotices": [],
+    "sha256": "7FD6792361F4DD00F8C56AF4A20CECC0066DEEA4A8F3DEC38348AF23FC2296EE",
+    "bytes": 25788
+  },
+  {
+    "path": "lib/j2objc-annotations-3.1.jar",
+    "type": "jar_binary",
+    "component": "com.google.j2objc:j2objc-annotations",
+    "version": "3.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/j2objc/j2objc-annotations/3.1/",
+    "internalNotices": [],
+    "sha256": "84D3A150518485F8140EA99B8A985656749629F6433C92B80C75B36ABA3B099B",
+    "bytes": 16762
+  },
+  {
+    "path": "lib/jackson-annotations-2.18.0.jar",
+    "type": "jar_binary",
+    "component": "com.fasterxml.jackson.core:jackson-annotations",
+    "version": "2.18.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.18.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/jackson-annotations-2.18.0/META-INF-LICENSE",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE",
+        "recordPath": "third-party/notices/ltex-jars/jackson-annotations-2.18.0/META-INF-NOTICE",
+        "sha256": "612B14BC77C944CE229CBBA0D14919162CFEA8ED802CBF06A8E865E032D03201"
+      }
+    ],
+    "sha256": "A09367D2EEB526873ABF737FF754C5085F82073A382EE72C3BBE15412217671F",
+    "bytes": 79108
+  },
+  {
+    "path": "lib/jackson-core-2.18.0.jar",
+    "type": "jar_binary",
+    "component": "com.fasterxml.jackson.core:jackson-core",
+    "version": "2.18.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.18.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/jackson-core-2.18.0/META-INF-LICENSE",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE",
+        "recordPath": "third-party/notices/ltex-jars/jackson-core-2.18.0/META-INF-NOTICE",
+        "sha256": "0A0042DB627FE915C6A1D9EF74927AF5081446063E8888494BE6718D692DD2B8"
+      }
+    ],
+    "sha256": "215BBD7C8FD65BE504CB92FF3AA1C4B790FC7B14CCA72F4546AAC4143C101BB5",
+    "bytes": 596823
+  },
+  {
+    "path": "lib/jackson-databind-2.18.0.jar",
+    "type": "jar_binary",
+    "component": "com.fasterxml.jackson.core:jackson-databind",
+    "version": "2.18.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.18.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/jackson-databind-2.18.0/META-INF-LICENSE",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE",
+        "recordPath": "third-party/notices/ltex-jars/jackson-databind-2.18.0/META-INF-NOTICE",
+        "sha256": "612B14BC77C944CE229CBBA0D14919162CFEA8ED802CBF06A8E865E032D03201"
+      }
+    ],
+    "sha256": "2BF1927B7F3224683ED0157A1EC3B0EDE75179DA3E597D78C572D56ED00F9F3C",
+    "bytes": 1663219
+  },
+  {
+    "path": "lib/jakarta.activation-1.2.2.jar",
+    "type": "jar_binary",
+    "component": "com.sun.activation:jakarta.activation",
+    "version": "1.2.2",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/sun/activation/jakarta.activation/1.2.2/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/jakarta.activation-1.2.2/META-INF-NOTICE.md",
+        "sha256": "6B9AFDC018E1D0B4BF935D495FFE865437A5FBF173AD9F3D22365B1CED22E1E7"
+      },
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/jakarta.activation-1.2.2/META-INF-LICENSE.md",
+        "sha256": "87EBA02F8A415F1A25DE6CA3AC6B5C77EB33F33F00AE5A5F9D6EE963147F7956"
+      }
+    ],
+    "sha256": "02156773E4AE9D048D14A56AD35D644BEE9F1052A791D072DF3DED3C656E6E1A",
+    "bytes": 68453
+  },
+  {
+    "path": "lib/jakarta.activation-api-2.1.3.jar",
+    "type": "jar_binary",
+    "component": "jakarta.activation:jakarta.activation-api",
+    "version": "2.1.3",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.3/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/jakarta.activation-api-2.1.3/META-INF-LICENSE.md",
+        "sha256": "87EBA02F8A415F1A25DE6CA3AC6B5C77EB33F33F00AE5A5F9D6EE963147F7956"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/jakarta.activation-api-2.1.3/META-INF-NOTICE.md",
+        "sha256": "9D80664E28E61982D66EA3F65474597088D71B76B4259F139BB44A7A184C26F2"
+      }
+    ],
+    "sha256": "01B176D718A169263E78290691FC479977186BCC6B333487325084D6586F4627",
+    "bytes": 66514
+  },
+  {
+    "path": "lib/jakarta.xml.bind-api-2.3.3.jar",
+    "type": "jar_binary",
+    "component": "jakarta.xml.bind:jakarta.xml.bind-api",
+    "version": "2.3.3",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/2.3.3/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/jakarta.xml.bind-api-2.3.3/META-INF-LICENSE.md",
+        "sha256": "DCBBDBB512A272B5F1E01E82225A23EBA92406EC28F7B36E490057478D8D1570"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/jakarta.xml.bind-api-2.3.3/META-INF-NOTICE.md",
+        "sha256": "190BB88E764BAA914EDD55F80952D0FE63795A4986176AFB6B41705E5612C458"
+      }
+    ],
+    "sha256": "C04539F472E9A6DD0C7685EA82D677282269AB8E7BACA2E14500E381E0C6CEC5",
+    "bytes": 115638
+  },
+  {
+    "path": "lib/jansi-2.4.3.jar",
+    "type": "jar_binary",
+    "component": "org.fusesource.jansi:jansi",
+    "version": "2.4.3",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/fusesource/jansi/jansi/2.4.3/",
+    "internalNotices": [],
+    "sha256": "EC168CF31C4C3849348DFFF7A04E90170615F7784F1255EE6747B98A854C04C5",
+    "bytes": 258321
+  },
+  {
+    "path": "lib/java-diff-utils-4.12.jar",
+    "type": "jar_binary",
+    "component": "io.github.java-diff-utils:java-diff-utils",
+    "version": "4.12",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/github/java-diff-utils/java-diff-utils/4.12/",
+    "internalNotices": [],
+    "sha256": "9990A2039778F6B4CC94790141C2868864EACEE0620C6C459451121A901CD5B5",
+    "bytes": 72305
+  },
+  {
+    "path": "lib/javax.activation-api-1.2.0.jar",
+    "type": "jar_binary",
+    "component": "javax.activation:javax.activation-api",
+    "version": "1.2.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/javax/activation/javax.activation-api/1.2.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/javax.activation-api-1.2.0/META-INF-LICENSE.txt",
+        "sha256": "A14851D626DF4D0298A117AC41788BCA73A9C24C2ECC2A12FA2A1101EE9FDDC8"
+      }
+    ],
+    "sha256": "43FDEF0B5B6CEB31B0424B208B930C74AB58FAC2CEEB7B3F6FD3AEB8B5CA4393",
+    "bytes": 56674
+  },
+  {
+    "path": "lib/javax.annotation-api-1.3.2.jar",
+    "type": "jar_binary",
+    "component": "javax.annotation:javax.annotation-api",
+    "version": "1.3.2",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/javax/annotation/javax.annotation-api/1.3.2/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/javax.annotation-api-1.3.2/META-INF-LICENSE.txt",
+        "sha256": "A4C80869DAF4350B6773BD5E6EE1D0A6CC52B63DB3A3D2DC20961B0CDD272A5C"
+      }
+    ],
+    "sha256": "E04BA5195BCD555DC95650F7CC614D151E4BCD52D29A10B8AA2197F3AB89AB9B",
+    "bytes": 26586
+  },
+  {
+    "path": "lib/jaxb-api-2.3.1.jar",
+    "type": "jar_binary",
+    "component": "javax.xml.bind:jaxb-api",
+    "version": "2.3.1",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/javax/xml/bind/jaxb-api/2.3.1/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-api-2.3.1/META-INF-LICENSE.txt",
+        "sha256": "5C9D2D07EF2E47AE9C2AF9F192C30549B148B9B57A06043AC2FD236250EF8521"
+      }
+    ],
+    "sha256": "88B955A0DF57880A26A74708BC34F74DCAF8EBF4E78843A28B50EAE945732B06",
+    "bytes": 128076
+  },
+  {
+    "path": "lib/jaxb-core-2.3.0.1.jar",
+    "type": "jar_binary",
+    "component": "com.sun.xml.bind:jaxb-core",
+    "version": "2.3.0.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/sun/xml/bind/jaxb-core/2.3.0.1/",
+    "internalNotices": [],
+    "sha256": "D2ECBA63615F317A11FB55C6468F6A9480F6411C10951D9881BAFD9A9A8D0467",
+    "bytes": 254858
+  },
+  {
+    "path": "lib/jaxb-core-4.0.5.jar",
+    "type": "jar_binary",
+    "component": "org.glassfish.jaxb:jaxb-core",
+    "version": "4.0.5",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-core/4.0.5/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-core-4.0.5/META-INF-LICENSE.md",
+        "sha256": "C56E52168C596CB8CA8DCA3A648886F19924461928EB8102F5EB31710AEE9E31"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-core-4.0.5/META-INF-NOTICE.md",
+        "sha256": "757D97415F437B8E48EE96694425BBCF25330A2B355348272494FDF57950391A"
+      }
+    ],
+    "sha256": "AD3FD9BF00DE3EDA9859F70B6CFB011E2FE9904804E16A2665092888ECE0FDCA",
+    "bytes": 138682
+  },
+  {
+    "path": "lib/jaxb-impl-2.3.3.jar",
+    "type": "jar_binary",
+    "component": "com.sun.xml.bind:jaxb-impl",
+    "version": "2.3.3",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/sun/xml/bind/jaxb-impl/2.3.3/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-impl-2.3.3/META-INF-LICENSE.md",
+        "sha256": "C56E52168C596CB8CA8DCA3A648886F19924461928EB8102F5EB31710AEE9E31"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-impl-2.3.3/META-INF-NOTICE.md",
+        "sha256": "757D97415F437B8E48EE96694425BBCF25330A2B355348272494FDF57950391A"
+      }
+    ],
+    "sha256": "E5178D0C7948247F75A13C689BF36F4D5D4910A121F712AA3B20AE94377069D8",
+    "bytes": 1133924
+  },
+  {
+    "path": "lib/jaxb-runtime-4.0.5.jar",
+    "type": "jar_binary",
+    "component": "org.glassfish.jaxb:jaxb-runtime",
+    "version": "4.0.5",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/jaxb-runtime/4.0.5/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-runtime-4.0.5/META-INF-LICENSE.md",
+        "sha256": "C56E52168C596CB8CA8DCA3A648886F19924461928EB8102F5EB31710AEE9E31"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/jaxb-runtime-4.0.5/META-INF-NOTICE.md",
+        "sha256": "757D97415F437B8E48EE96694425BBCF25330A2B355348272494FDF57950391A"
+      }
+    ],
+    "sha256": "485D8940E76373A7F300815EA5504BF5B726C234425AD30971019D133124CCA4",
+    "bytes": 920213
+  },
+  {
+    "path": "lib/jna-5.12.1.jar",
+    "type": "jar_binary",
+    "component": "net.java.dev.jna:jna",
+    "version": "5.12.1",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.12.1/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/jna-5.12.1/META-INF-LICENSE",
+        "sha256": "521BB271AC56E0E29A1B1B688B94AF17D00D378FC8E63478D8C8B2A7C4A229D0"
+      }
+    ],
+    "sha256": "91A814AC4F40D60DEE91D842E1A8AD874C62197984403D0E3C30D39E55CF53B3",
+    "bytes": 1866196
+  },
+  {
+    "path": "lib/jna-platform-5.12.1.jar",
+    "type": "jar_binary",
+    "component": "net.java.dev.jna:jna-platform",
+    "version": "5.12.1",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.12.1/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/jna-platform-5.12.1/META-INF-LICENSE",
+        "sha256": "521BB271AC56E0E29A1B1B688B94AF17D00D378FC8E63478D8C8B2A7C4A229D0"
+      }
+    ],
+    "sha256": "8CE969116CAC95BD61B07A8D5E07174B352E63301473CAAC72C395E3C08488D2",
+    "bytes": 1356627
+  },
+  {
+    "path": "lib/json-20240303.jar",
+    "type": "jar_binary",
+    "component": "org.json:json",
+    "version": "20240303",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/json/json/20240303/",
+    "internalNotices": [],
+    "sha256": "3CF6CD6892E32E2B4C1C39E0F52F5248A2F5B37646FDFBB79A66B46B618414ED",
+    "bytes": 78332
+  },
+  {
+    "path": "lib/jsonic-1.2.11.jar",
+    "type": "jar_binary",
+    "component": "net.arnx:jsonic",
+    "version": "1.2.11",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/net/arnx/jsonic/1.2.11/",
+    "internalNotices": [],
+    "sha256": "76A787944FAAB6C9BEA64DC78400949027ED6FB686FE9B328D18F949852BC89F",
+    "bytes": 161385
+  },
+  {
+    "path": "lib/jspecify-1.0.0.jar",
+    "type": "jar_binary",
+    "component": "org.jspecify:jspecify",
+    "version": "1.0.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/",
+    "internalNotices": [],
+    "sha256": "1FAD6E6BE7557781E4D33729D49AE1CDC8FDDA6FE477BB0CC68CE351EAFDFBAB",
+    "bytes": 3819
+  },
+  {
+    "path": "lib/jsr305-3.0.2.jar",
+    "type": "jar_binary",
+    "component": "com.google.code.findbugs:jsr305",
+    "version": "3.0.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/",
+    "internalNotices": [],
+    "sha256": "766AD2A0783F2687962C8AD74CEECC38A28B9F72A2D085EE438B7813E928D0C7",
+    "bytes": 19936
+  },
+  {
+    "path": "lib/junit-4.13.2.jar",
+    "type": "jar_binary",
+    "component": "junit:junit",
+    "version": "4.13.2",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/junit/junit/4.13.2/",
+    "internalNotices": [
+      {
+        "archivePath": "LICENSE-junit.txt",
+        "recordPath": "third-party/notices/ltex-jars/junit-4.13.2/LICENSE-junit.txt",
+        "sha256": "9648BB2891B9813970BDDB68D4BE8A5E6EC8280D0180A53DFB29236B579C55BB"
+      }
+    ],
+    "sha256": "8E495B634469D64FB8ACFA3495A065CBACC8A0FFF55CE1E31007BE4C16DC57D3",
+    "bytes": 384581
+  },
+  {
+    "path": "lib/jwordsplitter-4.7.jar",
+    "type": "jar_binary",
+    "component": "de.danielnaber:jwordsplitter",
+    "version": "4.7",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/de/danielnaber/jwordsplitter/4.7/",
+    "internalNotices": [],
+    "sha256": "0435E604ABE8B4A0B27F568DB9349FBE0546DF286BBE62F667C9FD9663DF71B2",
+    "bytes": 184872
+  },
+  {
+    "path": "lib/kotlin-stdlib-2.3.21.jar",
+    "type": "jar_binary",
+    "component": "org.jetbrains.kotlin:kotlin-stdlib",
+    "version": "2.3.21",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.21/",
+    "internalNotices": [],
+    "sha256": "6F64EAC736DB9434DD6925B4A518B9D1D17177652320C37916CF9BA3CE7D7D7A",
+    "bytes": 1804721
+  },
+  {
+    "path": "lib/language-all-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-all",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-all/6.8/",
+    "internalNotices": [],
+    "sha256": "FFC02A4F864D4580101DCDF91672350109C9AB99CAFE635DC61B69C9220D626C",
+    "bytes": 2116
+  },
+  {
+    "path": "lib/language-ar-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ar",
+    "version": "6.8",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ar/6.8/",
+    "internalNotices": [
+      {
+        "archivePath": "org/languagetool/resource/ar/hunspell/COPYING",
+        "recordPath": "third-party/notices/ltex-jars/language-ar-6.8/org-languagetool-resource-ar-hunspell-COPYING",
+        "sha256": "73480D918CD78D655508E80AA88C022CBD53634524A0F714B5F2519F2CF19124"
+      }
+    ],
+    "sha256": "C17B901363FD4CDFF9EAA5BB8D33975A56A81C6B8C844FFBD1EF8DD5CEA368F8",
+    "bytes": 14561846
+  },
+  {
+    "path": "lib/language-ast-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ast",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ast/6.8/",
+    "internalNotices": [],
+    "sha256": "384BCEA59D375B7DFF3E4016C7A9302B7E822B873A1D5D13DE6724E0A1129C26",
+    "bytes": 83140
+  },
+  {
+    "path": "lib/language-be-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-be",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-be/6.8/",
+    "internalNotices": [],
+    "sha256": "9FA03C55F341D00383DACBD2361837864A6A0E69B300C5D421E0A65471F5D00A",
+    "bytes": 84082
+  },
+  {
+    "path": "lib/language-br-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-br",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-br/6.8/",
+    "internalNotices": [],
+    "sha256": "0ADDCF6BF65B55CD6197D19D8EF75EDF7CD204CA63CADE5FF00FC2F7F8D1D642",
+    "bytes": 1771841
+  },
+  {
+    "path": "lib/language-ca-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ca",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ca/6.8/",
+    "internalNotices": [],
+    "sha256": "D9A575BB27016A6F143A45D230575BE9534F775C2F29CDD277FAFDAE543B6126",
+    "bytes": 2029468
+  },
+  {
+    "path": "lib/language-crh-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-crh",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-crh/6.8/",
+    "internalNotices": [],
+    "sha256": "9C8C57ACA4CDC1DC6EFB5E75AA54D11320DC83518E12395283B8B3CFB68A03B0",
+    "bytes": 110036
+  },
+  {
+    "path": "lib/language-da-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-da",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-da/6.8/",
+    "internalNotices": [],
+    "sha256": "819DD3789A84E66ADEBCE0E6870FA0B553056B5C0E7107E92B0C198E272A3BDA",
+    "bytes": 1105264
+  },
+  {
+    "path": "lib/language-de-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-de",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-de/6.8/",
+    "internalNotices": [],
+    "sha256": "D4328A19CD5A1CC0EDB35F71411C0976DB95681A11E61DAEF9760CEDDBFBBA11",
+    "bytes": 21053515
+  },
+  {
+    "path": "lib/language-de-DE-x-simple-language-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-de-DE-x-simple-language",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-de-DE-x-simple-language/6.8/",
+    "internalNotices": [],
+    "sha256": "23F1A227CE1EB4E51D7BBBC4ACC6D12BA2B696E4C34451CAD2825A5A6552F47C",
+    "bytes": 22179
+  },
+  {
+    "path": "lib/language-detector-0.6.jar",
+    "type": "jar_binary",
+    "component": "com.optimaize.languagedetector:language-detector",
+    "version": "0.6",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/optimaize/languagedetector/language-detector/0.6/",
+    "internalNotices": [
+      {
+        "archivePath": "LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/language-detector-0.6/LICENSE",
+        "sha256": "5ACBB49A6C7FE435994B5CEFABB63C455E9FAD5EE2F0C7A1A52FC49D83FCD3B6"
+      }
+    ],
+    "sha256": "F53ECC3D71DA9EBC82EDD10FB35638D32E8B9D849273DD717A021ECA02F2278D",
+    "bytes": 1879128
+  },
+  {
+    "path": "lib/language-el-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-el",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-el/6.8/",
+    "internalNotices": [],
+    "sha256": "87964131EC60455A71304B9B8C9AE96DBF62AC232F2185C2D3DD8B94CDCCF17F",
+    "bytes": 592541
+  },
+  {
+    "path": "lib/language-en-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-en",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-en/6.8/",
+    "internalNotices": [],
+    "sha256": "69D3FA1020DEA45AD38266E3D54C81969F3BA7EEF5EFD0A83A8B3FD778ACDDD0",
+    "bytes": 2844558
+  },
+  {
+    "path": "lib/language-eo-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-eo",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-eo/6.8/",
+    "internalNotices": [],
+    "sha256": "42CE51C64C3BA74E0C4D1AEE4B16B244E49C8BA7D818CFA9E92C15B9C91F059B",
+    "bytes": 294520
+  },
+  {
+    "path": "lib/language-es-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-es",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-es/6.8/",
+    "internalNotices": [],
+    "sha256": "CEC59B7CC41E3DE98FBE0E13CE432A245AFB687660C7F2051E031328CAA92FFB",
+    "bytes": 637409
+  },
+  {
+    "path": "lib/language-fa-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-fa",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-fa/6.8/",
+    "internalNotices": [],
+    "sha256": "C70BCAB3949DC4A2A42E9269C2FF8E1FEAF499BC17BAF0C871C642BEB473680B",
+    "bytes": 90157
+  },
+  {
+    "path": "lib/language-fr-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-fr",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-fr/6.8/",
+    "internalNotices": [],
+    "sha256": "B3CD16A015405F4138F93187DD1B773C014B02C761B68C6EB03A567E1D2D36ED",
+    "bytes": 1732846
+  },
+  {
+    "path": "lib/language-ga-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ga",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ga/6.8/",
+    "internalNotices": [],
+    "sha256": "609DE46EE324F85E723161C813EF3732F406A6532C3ADA423A02197DCB7A7597",
+    "bytes": 828743
+  },
+  {
+    "path": "lib/language-gl-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-gl",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-gl/6.8/",
+    "internalNotices": [],
+    "sha256": "56AA886EA8B56FFB4EF9F842B725B6B7C1B2C8C29BE5509B750845F04969C65B",
+    "bytes": 4397116
+  },
+  {
+    "path": "lib/language-it-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-it",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-it/6.8/",
+    "internalNotices": [],
+    "sha256": "99D29BC20627345F973856CEA5660EBF52F1049438D1FC5C512DC68DC4B0C95A",
+    "bytes": 864239
+  },
+  {
+    "path": "lib/language-ja-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ja",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ja/6.8/",
+    "internalNotices": [],
+    "sha256": "AE9180BC2227643C3DC65A070663AB5DD9280B840E0459DC9235C00981AA4A82",
+    "bytes": 51737
+  },
+  {
+    "path": "lib/language-km-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-km",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-km/6.8/",
+    "internalNotices": [],
+    "sha256": "5FCFA74A19141B258B4792ACD26B039A89F0D63631E21DDD021E065380F8A996",
+    "bytes": 571639
+  },
+  {
+    "path": "lib/language-nl-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-nl",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-nl/6.8/",
+    "internalNotices": [],
+    "sha256": "BD0EEF3121DF61C9565255A6869EA25E5CFC8D97F186A7692EE036920AF45F3F",
+    "bytes": 3420861
+  },
+  {
+    "path": "lib/language-pl-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-pl",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-pl/6.8/",
+    "internalNotices": [],
+    "sha256": "425AF97A945AC90DF6637A9575463C2D2AF92562517B5D380EE9E478FFA2BBB1",
+    "bytes": 5543023
+  },
+  {
+    "path": "lib/language-pt-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-pt",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-pt/6.8/",
+    "internalNotices": [],
+    "sha256": "F2D07BB211C975BA273750BECD742F624D4463A8647110EFF375DE233D61D600",
+    "bytes": 2045849
+  },
+  {
+    "path": "lib/language-ro-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ro",
+    "version": "6.8",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ro/6.8/",
+    "internalNotices": [
+      {
+        "archivePath": "org/languagetool/resource/ro/hunspell/COPYING.LGPL",
+        "recordPath": "third-party/notices/ltex-jars/language-ro-6.8/org-languagetool-resource-ro-hunspell-COPYING.LGPL",
+        "sha256": "5BBCBB737E60FE9DEBA08ECBD00920CFCC3403BA2E534C64FDEEA49D6BB87509"
+      },
+      {
+        "archivePath": "org/languagetool/resource/ro/hunspell/COPYING.GPL",
+        "recordPath": "third-party/notices/ltex-jars/language-ro-6.8/org-languagetool-resource-ro-hunspell-COPYING.GPL",
+        "sha256": "2233A3EECF299BC271F1A9F57F0B3198343AD4AB16571D70320133002C51496B"
+      },
+      {
+        "archivePath": "org/languagetool/resource/ro/hunspell/COPYING.MPL",
+        "recordPath": "third-party/notices/ltex-jars/language-ro-6.8/org-languagetool-resource-ro-hunspell-COPYING.MPL",
+        "sha256": "53692A2ED6C6A2C6EC9B32DD0B820DFAE91E0A1FCDF625CA9ED0BDF8705FCC4F"
+      }
+    ],
+    "sha256": "17D234DFD2D8D8F06867E5684E51C8BFF94497CD0D0CACBA6006E9E8C17E0977",
+    "bytes": 1447981
+  },
+  {
+    "path": "lib/language-ru-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ru",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ru/6.8/",
+    "internalNotices": [],
+    "sha256": "1FC0D8D56417F5807A6ADDCCA915DDC26526AAC8F938F73FF23C281A8655DBFE",
+    "bytes": 6089891
+  },
+  {
+    "path": "lib/language-sk-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-sk",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-sk/6.8/",
+    "internalNotices": [],
+    "sha256": "70378E9B328CB5DB8C07AA13AB270245F0AD68C1834B5716EF2AC2AE36384E80",
+    "bytes": 2601522
+  },
+  {
+    "path": "lib/language-sl-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-sl",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-sl/6.8/",
+    "internalNotices": [],
+    "sha256": "3753A81B2A23546FC421C44868B15DFEEC4B00D0B5B37C92A7C7DF609D1183C0",
+    "bytes": 269752
+  },
+  {
+    "path": "lib/language-sv-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-sv",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-sv/6.8/",
+    "internalNotices": [],
+    "sha256": "FE8877BFAAFC7B54049997973F128C192A09B965C7D9E3AB5A7EACBCF8AEBFFE",
+    "bytes": 1262447
+  },
+  {
+    "path": "lib/language-ta-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-ta",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-ta/6.8/",
+    "internalNotices": [],
+    "sha256": "060EE6A7244F60AC7BDAFECE05CDEDA97D591867E5D29E03D30E8578E444B5A4",
+    "bytes": 59546
+  },
+  {
+    "path": "lib/language-tl-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-tl",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-tl/6.8/",
+    "internalNotices": [],
+    "sha256": "FD4520F1C14110CDECA4E43DEA6310B811C269B647B890198409B57E4C88D4DC",
+    "bytes": 142796
+  },
+  {
+    "path": "lib/language-uk-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-uk",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-uk/6.8/",
+    "internalNotices": [],
+    "sha256": "1658E1E66F41D70FC86335D0F5691171B706CE9AF2444FB9A9940BF15F9D5A78",
+    "bytes": 1253309
+  },
+  {
+    "path": "lib/language-zh-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:language-zh",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/language-zh/6.8/",
+    "internalNotices": [],
+    "sha256": "9D1D803C09F22CEF9EB0D197E043CFDB497BD0B334415CA7855810ECC985D8B6",
+    "bytes": 333116
+  },
+  {
+    "path": "lib/languagetool-core-6.8.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:languagetool-core",
+    "version": "6.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/languagetool-core/6.8/",
+    "internalNotices": [],
+    "sha256": "C441918B1CF2DE5491756772CD4BCE2A408C3B9EB08E4AB84D843B2CD50F1D2B",
+    "bytes": 1941626
+  },
+  {
+    "path": "lib/languagetool-ga-dicts-0.02.jar",
+    "type": "jar_binary",
+    "component": "io.github.jimregan:languagetool-ga-dicts",
+    "version": "0.02",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/github/jimregan/languagetool-ga-dicts/0.02/",
+    "internalNotices": [],
+    "sha256": "52A9ECB80EB72CBE1105ED68CE22D529EB6D5E830FF2D065CF99322BC5F795C0",
+    "bytes": 12876802
+  },
+  {
+    "path": "lib/LatencyUtils-2.0.3.jar",
+    "type": "jar_binary",
+    "component": "org.latencyutils:LatencyUtils",
+    "version": "2.0.3",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/latencyutils/LatencyUtils/2.0.3/",
+    "internalNotices": [],
+    "sha256": "A32A9FFA06B2F4E01C5360F8F9DF7BC5D9454A5D373CD8F361347FA5A57165EC",
+    "bytes": 29779
+  },
+  {
+    "path": "lib/linguistics.grammardb.spell.languagetool-1.0.2.jar",
+    "type": "jar_binary",
+    "component": "io.github.belarus:linguistics.grammardb.spell.languagetool",
+    "version": "1.0.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/github/belarus/linguistics.grammardb.spell.languagetool/1.0.2/",
+    "internalNotices": [],
+    "sha256": "1D1A55E905FAA9740D648144CF05C4A460F0F26416D2EE01157BAD0877BE31C2",
+    "bytes": 602074
+  },
+  {
+    "path": "lib/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
+    "type": "jar_binary",
+    "component": "com.google.guava:listenablefuture",
+    "version": "9999.0-empty-to-avoid-conflict-with-guava",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/",
+    "internalNotices": [],
+    "sha256": "B372A037D4230AA57FBEFFDEF30FD6123F9C0C2DB85D0ACED00C91B974F33F99",
+    "bytes": 2199
+  },
+  {
+    "path": "lib/lspcli-2.3.0.jar",
+    "type": "jar_binary",
+    "component": "org.bsplines:lspcli",
+    "version": "2.3.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/bsplines/lspcli/2.3.0/",
+    "internalNotices": [],
+    "sha256": "911746F9FA164C2758E04D575EC83A8029582136AA58AE5F3622D08F1E42F322",
+    "bytes": 43961
+  },
+  {
+    "path": "lib/ltexls-plus-18.7.0.jar",
+    "type": "jar_binary",
+    "component": "org.bsplines:ltexls-plus",
+    "version": "18.7.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/bsplines/ltexls-plus/18.7.0/",
+    "internalNotices": [],
+    "sha256": "68C6A5C7E7B7E33E5B699B4FBAEAC4C466D3322BA0AC5967D7C191DE7D69C1F6",
+    "bytes": 15048869
+  },
+  {
+    "path": "lib/lucene-backward-codecs-5.5.5.jar",
+    "type": "jar_binary",
+    "component": "org.apache.lucene:lucene-backward-codecs",
+    "version": "5.5.5",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/lucene/lucene-backward-codecs/5.5.5/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/lucene-backward-codecs-5.5.5/META-INF-LICENSE.txt",
+        "sha256": "12B6C7E9AFE78EFB2E5F1BF00F2168034A07945DE7895AF08F5B61AB5877DD0F"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/lucene-backward-codecs-5.5.5/META-INF-NOTICE.txt",
+        "sha256": "F454AE347DFFBDD0A3A2C397BF064B82EAAD9479B15D17AF70EBAB2FFF9441E1"
+      }
+    ],
+    "sha256": "B62E089F505BC72DD8ABB0AD55040604CDD92306E14871D7FEBCBF947DD9C6E5",
+    "bytes": 430600
+  },
+  {
+    "path": "lib/lucene-core-5.5.5.jar",
+    "type": "jar_binary",
+    "component": "org.apache.lucene:lucene-core",
+    "version": "5.5.5",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/lucene/lucene-core/5.5.5/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/lucene-core-5.5.5/META-INF-LICENSE.txt",
+        "sha256": "12B6C7E9AFE78EFB2E5F1BF00F2168034A07945DE7895AF08F5B61AB5877DD0F"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.txt",
+        "recordPath": "third-party/notices/ltex-jars/lucene-core-5.5.5/META-INF-NOTICE.txt",
+        "sha256": "F454AE347DFFBDD0A3A2C397BF064B82EAAD9479B15D17AF70EBAB2FFF9441E1"
+      }
+    ],
+    "sha256": "8D27A8AB4EE8883282D7713F067E72D1CFDE1E88D0F5701A119100EC9E86D7E1",
+    "bytes": 2370237
+  },
+  {
+    "path": "lib/lucene-gosen-6.2.1-ipadic.jar",
+    "type": "jar_binary",
+    "component": "com.github.lucene-gosen:lucene-gosen",
+    "version": "6.2.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/github/lucene-gosen/lucene-gosen/6.2.1/",
+    "internalNotices": [],
+    "sha256": "1E5CD3B8C26E73AC13BA56EF80C7EDDA711DD7B58C1F497A9876F79A8D5C2947",
+    "bytes": 8314160
+  },
+  {
+    "path": "lib/micrometer-core-1.7.12.jar",
+    "type": "jar_binary",
+    "component": "io.micrometer:micrometer-core",
+    "version": "1.7.12",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.7.12/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/micrometer-core-1.7.12/META-INF-LICENSE",
+        "sha256": "62FB8A3A9621DC2388174CAAABE9C2317B694BB9A1D46C98BCF5655B68F51BE3"
+      },
+      {
+        "archivePath": "META-INF/NOTICE",
+        "recordPath": "third-party/notices/ltex-jars/micrometer-core-1.7.12/META-INF-NOTICE",
+        "sha256": "DF207CA1A2EA3794CAF112D7C1F024C87B4DDFE91D3F243977AD1D3CD085D538"
+      }
+    ],
+    "sha256": "E7137F16FDBB183BF6608403F604036FA53971CA8635947745E8080039AB0533",
+    "bytes": 638374
+  },
+  {
+    "path": "lib/micrometer-registry-prometheus-1.7.12.jar",
+    "type": "jar_binary",
+    "component": "io.micrometer:micrometer-registry-prometheus",
+    "version": "1.7.12",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-registry-prometheus/1.7.12/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/micrometer-registry-prometheus-1.7.12/META-INF-LICENSE",
+        "sha256": "62FB8A3A9621DC2388174CAAABE9C2317B694BB9A1D46C98BCF5655B68F51BE3"
+      },
+      {
+        "archivePath": "META-INF/NOTICE",
+        "recordPath": "third-party/notices/ltex-jars/micrometer-registry-prometheus-1.7.12/META-INF-NOTICE",
+        "sha256": "DF207CA1A2EA3794CAF112D7C1F024C87B4DDFE91D3F243977AD1D3CD085D538"
+      }
+    ],
+    "sha256": "1FD64CA17B7EC6235DAE4BB080283DCD7866E929189D82F5BA8A201E41CA9848",
+    "bytes": 37100
+  },
+  {
+    "path": "lib/morfologik-crh-lt-1.0.1.jar",
+    "type": "jar_binary",
+    "component": "org.qirimca.nlp:morfologik-crh-lt",
+    "version": "1.0.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/qirimca/nlp/morfologik-crh-lt/1.0.1/",
+    "internalNotices": [],
+    "sha256": "62D0DEA38EABDC4D4EA4E6417026E1DD4E338624BBACD692340F8EE647831311",
+    "bytes": 2193485
+  },
+  {
+    "path": "lib/morfologik-fsa-2.1.9.jar",
+    "type": "jar_binary",
+    "component": "org.carrot2:morfologik-fsa",
+    "version": "2.1.9",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-fsa/2.1.9/",
+    "internalNotices": [],
+    "sha256": "1BFEFCE937DF14CC94D32A98CE59C33F4D5B6C0EDDBB436B6BFE27FF2120A23D",
+    "bytes": 18720
+  },
+  {
+    "path": "lib/morfologik-fsa-builders-2.1.9.jar",
+    "type": "jar_binary",
+    "component": "org.carrot2:morfologik-fsa-builders",
+    "version": "2.1.9",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-fsa-builders/2.1.9/",
+    "internalNotices": [],
+    "sha256": "F418C519B49470C2EC7024086BF210BA370FF158732368005D3B8CEF964D3FFF",
+    "bytes": 30670
+  },
+  {
+    "path": "lib/morfologik-speller-2.1.9.jar",
+    "type": "jar_binary",
+    "component": "org.carrot2:morfologik-speller",
+    "version": "2.1.9",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-speller/2.1.9/",
+    "internalNotices": [],
+    "sha256": "8D2566A216F401380878F25196F84BD351B807B11F18BC71ACD1417E04A1EC29",
+    "bytes": 13413
+  },
+  {
+    "path": "lib/morfologik-stemming-2.1.9.jar",
+    "type": "jar_binary",
+    "component": "org.carrot2:morfologik-stemming",
+    "version": "2.1.9",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/carrot2/morfologik-stemming/2.1.9/",
+    "internalNotices": [],
+    "sha256": "6170895B2315B697F4DA5630CAF57C6C441F1CB419D89D1CB5326B0673293E8A",
+    "bytes": 52175
+  },
+  {
+    "path": "lib/morfologik-ukrainian-lt-6.8.0.jar",
+    "type": "jar_binary",
+    "component": "ua.net.nlp:morfologik-ukrainian-lt",
+    "version": "6.8.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/ua/net/nlp/morfologik-ukrainian-lt/6.8.0/",
+    "internalNotices": [],
+    "sha256": "36EA195CB442C573A66082885CEB709E5B6C69A3B19DEAA53B2A2918D847C1C0",
+    "bytes": 6195274
+  },
+  {
+    "path": "lib/morphology-el-1.0.0.jar",
+    "type": "jar_binary",
+    "component": "org.ioperm:morphology-el",
+    "version": "1.0.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/ioperm/morphology-el/1.0.0/",
+    "internalNotices": [],
+    "sha256": "CAA36B7E96FD4C1804B3F4763DE803CE87468D86908087087814F7D47CAEE668",
+    "bytes": 13855
+  },
+  {
+    "path": "lib/opennlp-chunk-models-1.5.jar",
+    "type": "jar_binary",
+    "component": "edu.washington.cs.knowitall:opennlp-chunk-models",
+    "version": "1.5",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/edu/washington/cs/knowitall/opennlp-chunk-models/1.5/",
+    "internalNotices": [],
+    "sha256": "E7090DE37093D2B91A0136F9E1E9CF60567BC27F72781CFDD083D86E342D7CB0",
+    "bytes": 2563111
+  },
+  {
+    "path": "lib/opennlp-postag-models-1.5.jar",
+    "type": "jar_binary",
+    "component": "edu.washington.cs.knowitall:opennlp-postag-models",
+    "version": "1.5",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/edu/washington/cs/knowitall/opennlp-postag-models/1.5/",
+    "internalNotices": [],
+    "sha256": "4D58462B891DBE478A8A68C8A93749AF5BEDD874AF1974596A72F5667FFFC8C9",
+    "bytes": 5699943
+  },
+  {
+    "path": "lib/opennlp-tokenize-models-1.5.jar",
+    "type": "jar_binary",
+    "component": "edu.washington.cs.knowitall:opennlp-tokenize-models",
+    "version": "1.5",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/edu/washington/cs/knowitall/opennlp-tokenize-models/1.5/",
+    "internalNotices": [],
+    "sha256": "1C10141D547B9AE1DE1238D5A9EC69DB043289CD6F8CAF0D7D2F14BBFCDA9502",
+    "bytes": 442008
+  },
+  {
+    "path": "lib/opennlp-tools-1.9.4.jar",
+    "type": "jar_binary",
+    "component": "org.apache.opennlp:opennlp-tools",
+    "version": "1.9.4",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/apache/opennlp/opennlp-tools/1.9.4/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/opennlp-tools-1.9.4/META-INF-LICENSE",
+        "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+      },
+      {
+        "archivePath": "META-INF/NOTICE",
+        "recordPath": "third-party/notices/ltex-jars/opennlp-tools-1.9.4/META-INF-NOTICE",
+        "sha256": "0F1D23A91B41BE650D792BFA9D05C0BABD46E62F849B3591C6FD0AC6B35ADE16"
+      }
+    ],
+    "sha256": "0DFB53F81C8DBB9171338BE3744C799B82413649FC0E39D1DB928CCC0932098A",
+    "bytes": 1298672
+  },
+  {
+    "path": "lib/openregex-1.1.1.jar",
+    "type": "jar_binary",
+    "component": "edu.washington.cs.knowitall:openregex",
+    "version": "1.1.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/edu/washington/cs/knowitall/openregex/1.1.1/",
+    "internalNotices": [],
+    "sha256": "33021C9CCA70C6292D53FF7DAC5D1832D422E986ABA52EC998532A5F47F921F8",
+    "bytes": 74839
+  },
+  {
+    "path": "lib/opentelemetry-api-1.42.1.jar",
+    "type": "jar_binary",
+    "component": "io.opentelemetry:opentelemetry-api",
+    "version": "1.42.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-api/1.42.1/",
+    "internalNotices": [],
+    "sha256": "6B0F9D067260EA3ED6C3960352B80800B993CB3962FA6FB1B6383CD04C3C0874",
+    "bytes": 157347
+  },
+  {
+    "path": "lib/opentelemetry-context-1.42.1.jar",
+    "type": "jar_binary",
+    "component": "io.opentelemetry:opentelemetry-context",
+    "version": "1.42.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-context/1.42.1/",
+    "internalNotices": [],
+    "sha256": "FC8F47BC94BEC89A3DBDBCF631470FB7FD7D3E628B10D43BC376F17EBDE4B405",
+    "bytes": 47253
+  },
+  {
+    "path": "lib/opentelemetry-semconv-1.30.1-alpha.jar",
+    "type": "jar_binary",
+    "component": "io.opentelemetry:opentelemetry-semconv",
+    "version": "1.30.1-alpha",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/opentelemetry/opentelemetry-semconv/1.30.1-alpha/",
+    "internalNotices": [],
+    "sha256": "AAA73F6C6A3A67CDC07870387383808826D8DAE7A84E47CAE182B7A88A08E513",
+    "bytes": 39675
+  },
+  {
+    "path": "lib/org.eclipse.lsp4j-0.24.0.jar",
+    "type": "jar_binary",
+    "component": "org.eclipse.lsp4j:org.eclipse.lsp4j",
+    "version": "0.24.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/eclipse/lsp4j/org.eclipse.lsp4j/0.24.0/",
+    "internalNotices": [],
+    "sha256": "2CAEA31FFA2ABD13C6F5D13489BE071AD08F108EAE83A34473AC72D96CF72922",
+    "bytes": 615974
+  },
+  {
+    "path": "lib/org.eclipse.lsp4j.jsonrpc-0.24.0.jar",
+    "type": "jar_binary",
+    "component": "org.eclipse.lsp4j:org.eclipse.lsp4j.jsonrpc",
+    "version": "0.24.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/eclipse/lsp4j/org.eclipse.lsp4j.jsonrpc/0.24.0/",
+    "internalNotices": [],
+    "sha256": "7721572E849D4F359B46EDE55D5604B982FF498D0D92EBC70E18029F59823C08",
+    "bytes": 153369
+  },
+  {
+    "path": "lib/perfmark-api-0.27.0.jar",
+    "type": "jar_binary",
+    "component": "io.perfmark:perfmark-api",
+    "version": "0.27.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/perfmark/perfmark-api/0.27.0/",
+    "internalNotices": [],
+    "sha256": "C7B478503EC524E55DF19B424D46D27C8A68AEB801664FADD4F069B71F52D0F6",
+    "bytes": 6954
+  },
+  {
+    "path": "lib/picocli-4.7.7.jar",
+    "type": "jar_binary",
+    "component": "info.picocli:picocli",
+    "version": "4.7.7",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/info/picocli/picocli/4.7.7/",
+    "internalNotices": [],
+    "sha256": "F86E30FFFD10D2B13B8CAA8D4B237A7EE61F2FFCCF5B1941DE718B765D235BF8",
+    "bytes": 417640
+  },
+  {
+    "path": "lib/portuguese-pos-dict-1.2.0.jar",
+    "type": "jar_binary",
+    "component": "org.languagetool:portuguese-pos-dict",
+    "version": "1.2.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/languagetool/portuguese-pos-dict/1.2.0/",
+    "internalNotices": [],
+    "sha256": "FE8DA88BB31B6372855741FBD81EE1C7477B4F8A0624D3DAFD20EE23E184650E",
+    "bytes": 4351056
+  },
+  {
+    "path": "lib/proto-google-common-protos-2.59.2.jar",
+    "type": "jar_binary",
+    "component": "com.google.api.grpc:proto-google-common-protos",
+    "version": "2.59.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/api/grpc/proto-google-common-protos/2.59.2/",
+    "internalNotices": [],
+    "sha256": "9407F50AEF5D1CB12675C170FA64EE216023EEFCA49F8F5EAC45124F23A6CB29",
+    "bytes": 2713811
+  },
+  {
+    "path": "lib/protobuf-java-3.25.8.jar",
+    "type": "jar_binary",
+    "component": "com.google.protobuf:protobuf-java",
+    "version": "3.25.8",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/com/google/protobuf/protobuf-java/3.25.8/",
+    "internalNotices": [],
+    "sha256": "72BDB32EB38CAFB7DCD288262C29A34D57CBA2E19101AF9685155BA8C0A56008",
+    "bytes": 1876626
+  },
+  {
+    "path": "lib/resilience4j-circuitbreaker-1.7.1.jar",
+    "type": "jar_binary",
+    "component": "io.github.resilience4j:resilience4j-circuitbreaker",
+    "version": "1.7.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-circuitbreaker/1.7.1/",
+    "internalNotices": [],
+    "sha256": "05AE08B684E6245B8D88BCB823DFD0A2994052098226BD1E614FB9828E5D13DF",
+    "bytes": 76387
+  },
+  {
+    "path": "lib/resilience4j-core-1.7.1.jar",
+    "type": "jar_binary",
+    "component": "io.github.resilience4j:resilience4j-core",
+    "version": "1.7.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-core/1.7.1/",
+    "internalNotices": [],
+    "sha256": "3153A2C96C3E3B31122A7FA8CA8EA1AB0F305BF82D096C291B7416443FFF6491",
+    "bytes": 65716
+  },
+  {
+    "path": "lib/resilience4j-micrometer-1.7.1.jar",
+    "type": "jar_binary",
+    "component": "io.github.resilience4j:resilience4j-micrometer",
+    "version": "1.7.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/github/resilience4j/resilience4j-micrometer/1.7.1/",
+    "internalNotices": [],
+    "sha256": "71D9BE0D10026F2223F2AFBA5B10D5D1A7B569C6433BBC1FD189CA8817D66D60",
+    "bytes": 52784
+  },
+  {
+    "path": "lib/segment-2.0.3.jar",
+    "type": "jar_binary",
+    "component": "net.loomchild:segment",
+    "version": "2.0.3",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/net/loomchild/segment/2.0.3/",
+    "internalNotices": [],
+    "sha256": "A134BE9884DDFA18304C8E437E64AA598D83CCFA439310029E61EA3FDAE8B2CE",
+    "bytes": 80874
+  },
+  {
+    "path": "lib/simpleclient_common-0.10.0.jar",
+    "type": "jar_binary",
+    "component": "io.prometheus:simpleclient_common",
+    "version": "0.10.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/prometheus/simpleclient_common/0.10.0/",
+    "internalNotices": [],
+    "sha256": "8F91F079B6D2E45AF3A6FF2AD5CB6C039DCE602C51D0923790A32482691E50FF",
+    "bytes": 7740
+  },
+  {
+    "path": "lib/simpleclient_guava-0.16.0.jar",
+    "type": "jar_binary",
+    "component": "io.prometheus:simpleclient_guava",
+    "version": "0.16.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/prometheus/simpleclient_guava/0.16.0/",
+    "internalNotices": [],
+    "sha256": "49959FE20423803B8958FE35CE6CDCC47E58E2251B191AD53EB7EF6FC46C4AE1",
+    "bytes": 5267
+  },
+  {
+    "path": "lib/simpleclient_tracer_common-0.16.0.jar",
+    "type": "jar_binary",
+    "component": "io.prometheus:simpleclient_tracer_common",
+    "version": "0.16.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/prometheus/simpleclient_tracer_common/0.16.0/",
+    "internalNotices": [],
+    "sha256": "E84A784AC8E24F182EE62DA80B6B5C8140774B75BFA4BF9CC3D3B8390DB625F6",
+    "bytes": 3405
+  },
+  {
+    "path": "lib/simpleclient_tracer_otel_agent-0.16.0.jar",
+    "type": "jar_binary",
+    "component": "io.prometheus:simpleclient_tracer_otel_agent",
+    "version": "0.16.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/prometheus/simpleclient_tracer_otel_agent/0.16.0/",
+    "internalNotices": [],
+    "sha256": "7AD2BB40DF74A772D9F5445A3D03579B49D6B37A47D5E90F6CF3F59ECF41AD06",
+    "bytes": 4611
+  },
+  {
+    "path": "lib/simpleclient_tracer_otel-0.16.0.jar",
+    "type": "jar_binary",
+    "component": "io.prometheus:simpleclient_tracer_otel",
+    "version": "0.16.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/prometheus/simpleclient_tracer_otel/0.16.0/",
+    "internalNotices": [],
+    "sha256": "A2A84C59BEF3796BB7F9C6F2AE8B7DE8B905313EF28180AC3DE7FF61DD68DF3F",
+    "bytes": 4338
+  },
+  {
+    "path": "lib/simpleclient-0.16.0.jar",
+    "type": "jar_binary",
+    "component": "io.prometheus:simpleclient",
+    "version": "0.16.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/prometheus/simpleclient/0.16.0/",
+    "internalNotices": [],
+    "sha256": "22C374F237F7BC4FDB1F0EC2DA379C0BA00E69AD2FFE8B6ADE543D73062D377F",
+    "bytes": 90482
+  },
+  {
+    "path": "lib/slf4j-api-2.0.16.jar",
+    "type": "jar_binary",
+    "component": "org.slf4j:slf4j-api",
+    "version": "2.0.16",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/slf4j-api-2.0.16/META-INF-LICENSE.txt",
+        "sha256": "4E7F90C86AB51278228BCE153122F1D8DF30149D13CE9EF524C8444A84C32DCC"
+      }
+    ],
+    "sha256": "A12578DDE1BA00BD9B816D388A0B879928D00BAB3C83C240F7013BF4196C579A",
+    "bytes": 69435
+  },
+  {
+    "path": "lib/slf4j-nop-2.0.18.jar",
+    "type": "jar_binary",
+    "component": "org.slf4j:slf4j-nop",
+    "version": "2.0.18",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.txt",
+        "recordPath": "third-party/notices/ltex-jars/slf4j-nop-2.0.18/META-INF-LICENSE.txt",
+        "sha256": "4E7F90C86AB51278228BCE153122F1D8DF30149D13CE9EF524C8444A84C32DCC"
+      }
+    ],
+    "sha256": "40E6BE27D583D884183CA466CD20203112691F2A075A650E9E8D5C2E51AA5F49",
+    "bytes": 4982
+  },
+  {
+    "path": "lib/spanish-pos-dict-2.5.jar",
+    "type": "jar_binary",
+    "component": "org.softcatala:spanish-pos-dict",
+    "version": "2.5",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/org/softcatala/spanish-pos-dict/2.5/",
+    "internalNotices": [],
+    "sha256": "F5CF2F9939C0FD17DD0CAD75A8FD05893C7A0C035BBF159B5DC8F81740271B9A",
+    "bytes": 2914808
+  },
+  {
+    "path": "lib/stax2-api-4.3.0.jar",
+    "type": "jar_binary",
+    "component": "org.codehaus.woodstox:stax2-api",
+    "version": "4.3.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/codehaus/woodstox/stax2-api/4.3.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/stax2-api-4.3.0/META-INF-LICENSE",
+        "sha256": "B3E969D18F690AB8783E4EC77729C9FEA85691B8090C550BB3C626DDA5E837A7"
+      }
+    ],
+    "sha256": "7C805F36129EA9FA42B696093B7AE1EB20BB6CCEC65C8280D6F33DB5609CA5E1",
+    "bytes": 194113
+  },
+  {
+    "path": "lib/txw2-4.0.5.jar",
+    "type": "jar_binary",
+    "component": "org.glassfish.jaxb:txw2",
+    "version": "4.0.5",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.5/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE.md",
+        "recordPath": "third-party/notices/ltex-jars/txw2-4.0.5/META-INF-LICENSE.md",
+        "sha256": "C56E52168C596CB8CA8DCA3A648886F19924461928EB8102F5EB31710AEE9E31"
+      },
+      {
+        "archivePath": "META-INF/NOTICE.md",
+        "recordPath": "third-party/notices/ltex-jars/txw2-4.0.5/META-INF-NOTICE.md",
+        "sha256": "757D97415F437B8E48EE96694425BBCF25330A2B355348272494FDF57950391A"
+      }
+    ],
+    "sha256": "917355BC451481F30D043B24D123110517966AF34383901773882810DCA480E5",
+    "bytes": 73266
+  },
+  {
+    "path": "lib/unit-api-1.0.jar",
+    "type": "jar_binary",
+    "component": "javax.measure:unit-api",
+    "version": "1.0",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/javax/measure/unit-api/1.0/",
+    "internalNotices": [],
+    "sha256": "35DA65FDBD3F9C1FE79CFC8399DB975FD97660D8A219FEBFDA9FD1A5FC058F10",
+    "bytes": 27785
+  },
+  {
+    "path": "lib/uom-lib-common-1.1.jar",
+    "type": "jar_binary",
+    "component": "tech.uom.lib:uom-lib-common",
+    "version": "1.1",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/tech/uom/lib/uom-lib-common/1.1/",
+    "internalNotices": [],
+    "sha256": "4ADD5FBCB7F548B79230ED7E01CB9FD4F9E2524BD1598DBCBFD8150563FE27F7",
+    "bytes": 15225
+  },
+  {
+    "path": "lib/vavr-0.10.2.jar",
+    "type": "jar_binary",
+    "component": "io.vavr:vavr",
+    "version": "0.10.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/vavr/vavr/0.10.2/",
+    "internalNotices": [],
+    "sha256": "1B2AE46CF352627E05B39AC1F1D3BDA7B285A8F643CDC7472AEA4AA279492E54",
+    "bytes": 897876
+  },
+  {
+    "path": "lib/vavr-match-0.10.2.jar",
+    "type": "jar_binary",
+    "component": "io.vavr:vavr-match",
+    "version": "0.10.2",
+    "licenseEvidence": "See bundled ACKNOWLEDGMENTS.md; exact per-JAR license mapping unresolved",
+    "source": "https://repo.maven.apache.org/maven2/io/vavr/vavr-match/0.10.2/",
+    "internalNotices": [],
+    "sha256": "5D7A9515B05E3291194E04E641ACF74A9A544C1CAA1E2C24F59A1424C6EC8288",
+    "bytes": 3039
+  },
+  {
+    "path": "lib/woodstox-core-7.2.0.jar",
+    "type": "jar_binary",
+    "component": "com.fasterxml.woodstox:woodstox-core",
+    "version": "7.2.0",
+    "licenseEvidence": "Bundled JAR internal notices and LTeX+ ACKNOWLEDGMENTS.md; exact license mapping requires review",
+    "source": "https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/7.2.0/",
+    "internalNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-jars/woodstox-core-7.2.0/META-INF-LICENSE",
+        "sha256": "D2706A35658D83C27D7D5F357F5BA63877FD8694A3F6AEE48B87036A41118C8A"
+      }
+    ],
+    "sha256": "689F5BE95F9BB369D6C0E8DB99A99F930B0C48D6A69B46151782B5816C7EA820",
+    "bytes": 1621118
+  }
+]

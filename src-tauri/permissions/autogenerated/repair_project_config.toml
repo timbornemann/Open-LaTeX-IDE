@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-repair-project-config"
+description = "Enables the repair_project_config command without any pre-configured scope."
+commands.allow = ["repair_project_config"]
+
+[[permission]]
+identifier = "deny-repair-project-config"
+description = "Denies the repair_project_config command without any pre-configured scope."
+commands.deny = ["repair_project_config"]

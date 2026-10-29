@@ -20,15 +20,15 @@ The app manages **one folder per window**. Different projects can have separate 
 
 - Provide LaTeX and BibTeX syntax highlighting, bracket matching, indentation, snippets, command/environment completion, reference and citation suggestions, go-to-definition, document outline, and diagnostics across included files.
 - Include lightweight mathematics help: symbol search, formula snippets, and an optional preview of the current formula. There is no visual formula composer.
-- Check German and English spelling and grammar locally, including quick fixes and a personal dictionary. Detect language hints from LaTeX where possible and allow a project override. Other languages supported by the bundled checker may be selected, but German and English are the release test languages.
+- Check German and English spelling and grammar locally, including quick fixes and a personal dictionary. Detect language hints from LaTeX where possible and allow a project override among automatic detection, English (US/GB), and German (DE/AT/CH). Other language modules in the curated checker are not exposed for selection in version 1. Crimean Tatar is excluded from the runtime because its dictionary source and resource terms are unavailable.
 - Support document and project search/replace. Offer `latexindent` formatting by command; format-on-save is optional and off by default.
 - Detect external file changes. Reload clean buffers automatically; when an open buffer is dirty, show the difference and ask which version to keep. Keep a recovery copy of unsaved buffers after abnormal shutdown.
 
 ### Build and preview
 
 - Detect MiKTeX and TeX Live, including TinyTeX, and allow an explicit tool path. Show an actionable setup state if no distribution is found.
-- Use `latexmk` profiles for pdfLaTeX, XeLaTeX, and LuaLaTeX, with BibTeX/Biber as required by the document. Preserve compatible project `.latexmkrc` settings and make conflicting options visible.
-- Allow custom build profiles with an executable, argument list, working directory, environment entries, and declared output path. Ask for project trust before executing project-defined commands or enabling shell escape.
+- Use `latexmk` profiles for pdfLaTeX, XeLaTeX, and LuaLaTeX, with BibTeX/Biber as required by the document. Offer compatible project `.latexmkrc` settings only after content-bound project trust, and make conflicting options visible.
+- Allow custom build profiles with an executable, argument list, working directory, environment entries, and declared output path. Ask for project trust before executing project-defined commands, executable `.latexmkrc`/make4ht recipe files, or shell escape.
 - Update the PDF after a 1.2-second writing pause by default. Users may instead build on save, at an adjustable interval (30 seconds by default), or manually. Auto-save supports live builds; it can be turned off, in which case unsaved edits are not silently compiled as saved content. A manual build is always available.
 - Never overlap builds for the same workspace. Cancel or supersede stale work, show progress and logs, and retain the last successful artifact on failure.
 - Show the PDF with pages, zoom, search, text selection, print, open externally, and export. SyncTeX must jump source-to-PDF and PDF-to-source.

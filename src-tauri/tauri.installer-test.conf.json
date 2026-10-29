@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Open LaTeX IDE Installer QA",
+  "identifier": "org.openlatex.ide.installerqa",
+  "build": {
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  }
+}
