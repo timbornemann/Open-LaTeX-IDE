@@ -1088,6 +1088,8 @@ fn parse_synctex(
         y: 0.0,
     };
     let mut points = Vec::new();
+    let mut explicit_x = false;
+    let mut explicit_y = false;
     for line in text.lines() {
         if line.starts_with("SyncTeX result begin") {
             current = SyncPoint {
@@ -1098,6 +1100,8 @@ fn parse_synctex(
                 x: 0.0,
                 y: 0.0,
             };
+            explicit_x = false;
+            explicit_y = false;
         }
         if let Some((key, value)) = line.split_once(':') {
             if (key == "Page" && current.page != 0)
@@ -1109,14 +1113,28 @@ fn parse_synctex(
                 current.column = 0;
                 current.x = 0.0;
                 current.y = 0.0;
+                explicit_x = false;
+                explicit_y = false;
             }
             match key {
                 "Input" => current.file = value.into(),
                 "Line" => current.line = value.parse().unwrap_or(0),
                 "Column" => current.column = value.parse().unwrap_or(0),
                 "Page" => current.page = value.parse().unwrap_or(0),
-                "x" | "h" => current.x = value.parse().unwrap_or(0.0),
-                "y" | "v" => current.y = value.parse().unwrap_or(0.0),
+                "x" => {
+                    if let Ok(x) = value.parse() {
+                        current.x = x;
+                        explicit_x = true;
+                    }
+                }
+                "y" => {
+                    if let Ok(y) = value.parse() {
+                        current.y = y;
+                        explicit_y = true;
+                    }
+                }
+                "h" if !explicit_x => current.x = value.parse().unwrap_or(0.0),
+                "v" if !explicit_y => current.y = value.parse().unwrap_or(0.0),
                 _ => {}
             }
         }
@@ -1125,6 +1143,21 @@ fn parse_synctex(
         }
     }
     Ok(points)
+}
+
+#[cfg(test)]
+mod synctex_coordinate_tests {
+    use super::*;
+
+    #[test]
+    fn forward_points_prefer_explicit_coordinates_to_box_origin() {
+        let output = b"SyncTeX result begin\nPage:1\nx:81.5\ny:92.5\nh:12\nv:34\nPage:2\nh:20\nv:30\nx:40\ny:50\nPage:3\nh:60\nv:70\nSyncTeX result end\n";
+        let points = parse_synctex(output, Path::new("main.tex"), true).unwrap();
+        assert_eq!(points.len(), 3);
+        assert_eq!((points[0].page, points[0].x, points[0].y), (1, 81.5, 92.5));
+        assert_eq!((points[1].page, points[1].x, points[1].y), (2, 40.0, 50.0));
+        assert_eq!((points[2].page, points[2].x, points[2].y), (3, 60.0, 70.0));
+    }
 }
 
 fn short_windows_path(path: &Path) -> PathBuf {

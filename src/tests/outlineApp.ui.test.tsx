@@ -1,0 +1,150 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as bridge from '../bridge';
+import type { Artifact, UserSettings, Workspace } from '../bridge';
+
+vi.mock('../fixture', async (importOriginal) => ({ ...(await importOriginal<typeof import('../fixture')>()), fixtureEnabled: false }));
+vi.mock('../Editor', () => ({
+  Editor: ({ path, value, onChange, onForward, navigation }: { path: string; value: string; onChange: (value: string) => void; onForward: (line: number, column: number) => void; navigation?: { line: number; column: number; groupId?: string } | null }) =>
+    <div data-testid="source-editor" data-path={path} data-line={navigation?.line} data-column={navigation?.column} data-group={navigation?.groupId}><button onClick={() => onChange(`${value}\nUnsaved`)}>Edit source</button><button onClick={() => onForward(2, 1)}>Forward source</button></div>,
+}));
+vi.mock('../Preview', () => ({
+  Preview: ({ target, artifact, jump }: { target: string; artifact?: Artifact; jump?: { page: number; title?: string; candidates?: unknown[] } | null }) =>
+    <div data-testid={`${target}-preview`} data-artifact={artifact?.artifactId} data-page={jump?.page} data-title={jump?.title} data-candidates={jump?.candidates?.length}/> ,
+}));
+import { App } from '../App';
+
+const workspace: Workspace = {
+  workspaceId: 'fixture-ws', rootName: 'Fixture', rootPath: 'fixture', workspaceRevision: 1, candidates: ['main.tex'],
+  projectConfig: { schemaVersion: 1, mainDocument: 'main.tex', bibliographyFile: null, documentLanguage: 'auto', pdfProfile: { kind: 'latexmk', engine: 'pdflatex' }, htmlProfile: { kind: 'make4ht' }, customProfiles: [], outputDirectory: null },
+};
+const source = '\\documentclass{article}\n\\section{First}\nText\n\\section{Second}\nMore\n';
+const pdf = (id: string): Artifact => ({ artifactId: id, buildId: id, target: 'pdf', mimeType: 'application/pdf', dataBase64: 'AA==', stale: false, workspaceRevision: 1 });
+let settings: UserSettings;
+let artifact: Artifact;
+let listeners: Map<string, (value: unknown) => void>;
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  settings = structuredClone(bridge.defaultSettings);
+  settings.autoSave = false;
+  settings.previewMode = 'manual';
+  settings.workspaceSessions[workspace.workspaceId] = {
+    tabs: ['main.tex'], active: 'main.tex', splitTabs: [], splitActive: null,
+    groups: [
+      { id: 'source', tabs: [{ kind: 'source', path: 'main.tex' }], active: 'source:main.tex' },
+      { id: 'preview', tabs: [{ kind: 'pdf' }, { kind: 'html' }], active: 'html' },
+    ], activeGroup: 'source', groupSizes: [55, 45],
+  };
+  artifact = pdf('pdf-1');
+  listeners = new Map();
+  vi.spyOn(bridge, 'onNative').mockImplementation(async (name, handler) => { listeners.set(name, handler as (value: unknown) => void); return () => listeners.delete(name); });
+  vi.spyOn(bridge.api, 'getUserSettings').mockImplementation(async () => settings);
+  vi.spyOn(bridge.api, 'setUserSettings').mockImplementation(async (next) => { settings = next; return next; });
+  vi.spyOn(bridge.api, 'currentWorkspace').mockResolvedValue(workspace);
+  vi.spyOn(bridge.api, 'listRecentWorkspaces').mockResolvedValue({ workspaces: [] });
+  vi.spyOn(bridge.api, 'checkUpdate').mockResolvedValue({ available: false });
+  vi.spyOn(bridge.api, 'listThemes').mockResolvedValue({ themes: [], selectedTheme: null, fallback: false });
+  vi.spyOn(bridge.api, 'listTree').mockResolvedValue({ entries: [], nextCursor: null, workspaceRevision: 1 });
+  vi.spyOn(bridge.api, 'listRecovery').mockResolvedValue({ buffers: [] });
+  vi.spyOn(bridge.api, 'readDocument').mockResolvedValue({ path: 'main.tex', content: source, revision: 'r1', workspaceRevision: 1 });
+  vi.spyOn(bridge.api, 'lspOpenDocument').mockResolvedValue({ opened: true });
+  vi.spyOn(bridge.api, 'lspChangeDocument').mockResolvedValue({ changed: true });
+  vi.spyOn(bridge.api, 'storeRecovery').mockResolvedValue({ saved: true });
+  vi.spyOn(bridge.api, 'lspSetLanguage').mockResolvedValue({});
+  vi.spyOn(bridge.api, 'lspPoll').mockResolvedValue({ events: [], ready: true });
+  vi.spyOn(bridge.api, 'getArtifact').mockImplementation(async (_workspace, target) => target === 'pdf' ? artifact : null);
+  vi.spyOn(bridge.api, 'synctexForward').mockResolvedValue({ page: 3, x: 20, y: 40 });
+  vi.spyOn(bridge.api, 'synctexForwardCandidates').mockResolvedValue({ candidates: [{ page: 3, x: 20, y: 40 }] });
+  vi.spyOn(bridge, 'requestLsp').mockImplementation(async (_workspace, _server, method) => method === 'textDocument/documentSymbol' ? [
+    { name: 'First', kind: 2, range: { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } } },
+    { name: 'Second', kind: 2, range: { start: { line: 3, character: 0 }, end: { line: 3, character: 1 } } },
+  ] as never : [] as never);
+  vi.spyOn(bridge.api, 'saveDocument');
+  vi.spyOn(bridge.api, 'startBuild');
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function openOutline() {
+  render(<App/>);
+  await screen.findByTestId('source-editor');
+  fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
+  await screen.findByRole('treeitem', { name: 'Second' });
+}
+async function loadPdfAndReturnToHtml() {
+  fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+  await waitFor(() => expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-artifact', 'pdf-1'));
+  fireEvent.click(screen.getByRole('tab', { name: 'HTML' }));
+}
+
+describe('outline source and PDF navigation', () => {
+  it('jumps source and reveals the matching PDF in the other group without saving or building', async () => {
+    await openOutline();
+    await loadPdfAndReturnToHtml();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit source' }));
+    expect(screen.getByRole('tab', { name: /main\.tex.*Modified/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Second' }));
+    await waitFor(() => expect(screen.getByTestId('source-editor')).toHaveAttribute('data-line', '4'));
+    expect(screen.getByTestId('source-editor')).toHaveAttribute('data-column', '1');
+    expect(screen.getByTestId('source-editor')).toHaveAttribute('data-group', 'source');
+    await waitFor(() => expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-page', '3'));
+    expect(bridge.api.synctexForwardCandidates).toHaveBeenCalledWith('fixture-ws', 'main.tex', 4, 1, 'pdf-1');
+    expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-title', 'Second');
+    expect(screen.getByTestId('source-editor').closest('.workspace-group')).toHaveClass('focused-group');
+    expect(bridge.api.saveDocument).not.toHaveBeenCalled();
+    expect(bridge.api.startBuild).not.toHaveBeenCalled();
+  });
+
+  it('navigates the source without invoking SyncTeX when no PDF is loaded', async () => {
+    await openOutline();
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Second' }));
+    await waitFor(() => expect(screen.getByTestId('source-editor')).toHaveAttribute('data-line', '4'));
+    expect(bridge.api.synctexForward).not.toHaveBeenCalled();
+    expect(bridge.api.synctexForwardCandidates).not.toHaveBeenCalled();
+    expect(bridge.api.saveDocument).not.toHaveBeenCalled();
+    expect(bridge.api.startBuild).not.toHaveBeenCalled();
+  });
+
+  it('keeps source navigation if SyncTeX has no mapping', async () => {
+    vi.mocked(bridge.api.synctexForwardCandidates).mockResolvedValue(null);
+    await openOutline();
+    await loadPdfAndReturnToHtml();
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Second' }));
+    await waitFor(() => expect(screen.getByTestId('source-editor')).toHaveAttribute('data-line', '4'));
+    expect(await screen.findByText('SyncTeX unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-preview')).toBeNull();
+  });
+
+  it('does not reveal a PDF from an older artifact after it is replaced', async () => {
+    let finish!: (points: { candidates: { page: number; x: number; y: number }[] } | null) => void;
+    vi.mocked(bridge.api.synctexForwardCandidates).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await openOutline();
+    await loadPdfAndReturnToHtml();
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Second' }));
+    await waitFor(() => expect(finish).toBeDefined());
+    artifact = pdf('pdf-2');
+    const previousRequests = vi.mocked(bridge.api.getArtifact).mock.calls.length;
+    await act(async () => { listeners.get('artifactReady')?.({ workspaceId: 'fixture-ws', target: 'pdf' }); });
+    await waitFor(() => expect(vi.mocked(bridge.api.getArtifact).mock.calls.length).toBeGreaterThan(previousRequests));
+    await act(async () => finish({ candidates: [{ page: 2, x: 10, y: 10 }] }));
+    expect(screen.queryByTestId('pdf-preview')).toBeNull();
+    expect(screen.getByTestId('source-editor')).toHaveAttribute('data-line', '4');
+  });
+
+  it('does not let an earlier manual forward search override a later outline click', async () => {
+    let finishManual!: (point: { page: number; x: number; y: number } | null) => void;
+    let finishOutline!: (points: { candidates: { page: number; x: number; y: number }[] } | null) => void;
+    vi.mocked(bridge.api.synctexForward).mockImplementation(() => new Promise((resolve) => { finishManual = resolve; }));
+    vi.mocked(bridge.api.synctexForwardCandidates).mockImplementation(() => new Promise((resolve) => { finishOutline = resolve; }));
+    await openOutline();
+    await loadPdfAndReturnToHtml();
+    fireEvent.click(screen.getByRole('button', { name: 'Forward source' }));
+    await waitFor(() => expect(finishManual).toBeDefined());
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Second' }));
+    await waitFor(() => expect(finishOutline).toBeDefined());
+    await act(async () => finishOutline({ candidates: [{ page: 3, x: 20, y: 40 }] }));
+    await waitFor(() => expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-page', '3'));
+    await act(async () => finishManual({ page: 1, x: 5, y: 5 }));
+    expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-page', '3');
+  });
+});

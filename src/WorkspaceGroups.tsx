@@ -13,6 +13,7 @@ import type { Language } from "./i18n";
 import { t } from "./i18n";
 import { Editor } from "./Editor";
 import { Button, IconButton, Notice, Splitter, Tabs } from "./ui";
+import type { PdfJump } from "./outlineNavigation";
 
 const Preview = lazy(() =>
   import("./Preview").then((module) => ({ default: module.Preview })),
@@ -93,7 +94,10 @@ export function sourceGroupForPath(
   path: string,
   activeGroup: string,
 ): string | null {
+  const key = tabKey({ kind: "source", path });
   return (
+    groups.find((group) => group.id === activeGroup && group.active === key)?.id ??
+    groups.find((group) => group.active === key)?.id ??
     groups.find((group) =>
       group.tabs.some((tab) => tab.kind === "source" && tab.path === path),
     )?.id ??
@@ -103,6 +107,27 @@ export function sourceGroupForPath(
     groups[0]?.id ??
     null
   );
+}
+
+/** Reveal the built PDF beside, without replacing or focusing, the source group. */
+export function revealPdfBesideSource(
+  groups: EditorGroup[],
+  sizes: number[],
+  sourceGroup: string,
+  newGroupId: string,
+): { groups: EditorGroup[]; sizes: number[] } | null {
+  if (!groups.some((group) => group.id === sourceGroup)) return null;
+  const others = groups.filter((group) => group.id !== sourceGroup);
+  if (!others.length) {
+    return {
+      groups: [...groups, { id: newGroupId, tabs: [{ kind: "pdf" }], active: "pdf" }],
+      sizes: [50, 50],
+    };
+  }
+  const destination = others.find((group) => group.active === "pdf") ??
+    others.find((group) => group.tabs.some((tab) => tab.kind === "pdf")) ??
+    others.find((group) => group.active === "html") ?? others[0];
+  return { groups: addTab(groups, destination.id, { kind: "pdf" }), sizes };
 }
 
 export function moveTab(
@@ -161,8 +186,8 @@ type Props = {
   assetPreviews: Record<string, { mimeType: string; artifact: Artifact }>;
   assetErrors: Record<string, string>;
   onRetryAsset: (path: string) => void;
-  jump: { page: number; x: number; y: number } | null;
-  navigation: { path: string; line: number; column: number; id: number } | null;
+  jump: PdfJump | null;
+  navigation: { path: string; line: number; column: number; id: number; groupId?: string } | null;
   insertion?: { path: string; text: string; id: number } | null;
   onSourceSelect: (path: string) => void;
   onSourceClose: (path: string) => Promise<boolean>;
@@ -452,7 +477,7 @@ export function WorkspaceGroups(props: Props) {
                   onDefinition={props.onDefinition}
                   onError={props.onError}
                   keybindings={props.keybindings ?? {}}
-                  navigation={props.navigation}
+                  navigation={!props.navigation?.groupId || props.navigation.groupId === group.id ? props.navigation : null}
                   insertion={activeGroup === group.id ? props.insertion : null}
                 />
               ) : active?.kind === "asset" && active.path ? (

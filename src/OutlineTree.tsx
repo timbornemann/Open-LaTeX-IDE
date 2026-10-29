@@ -8,7 +8,7 @@ type Row = { id: string; node: OutlineSymbol; depth: number };
 export function OutlineTree({ nodes, language, onNavigate }: {
   nodes: OutlineSymbol[];
   language: Language;
-  onNavigate: (path: string, line: number, column: number) => void;
+  onNavigate: (path: string, line: number, column: number, title: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -53,7 +53,7 @@ export function OutlineTree({ nodes, language, onNavigate }: {
       <TreeRow label={row.node.name} depth={row.depth} selected={selected === row.id}
         directory={row.node.children.length > 0} expanded={!collapsed.has(row.id)} focused={index === focusedIndex}
         onFocus={() => setFocused(row.id)}
-        onClick={() => { setSelected(row.id); onNavigate(row.node.path, row.node.line, row.node.column); }}
+        onClick={() => { setSelected(row.id); onNavigate(row.node.path, row.node.line, row.node.column, row.node.name); }}
         onExpand={() => setCollapsed((before) => {
           const next = new Set(before);
           if (next.has(row.id)) next.delete(row.id); else next.add(row.id);

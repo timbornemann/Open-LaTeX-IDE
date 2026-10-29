@@ -517,7 +517,7 @@ export function useWorkspace(
   );
 
   const openDocument = useCallback(
-    async (path: string): Promise<"opened" | "binary" | "error"> => {
+    async (path: string, shouldActivate: () => boolean = () => true): Promise<"opened" | "binary" | "error"> => {
       const w = workspaceRef.current;
       if (!w) return "error";
       if (missingRecoveryPaths.current.has(path)) return "error";
@@ -527,7 +527,8 @@ export function useWorkspace(
           const data = await api.readDocument(w.workspaceId, path);
           if (
             workspaceRef.current?.workspaceId !== w.workspaceId ||
-            sessionEpoch.current !== epoch
+            sessionEpoch.current !== epoch ||
+            !shouldActivate()
           )
             return "error";
           if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(data.content))
@@ -553,7 +554,7 @@ export function useWorkspace(
           return "error";
         }
       }
-      if (sessionEpoch.current !== epoch) return "error";
+      if (sessionEpoch.current !== epoch || !shouldActivate()) return "error";
       setTabs((old) => (old.includes(path) ? old : [...old, path]));
       setActive(path);
       return "opened";

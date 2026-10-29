@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addTab, initialGroups, moveTab, preferredPreviewTarget, pruneUnavailableSources, sourceGroupForPath, tabKey } from '../WorkspaceGroups';
+import { addTab, initialGroups, moveTab, preferredPreviewTarget, pruneUnavailableSources, revealPdfBesideSource, sourceGroupForPath, tabKey } from '../WorkspaceGroups';
 import type { EditorGroup } from '../bridge';
 
 describe('workspace editor groups', () => {
@@ -37,6 +37,31 @@ describe('workspace editor groups', () => {
     const focused = addTab(groups, 'source', { kind: 'source', path: 'section.tex' });
     expect(focused[0].tabs).toHaveLength(1);
     expect(focused[1].active).toBe('pdf');
+  });
+
+  it('reveals PDF in a separate group while preserving the selected source', () => {
+    const groups: EditorGroup[] = [
+      { id: 'source', tabs: [{ kind: 'source', path: 'main.tex' }], active: 'source:main.tex' },
+      { id: 'preview', tabs: [{ kind: 'pdf' }, { kind: 'html' }], active: 'html' },
+    ];
+    const revealed = revealPdfBesideSource(groups, [60, 40], 'source', 'new')!;
+    expect(revealed.groups[0].active).toBe('source:main.tex');
+    expect(revealed.groups[1].active).toBe('pdf');
+    expect(revealed.sizes).toEqual([60, 40]);
+    expect(groups[1].active).toBe('html');
+  });
+
+  it('creates a second group when the built PDF shares the sole source group', () => {
+    const groups: EditorGroup[] = [
+      { id: 'source', tabs: [{ kind: 'source', path: 'main.tex' }, { kind: 'pdf' }], active: 'source:main.tex' },
+    ];
+    const revealed = revealPdfBesideSource(groups, [100], 'source', 'preview')!;
+    expect(revealed.groups).toEqual([groups[0], { id: 'preview', tabs: [{ kind: 'pdf' }], active: 'pdf' }]);
+    expect(revealed.sizes).toEqual([50, 50]);
+    const duplicateSource = [groups[0], { id: 'second', tabs: [{ kind: 'source' as const, path: 'main.tex' }], active: 'source:main.tex' }];
+    expect(sourceGroupForPath(duplicateSource, 'main.tex', 'second')).toBe('second');
+    const hiddenSource = [groups[0], { id: 'second', tabs: [{ kind: 'source' as const, path: 'main.tex' }, { kind: 'pdf' as const }], active: 'pdf' }];
+    expect(sourceGroupForPath(hiddenSource, 'main.tex', 'second')).toBe('source');
   });
 
   it('drops a missing restored source tab and activates its saved recovery in the same group', () => {

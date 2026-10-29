@@ -3384,6 +3384,34 @@ struct SyncForwardRequest {
     path: String,
     line: u32,
     column: u32,
+    expected_artifact_id: Option<String>,
+    #[serde(default)]
+    include_candidates: bool,
+}
+fn ensure_synctex_artifact(expected: Option<&str>, actual: Option<&str>) -> AppResult<()> {
+    if expected.is_some() && expected != actual {
+        Err(AppError::new("ARTIFACT_STALE", "PDF artifact changed"))
+    } else {
+        Ok(())
+    }
+}
+fn synctex_forward_value(
+    points: &[latex_services::SyncPoint],
+    include_candidates: bool,
+) -> Option<Value> {
+    if include_candidates {
+        let candidates: Vec<_> = points
+            .iter()
+            .filter(|p| p.page > 0 && p.x.is_finite() && p.y.is_finite())
+            .take(64)
+            .map(|p| json!({"page":p.page,"x":p.x,"y":p.y}))
+            .collect();
+        (!candidates.is_empty()).then(|| json!({"candidates":candidates}))
+    } else {
+        points
+            .first()
+            .map(|p| json!({"page":p.page,"x":p.x,"y":p.y}))
+    }
 }
 #[tauri::command]
 async fn synctex_forward(
@@ -3397,8 +3425,12 @@ async fn synctex_forward(
         .build_coordinator
         .last_good(&ws.root, latex_services::BuildTarget::Pdf)
         .ok_or_else(|| AppError::new("ARTIFACT_NOT_FOUND", "PDF"))?;
+    ensure_synctex_artifact(request.expected_artifact_id.as_deref(), Some(&artifact.id))?;
+    let expected_artifact_id = request.expected_artifact_id;
+    let include_candidates = request.include_candidates;
+    let workspace_root = ws.root.clone();
     let distribution = selected_distribution()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let points = latex_services::synctex_forward(
             &distribution,
             &artifact.path,
@@ -3407,12 +3439,20 @@ async fn synctex_forward(
             request.column,
         )
         .map_err(service_error)?;
-        Ok(points
-            .first()
-            .map(|p| json!({"page":p.page,"x":p.x,"y":p.y})))
+        Ok::<Option<Value>, AppError>(synctex_forward_value(&points, include_candidates))
     })
     .await
-    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?;
+    let current_artifact = state
+        .build_coordinator
+        .last_good(&workspace_root, latex_services::BuildTarget::Pdf);
+    ensure_synctex_artifact(
+        expected_artifact_id.as_deref(),
+        current_artifact
+            .as_ref()
+            .map(|artifact| artifact.id.as_str()),
+    )?;
+    result
 }
 
 #[derive(Deserialize)]
@@ -6340,6 +6380,45 @@ mod host_tests {
         );
         assert!(remap_moved_path("chapters-old/main.tex", "chapters", "sections").is_none());
     }
+    #[test]
+    fn synctex_artifact_guard_rejects_replaced_or_removed_pdf() {
+        assert!(super::ensure_synctex_artifact(Some("pdf-1"), Some("pdf-1")).is_ok());
+        assert_eq!(
+            super::ensure_synctex_artifact(Some("pdf-1"), Some("pdf-2"))
+                .unwrap_err()
+                .code,
+            "ARTIFACT_STALE"
+        );
+        assert_eq!(
+            super::ensure_synctex_artifact(Some("pdf-1"), None)
+                .unwrap_err()
+                .code,
+            "ARTIFACT_STALE"
+        );
+        assert!(super::ensure_synctex_artifact(None, Some("pdf-2")).is_ok());
+    }
+
+    #[test]
+    fn outline_synctex_candidates_are_bounded_and_manual_shape_is_preserved() {
+        let points: Vec<_> = (1..=80)
+            .map(|page| latex_services::SyncPoint {
+                file: "main.tex".into(),
+                line: 1,
+                column: 1,
+                page,
+                x: 20.0,
+                y: 40.0,
+            })
+            .collect();
+        let ordinary = super::synctex_forward_value(&points, false).unwrap();
+        assert_eq!(ordinary, serde_json::json!({"page":1,"x":20.0,"y":40.0}));
+        let outline = super::synctex_forward_value(&points, true).unwrap();
+        let candidates = outline["candidates"].as_array().unwrap();
+        assert_eq!(candidates.len(), 64);
+        assert_eq!(candidates[0]["page"], 1);
+        assert!(super::synctex_forward_value(&[], true).is_none());
+    }
+
     #[test]
     fn lsp_references_drop_outside_workspace_locations() {
         use super::{normalized_lsp_result, workspace::Workspaces};

@@ -567,13 +567,24 @@ export const api = {
     path: string,
     line: number,
     column: number,
+    expectedArtifactId?: string,
   ) =>
     call<{ page: number; x: number; y: number } | null>("synctex_forward", {
       workspaceId,
       path,
       line,
       column,
+      expectedArtifactId,
     }),
+  synctexForwardCandidates: (
+    workspaceId: string,
+    path: string,
+    line: number,
+    column: number,
+    expectedArtifactId: string,
+  ) => call<{ candidates: { page: number; x: number; y: number }[] } | null>("synctex_forward", {
+    workspaceId, path, line, column, expectedArtifactId, includeCandidates: true,
+  }),
   synctexInverse: (workspaceId: string, page: number, x: number, y: number) =>
     call<{ path: string; line: number; column: number } | null>(
       "synctex_inverse",

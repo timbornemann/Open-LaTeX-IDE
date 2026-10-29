@@ -18,7 +18,7 @@ describe('outline tree', () => {
     fireEvent.keyDown(chapter, { key: 'ArrowRight' });
     expect(section).toHaveFocus();
     fireEvent.keyDown(section, { key: 'Enter' });
-    expect(navigate).toHaveBeenCalledWith('main.tex', 5, 1);
+    expect(navigate).toHaveBeenCalledWith('main.tex', 5, 1, 'Section');
     fireEvent.keyDown(section, { key: 'ArrowLeft' });
     expect(chapter).toHaveFocus();
     fireEvent.keyDown(chapter, { key: 'ArrowLeft' });

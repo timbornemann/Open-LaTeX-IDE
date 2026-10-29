@@ -32,18 +32,18 @@ vi.mock("pdfjs-dist", () => ({
 
 import { Preview } from "../Preview";
 
-const document = (name: string) => ({
-  numPages: 1,
-  getPage: vi.fn(async () => ({
+const document = (name: string, numPages = 1) => ({
+  numPages,
+  getPage: vi.fn(async (_number: number) => ({
     getViewport: ({ scale }: { scale: number }) => {
       mocks.viewport(scale);
-      return { width: 100 * scale, height: 100 * scale };
+      return { width: 100 * scale, height: 100 * scale, convertToViewportPoint: (x: number, y: number) => [x, y] };
     },
     render: () => {
       mocks.rendered(name);
       return { promise: Promise.resolve(), cancel: vi.fn() };
     },
-    getTextContent: async () => ({ items: [] }),
+    getTextContent: async (): Promise<{ items: { str: string; transform: number[] }[] }> => ({ items: [] }),
   })),
 });
 const artifact = (id: string): Artifact => ({
@@ -272,6 +272,67 @@ describe("PDF replacement", () => {
       expect(mocks.inverse).toHaveBeenCalledWith("w", 1, 20, 30),
     );
     expect(onInverse).toHaveBeenCalledWith("chapters/intro.tex", 7, 3);
+  });
+
+  it("applies a multi-page jump after a newly revealed PDF finishes loading", async () => {
+    let finish!: (value: ReturnType<typeof document>) => void;
+    const pending = new Promise<ReturnType<typeof document>>((resolve) => { finish = resolve; });
+    const pdf = document("delayed", 5);
+    mocks.tasks.push({ promise: pending, destroy: vi.fn() });
+    const { container, getByText } = render(<Preview target="pdf" artifact={artifact("delayed")} workspaceId="w" language="en" jump={{ page: 4, x: 10, y: 20, artifactId: 'delayed', workspaceId: 'w' }} onError={vi.fn()} onInverse={vi.fn()}/>);
+    finish(pdf);
+    await waitFor(() => expect(pdf.getPage).toHaveBeenCalledWith(4));
+    await waitFor(() => expect(getByText('Page 4 / 5')).toBeInTheDocument());
+    await waitFor(() => expect(container.querySelector('.pdf-scroll')!.scrollTo).toHaveBeenCalled());
+  });
+
+  it("scrolls again for a repeated click and ignores a jump for another artifact", async () => {
+    mocks.tasks.push({ promise: Promise.resolve(document("repeat", 3)), destroy: vi.fn() });
+    const onError = vi.fn(), onInverse = vi.fn();
+    const jump = { page: 2, x: 30, y: 60, artifactId: 'repeat', workspaceId: 'w' };
+    const { container, rerender } = render(<Preview target="pdf" artifact={artifact("repeat")} workspaceId="w" language="en" jump={jump} onError={onError} onInverse={onInverse}/>);
+    const scroll = container.querySelector('.pdf-scroll')!;
+    await waitFor(() => expect(scroll.scrollTo).toHaveBeenCalled());
+    vi.mocked(scroll.scrollTo).mockClear();
+    rerender(<Preview target="pdf" artifact={artifact("repeat")} workspaceId="w" language="en" jump={{ ...jump }} onError={onError} onInverse={onInverse}/>);
+    await waitFor(() => expect(scroll.scrollTo).toHaveBeenCalled());
+    vi.mocked(scroll.scrollTo).mockClear();
+    rerender(<Preview target="pdf" artifact={artifact("repeat")} workspaceId="w" language="en" jump={{ ...jump, artifactId: 'different' }} onError={onError} onInverse={onInverse}/>);
+    await waitFor(() => expect(container.querySelector('.synctex-marker')).toBeNull());
+    expect(scroll.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("uses nearby PDF heading text to choose among SyncTeX pages", async () => {
+    const pdf = document('candidates', 2);
+    const getPage = pdf.getPage.getMockImplementation()!;
+    pdf.getPage.mockImplementation(async (number) => {
+      const result = await getPage(number);
+      return { ...result, getTextContent: async () => ({ items: [{ str: 'Heading', transform: [1, 0, 0, 1, 90, number === 1 ? 300 : 74] }] }) };
+    });
+    mocks.tasks.push({ promise: Promise.resolve(pdf), destroy: vi.fn() });
+    const { getByText, container } = render(<Preview target="pdf" artifact={artifact('candidates')} workspaceId="w" language="en" jump={{ page: 1, x: 54, y: 115, artifactId: 'candidates', title: 'Heading', candidates: [{ page: 1, x: 54, y: 115 }, { page: 2, x: 92, y: 74 }] }} onError={vi.fn()} onInverse={vi.fn()}/>);
+    await waitFor(() => expect(getByText('Page 2 / 2')).toBeInTheDocument());
+    await waitFor(() => expect(container.querySelector('.pdf-scroll')!.scrollTo).toHaveBeenCalled());
+  });
+
+  it("does not apply a pending title search after newer navigation invalidates it", async () => {
+    let finish!: (value: { items: { str: string; transform: number[] }[] }) => void;
+    const pending = new Promise<{ items: { str: string; transform: number[] }[] }>((resolve) => { finish = resolve; });
+    let active = true;
+    const pdf = document('canceled', 2);
+    const getPage = pdf.getPage.getMockImplementation()!;
+    const secondText = vi.fn(() => pending);
+    pdf.getPage.mockImplementation(async (number) => {
+      const result = await getPage(number);
+      return number === 2 ? { ...result, getTextContent: secondText } : result;
+    });
+    mocks.tasks.push({ promise: Promise.resolve(pdf), destroy: vi.fn() });
+    const { container } = render(<Preview target="pdf" artifact={artifact('canceled')} workspaceId="w" language="en" jump={{ page: 1, x: 1, y: 1, artifactId: 'canceled', title: 'Heading', candidates: [{ page: 1, x: 1, y: 1 }, { page: 2, x: 92, y: 74 }], isCurrent: () => active }} onError={vi.fn()} onInverse={vi.fn()}/>);
+    await waitFor(() => expect(secondText).toHaveBeenCalled());
+    active = false;
+    finish({ items: [{ str: 'Heading', transform: [1, 0, 0, 1, 90, 74] }] });
+    await waitFor(() => expect(container.querySelector('.synctex-marker')).toBeNull());
+    expect(container.querySelector('.pdf-scroll')!.scrollTo).not.toHaveBeenCalled();
   });
 
   it("keeps text geometry at the canvas CSS scale when WebView zoom raises devicePixelRatio", async () => {

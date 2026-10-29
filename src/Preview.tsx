@@ -5,6 +5,8 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "./pdfTextLayer.css";
 import { Button, IconButton, Notice, Select, TextField } from "./ui";
 import { api, type Artifact, type BuildTarget } from "./bridge";
+import type { PdfJump, PdfPoint } from "./outlineNavigation";
+import { chooseOutlinePdfPoint } from "./outlinePdfMatch";
 import type { Language } from "./i18n";
 import { t } from "./i18n";
 import { sanitizeHtmlPage, searchHtmlPages } from "./htmlPreview";
@@ -85,7 +87,7 @@ export function Preview({
   artifact?: Artifact;
   workspaceId: string;
   language: Language;
-  jump?: { page: number; x: number; y: number } | null;
+  jump?: PdfJump | null;
   projectAsset?: boolean;
   onError: (text: string) => void;
   onInverse: (path: string, line: number, column: number) => void;
@@ -96,6 +98,8 @@ export function Preview({
   const pdf = useRef<pdfjs.PDFDocumentProxy | null>(null);
   const activeTask = useRef<pdfjs.PDFDocumentLoadingTask | null>(null);
   const [documentVersion, setDocumentVersion] = useState(0);
+  const [loadedArtifactId, setLoadedArtifactId] = useState<string | null>(null);
+  const [resolvedJump, setResolvedJump] = useState<{ jump: PdfJump; point: PdfPoint } | null>(null);
   const [page, setPage] = useState(1);
   const [pageDraft, setPageDraft] = useState("1");
   const [pages, setPages] = useState(0);
@@ -140,6 +144,10 @@ export function Preview({
         : "",
     [target, artifact?.artifactId, htmlPage, query],
   );
+  const currentJump = target === "pdf" && artifact?.artifactId === loadedArtifactId &&
+    (!jump?.artifactId || jump.artifactId === artifact?.artifactId) &&
+    (!jump?.workspaceId || jump.workspaceId === workspaceId) ? jump : null;
+  const selectedJump = currentJump && resolvedJump?.jump === currentJump && (!currentJump.isCurrent || currentJump.isCurrent()) ? resolvedJump.point : null;
 
   useEffect(() => {
     if (target !== "pdf" || !artifact || !scrollHost.current) return;
@@ -173,6 +181,7 @@ export function Preview({
         const previous = activeTask.current;
         pdf.current = document;
         activeTask.current = task;
+        setLoadedArtifactId(artifact.artifactId);
         setPages(document.numPages);
         setPage(1);
         setPageDraft("1");
@@ -187,6 +196,16 @@ export function Preview({
       if (activeTask.current !== task) void task.destroy();
     };
   }, [artifact?.artifactId, target, onError]);
+
+  useEffect(() => {
+    const document = pdf.current;
+    if (!currentJump || !document) return;
+    let active = true;
+    const current = () => active && (!currentJump.isCurrent || currentJump.isCurrent());
+    void chooseOutlinePdfPoint(document, currentJump.candidates ?? [currentJump], currentJump.title ?? "", current)
+      .then((point) => { if (point && current()) setResolvedJump({ jump: currentJump, point }); });
+    return () => { active = false; };
+  }, [currentJump, documentVersion]);
 
   useEffect(() => {
     const pdfDocument = pdf.current;
@@ -252,8 +271,8 @@ export function Preview({
         await textLayer.render();
         renderScaleRef.current = scale;
         setRenderScale(scale);
-        if (jump?.page === page) {
-          const point = { x: jump.x * scale, y: jump.y * scale };
+        if (selectedJump?.page === page && (!currentJump?.isCurrent || currentJump.isCurrent())) {
+          const point = { x: selectedJump.x * scale, y: selectedJump.y * scale };
           setMarker(point);
           scrollHost.current?.scrollTo({
             top: Math.max(0, point.y - 80),
@@ -281,7 +300,8 @@ export function Preview({
     viewSize.height,
     target,
     query,
-    jump,
+    currentJump,
+    selectedJump,
     onError,
   ]);
 
@@ -336,8 +356,9 @@ export function Preview({
   }
 
   useEffect(() => {
-    if (jump && target === "pdf") setPage(jump.page);
-  }, [jump, target]);
+    if (selectedJump && pdf.current && selectedJump.page >= 1 && selectedJump.page <= pdf.current.numPages)
+      setPage(selectedJump.page);
+  }, [selectedJump, documentVersion]);
   async function inverse(event: React.MouseEvent<HTMLDivElement>) {
     if (projectAsset) return;
     const rect = event.currentTarget.getBoundingClientRect();

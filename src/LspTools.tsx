@@ -17,6 +17,7 @@ export type LspToolsProps = {
   content?: string;
   documentDirty?: boolean;
   onNavigate: (path: string, line: number, column: number) => void;
+  onOutlineNavigate?: (path: string, line: number, column: number, title: string) => void;
   onReview: (changes: ReviewedChange[], title: string) => void;
   onError: (message: string) => void;
 };
@@ -26,7 +27,7 @@ type ServiceState = 'starting' | 'ready' | 'unavailable';
 type ServiceStatus = { state: ServiceState; generation: number };
 type OutlineState = { documentScope: string; scope: string; state: 'loading' | 'ready' | 'error'; nodes: OutlineSymbol[]; truncated: boolean };
 
-export function LspTools({ workspaceId, path, language, position, diagnostics = [], lspVersion, content = '', documentDirty, onNavigate, onReview, onError }: LspToolsProps) {
+export function LspTools({ workspaceId, path, language, position, diagnostics = [], lspVersion, content = '', documentDirty, onNavigate, onOutlineNavigate, onReview, onError }: LspToolsProps) {
   const [states, setStates] = useState<Record<Service, ServiceStatus>>({ texlab: { state: 'starting', generation: 0 }, ltex: { state: 'starting', generation: 0 } });
   const serviceEvents = useRef<Record<Service, number>>({ texlab: 0, ltex: 0 });
   const [outline, setOutline] = useState<OutlineState>({ documentScope: '', scope: '', state: 'loading', nodes: [], truncated: false });
@@ -146,7 +147,7 @@ export function LspTools({ workspaceId, path, language, position, diagnostics = 
     </div>
     {notice && <Notice kind="error">{notice}</Notice>}
     <section aria-label={t(language, 'outline')} aria-busy={outlineWaiting}><h3>{t(language, 'outline')}</h3>
-      {showTree && <OutlineTree key={`${workspaceId}:${path}`} nodes={outline.nodes} language={language} onNavigate={onNavigate}/>}
+      {showTree && <OutlineTree key={`${workspaceId}:${path}`} nodes={outline.nodes} language={language} onNavigate={(path, line, column, title) => onOutlineNavigate ? onOutlineNavigate(path, line, column, title) : onNavigate(path, line, column)}/>}
       {outlineUnavailable ? <Notice kind="error">{t(language, 'serviceUnavailable')}</Notice>
         : !Number.isSafeInteger(lspVersion) ? <Notice>{t(language, 'outlineDocumentUnavailable')}</Notice>
         : outlineWaiting ? <Notice>{t(language, showTree ? 'outlineUpdating' : 'outlineLoading')}</Notice>

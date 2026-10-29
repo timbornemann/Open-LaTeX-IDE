@@ -48,6 +48,7 @@ import {
   initialGroups,
   preferredPreviewTarget,
   pruneUnavailableSources,
+  revealPdfBesideSource,
   sourceGroupForPath,
   tabKey,
 } from "./WorkspaceGroups";
@@ -80,6 +81,7 @@ import { installWithFinalFlush } from "./updateFlow";
 import { LspTools } from "./LspTools";
 import { OutlineTree } from "./OutlineTree";
 import type { OutlineSymbol } from "./lspActions";
+import { OutlineNavigation, type PdfJump } from "./outlineNavigation";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette } from "./CommandPalette";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -178,16 +180,13 @@ export function App() {
   const [workSplit, setWorkSplit] = useState(55);
   const [panelHeight, setPanelHeight] = useState(72);
   const [rightTab, setRightTab] = useState<BuildTarget>("pdf");
-  const [pdfJump, setPdfJump] = useState<{
-    page: number;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [pdfJump, setPdfJump] = useState<PdfJump | null>(null);
   const [navigation, setNavigation] = useState<{
     path: string;
     line: number;
     column: number;
     id: number;
+    groupId?: string;
   } | null>(null);
   const [insertion, setInsertion] = useState<{
     path: string;
@@ -211,6 +210,10 @@ export function App() {
   const activeGroupRef = useRef(activeGroup);
   activeGroupRef.current = activeGroup;
   const [groupSizes, setGroupSizes] = useState([55, 45]);
+  const groupSizesRef = useRef(groupSizes);
+  groupSizesRef.current = groupSizes;
+  const outlineNavigation = useRef<OutlineNavigation | null>(null);
+  useEffect(() => () => { outlineNavigation.current?.cancel(); }, []);
   const [search, setSearch] = useState("");
   const [replace, setReplace] = useState("");
   const [results, setResults] = useState<
@@ -954,10 +957,11 @@ export function App() {
       requestedFileIds.current.delete(intent.requestId);
     }
   }
-  async function openSource(path: string): Promise<boolean> {
+  async function openSource(path: string, shouldActivate?: () => boolean): Promise<boolean> {
+    if (!shouldActivate) { outlineNavigation.current?.cancel(); setPdfJump(null); }
     const workspaceId = modelRef.current.workspace?.workspaceId;
-    const outcome = await modelRef.current.openDocument(path);
-    if (modelRef.current.workspace?.workspaceId !== workspaceId) return false;
+    const outcome = await modelRef.current.openDocument(path, shouldActivate);
+    if (modelRef.current.workspace?.workspaceId !== workspaceId || (shouldActivate && !shouldActivate())) return false;
     if (outcome === "binary") {
       return openAsset(path);
     }
@@ -969,6 +973,7 @@ export function App() {
     if (!next.some((group) => group.id === destination && group.tabs.some((tab) => tab.kind === "source" && tab.path === path))) return false;
     groupsRef.current = next;
     setGroups(next);
+    activeGroupRef.current = destination;
     setActiveGroup(destination);
     return true;
   }
@@ -1256,24 +1261,71 @@ export function App() {
   }
   async function forward(path: string, line: number, column: number) {
     if (!w) return;
+    const request = outlineNavigation.current?.cancel();
+    setPdfJump(null);
+    const workspaceId = w.workspaceId;
+    const artifactId = modelRef.current.artifacts.pdf?.artifactId;
+    const current = () => request !== undefined && outlineNavigation.current?.isCurrent(request) &&
+      modelRef.current.workspace?.workspaceId === workspaceId && modelRef.current.artifacts.pdf?.artifactId === artifactId;
     try {
-      const point = await api.synctexForward(w.workspaceId, path, line, column);
+      const point = await api.synctexForward(workspaceId, path, line, column, artifactId);
+      if (!current()) return;
       if (point) {
         setRightTab("pdf");
         model.setPreviewTarget("pdf");
-        setPdfJump(point);
+        setPdfJump({ ...point, workspaceId, artifactId });
       } else report(t(language, "syncUnavailable"));
     } catch (error) {
-      report(displayAppError(error, language, "syncUnavailable"));
+      if (current() && asAppError(error).code !== "ARTIFACT_STALE") report(displayAppError(error, language, "syncUnavailable"));
     }
   }
   async function inverse(path: string, line: number, column: number) {
-    await openSource(path);
-    setNavigation({ path, line, column, id: Date.now() });
+    await navigateSource(path, line, column);
   }
   async function definition(path: string, line: number, column: number) {
-    await openSource(path);
-    setNavigation({ path, line, column, id: Date.now() });
+    await navigateSource(path, line, column);
+  }
+  async function navigateSource(path: string, line: number, column: number) {
+    const request = outlineNavigation.current?.cancel();
+    setPdfJump(null);
+    const current = () => request !== undefined && outlineNavigation.current?.isCurrent(request) === true;
+    if (await openSource(path, current) && current())
+      setNavigation({ path, line, column, id: request!, groupId: activeGroupRef.current });
+  }
+  if (!outlineNavigation.current) {
+    outlineNavigation.current = new OutlineNavigation({
+      scope: () => {
+        const workspace = modelRef.current.workspace;
+        return workspace ? { workspaceId: workspace.workspaceId, session: startupSequence.current, artifactId: modelRef.current.artifacts.pdf?.artifactId } : null;
+      },
+      openSource: async (path, isCurrent) => (await openSource(path, isCurrent)) ? activeGroupRef.current : null,
+      showSource: (location, groupId, id) => {
+        setPdfJump(null);
+        setNavigation({ path: location.path, line: location.line, column: location.column, groupId, id });
+      },
+      sourceIsActive: (path, groupId) => activeGroupRef.current === groupId && groupsRef.current.some((group) => group.id === groupId && group.active === tabKey({ kind: "source", path })),
+      forward: async (scope, location) => {
+        const response = await api.synctexForwardCandidates(scope.workspaceId, location.path, location.line, location.column, scope.artifactId!);
+        return Array.isArray(response?.candidates) ? response.candidates.filter((point) => Number.isSafeInteger(point.page) && point.page > 0 && Number.isFinite(point.x) && Number.isFinite(point.y)).slice(0, 64) : [];
+      },
+      showPdf: (points, scope, sourceGroup, location, isCurrent) => {
+        const next = revealPdfBesideSource(groupsRef.current, groupSizesRef.current, sourceGroup, `group-${crypto.randomUUID()}`);
+        if (!next) return;
+        groupsRef.current = next.groups;
+        groupSizesRef.current = next.sizes;
+        setGroups(next.groups);
+        setGroupSizes(next.sizes);
+        if (next.sizes.length === 2) setWorkSplit(next.sizes[0]);
+        setRightTab("pdf");
+        modelRef.current.setPreviewTarget("pdf");
+        setPdfJump({ ...points[0], candidates: points, title: location.title, workspaceId: scope.workspaceId, artifactId: scope.artifactId, isCurrent });
+      },
+      unavailable: (error) => {
+        if (error && asAppError(error).code === "ARTIFACT_STALE") return;
+        report(error ? displayAppError(error, settingsRef.current.language, "syncUnavailable") : t(settingsRef.current.language, "syncUnavailable"));
+      },
+      sourceError: (error) => report(displayAppError(error, settingsRef.current.language)),
+    });
   }
   async function openAsset(path: string): Promise<boolean> {
     if (!modelRef.current.workspace) return false;
@@ -1909,7 +1961,7 @@ export function App() {
                           content={activeDocument?.content ?? ""}
                           language={language}
                           path={model.active ?? ""}
-                          onNavigate={(path, line, column) => void definition(path, line, column)}
+                          onNavigate={(path, line, column, title) => void outlineNavigation.current?.navigate({ path, line, column, title })}
                         />
                       ) : model.active ? (
                         <LspTools
@@ -1923,6 +1975,9 @@ export function App() {
                           documentDirty={Boolean(activeDocument?.dirty)}
                           onNavigate={(path, line, column) =>
                             void definition(path, line, column)
+                          }
+                          onOutlineNavigate={(path, line, column, title) =>
+                            void outlineNavigation.current?.navigate({ path, line, column, title })
                           }
                           onReview={(changes, title) =>
                             model.setReview({
@@ -1953,6 +2008,13 @@ export function App() {
                     activeGroup={activeGroup}
                     groupSizes={groupSizes}
                     onLayout={(nextGroups, nextActive, nextSizes) => {
+                      if (nextActive !== activeGroupRef.current || nextGroups.some((group) => groupsRef.current.find((old) => old.id === group.id)?.active !== group.active)) {
+                        outlineNavigation.current?.cancel();
+                        setPdfJump(null);
+                      }
+                      groupsRef.current = nextGroups;
+                      activeGroupRef.current = nextActive;
+                      groupSizesRef.current = nextSizes;
                       setGroups(nextGroups);
                       setActiveGroup(nextActive);
                       setGroupSizes(nextSizes);
@@ -1971,7 +2033,7 @@ export function App() {
                         return next;
                       })
                     }
-                    jump={pdfJump}
+                    jump={pdfJump && (!pdfJump.workspaceId || pdfJump.workspaceId === w.workspaceId) && (!pdfJump.artifactId || pdfJump.artifactId === model.artifacts.pdf?.artifactId) ? pdfJump : null}
                     navigation={navigation}
                     insertion={insertion}
                     onSelection={setSelectedText}
@@ -2884,7 +2946,7 @@ function Outline({
   content: string;
   language: Language;
   path: string;
-  onNavigate: (path: string, line: number, column: number) => void;
+  onNavigate: (path: string, line: number, column: number, title: string) => void;
 }) {
   const levels = ["part", "chapter", "section", "subsection", "subsubsection"];
   const headings: OutlineSymbol[] = [];
