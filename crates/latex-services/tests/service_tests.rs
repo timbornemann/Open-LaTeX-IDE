@@ -763,6 +763,117 @@ fn pinned_texlab_responds_to_initialize() {
 
 #[cfg(windows)]
 #[test]
+fn pinned_texlab_returns_hierarchy_for_the_synchronized_unsaved_revision() {
+    let executable = Path::new("../../sidecars-cache/prepared/TexLab/texlab.exe");
+    if !executable.is_file() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let disk = "\\documentclass{article}\n\\begin{document}\n\\section{Old}\n\\end{document}\n";
+    let changed = "\\documentclass{article}\n\\begin{document}\n\\section{Current}\n\\label{sec:current}\n\\subsection{Child}\n\\begin{enumerate}\n\\item One\n\\end{enumerate}\n\\end{document}\n";
+    fs::write(dir.path().join("main.tex"), disk).unwrap();
+    let mut session = LspSession::new(LanguageServer::Texlab, executable, dir.path()).unwrap();
+    session.start().unwrap();
+    session
+        .did_open(Path::new("main.tex"), "latex", disk, 1)
+        .unwrap();
+    assert_eq!(
+        session
+            .ensure_document_version(Path::new("main.tex"), 1)
+            .unwrap_err()
+            .code,
+        "LSP_DOCUMENT_NOT_SYNCHRONIZED"
+    );
+    let start = std::time::Instant::now();
+    while session
+        .ensure_document_version(Path::new("main.tex"), 1)
+        .is_err()
+        && start.elapsed().as_secs() < 10
+    {
+        session.poll().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    session
+        .ensure_document_version(Path::new("main.tex"), 1)
+        .unwrap();
+    assert!(session
+        .ensure_document_version(Path::new("main.tex"), 2)
+        .is_err());
+    session
+        .did_change(Path::new("main.tex"), changed, 2)
+        .unwrap();
+    assert!(session
+        .ensure_document_version(Path::new("main.tex"), 1)
+        .is_err());
+    let start = std::time::Instant::now();
+    while session
+        .ensure_document_version(Path::new("main.tex"), 2)
+        .is_err()
+        && start.elapsed().as_secs() < 10
+    {
+        session.poll().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    session
+        .ensure_document_version(Path::new("main.tex"), 2)
+        .unwrap();
+    let uri = format!(
+        "file:///{}",
+        dir.path()
+            .join("main.tex")
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    );
+    let id = session
+        .request(
+            "textDocument/documentSymbol",
+            json!({"textDocument":{"uri":uri}}),
+        )
+        .unwrap();
+    let start = std::time::Instant::now();
+    let mut result = None;
+    while result.is_none() && start.elapsed().as_secs() < 10 {
+        for event in session.poll().unwrap() {
+            if let LspEvent::Response {
+                id: response_id,
+                result: value,
+                error,
+                ..
+            } = event
+            {
+                if response_id == id {
+                    assert!(error.is_none(), "TexLab symbol error: {error:?}");
+                    result = value;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let result = result.expect("TexLab did not return document symbols");
+    let section = result
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == "Current")
+        .expect("missing unsaved section");
+    assert_eq!(section["kind"], 2);
+    assert_eq!(section["range"]["start"]["line"], 2);
+    assert_eq!(section["selectionRange"]["start"]["line"], 3);
+    assert!(section["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|child| child["name"] == "Child"));
+    assert!(!result.to_string().contains("Old"));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("main.tex")).unwrap(),
+        disk
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn pinned_ltex_responds_to_initialize() {
     let executable = Path::new(
         "../../sidecars-cache/prepared/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat",

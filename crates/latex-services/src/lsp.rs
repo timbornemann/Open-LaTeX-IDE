@@ -390,7 +390,7 @@ impl LspSession {
         let id = self.next_id;
         self.next_id += 1;
         self.initializing = Some(id);
-        self.supervisor.send(&json!({"jsonrpc":"2.0","id":id,"method":"initialize","params":{"processId":null,"rootUri":path_uri(&self.workspace),"capabilities":{"textDocument":{"publishDiagnostics":{},"completion":{}}}}}))
+        self.supervisor.send(&json!({"jsonrpc":"2.0","id":id,"method":"initialize","params":{"processId":null,"rootUri":path_uri(&self.workspace),"capabilities":{"textDocument":{"publishDiagnostics":{},"completion":{},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}}}}))
     }
     pub fn did_open(
         &mut self,
@@ -508,6 +508,23 @@ impl LspSession {
             .send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
         self.pending.insert(id, method.into());
         Ok(id)
+    }
+    /// Prevent a document-scoped request from observing an older queued edit or replay.
+    pub fn ensure_document_version(
+        &self,
+        relative_path: &Path,
+        version: i64,
+    ) -> Result<(), ServiceError> {
+        let current = self.documents.get(relative_path).map(|doc| doc.version);
+        let sent = self.sent_versions.get(relative_path).copied();
+        if self.ready && current == Some(version) && sent == Some(version) {
+            Ok(())
+        } else {
+            Err(ServiceError::new(
+                "LSP_DOCUMENT_NOT_SYNCHRONIZED",
+                "The requested document version has not been sent to the language server",
+            ))
+        }
     }
     pub fn poll(&mut self) -> Result<Vec<LspEvent>, ServiceError> {
         let mut events = Vec::new();

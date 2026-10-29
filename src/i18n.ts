@@ -561,6 +561,13 @@ const workflowEn = {
   reviewCodeAction: "Review quick fix",
   serviceStarting: "Starting language service",
   serviceUnavailable: "Language service unavailable",
+  outlineLoading: "Loading outline…",
+  outlineUpdating: "Updating outline…",
+  outlineDocumentUnavailable: "The document is not ready for an outline.",
+  outlineEmpty: "No sections, figures, or tables found in this file.",
+  outlineEmptyBib: "No bibliography entries found in this file.",
+  outlineFailed: "The outline could not be loaded. Try again.",
+  outlineTruncated: "Only the first part of the outline is shown.",
 } as const;
 const workflowDe: Record<keyof typeof workflowEn, string> = {
   saveBeforeCitation:
@@ -660,6 +667,13 @@ const workflowDe: Record<keyof typeof workflowEn, string> = {
   reviewCodeAction: "Schnellkorrektur prüfen",
   serviceStarting: "Sprachdienst wird gestartet",
   serviceUnavailable: "Sprachdienst nicht verfügbar",
+  outlineLoading: "Gliederung wird geladen…",
+  outlineUpdating: "Gliederung wird aktualisiert…",
+  outlineDocumentUnavailable: "Das Dokument ist noch nicht für eine Gliederung bereit.",
+  outlineEmpty: "Keine Abschnitte, Abbildungen oder Tabellen in dieser Datei gefunden.",
+  outlineEmptyBib: "Keine Literaturverzeichniseinträge in dieser Datei gefunden.",
+  outlineFailed: "Die Gliederung konnte nicht geladen werden. Versuche es erneut.",
+  outlineTruncated: "Es wird nur der erste Teil der Gliederung angezeigt.",
 };
 const sessionEn = {
   fileMenu: "File",

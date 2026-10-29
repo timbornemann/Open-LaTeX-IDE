@@ -419,12 +419,22 @@ export function TreeRow({
         paddingInlineStart: `calc(var(--space-2) + ${depth} * var(--space-4))`,
       }}
     >
-      <span className="tree-disclosure" aria-hidden="true">
+      <span
+        className="tree-disclosure"
+        aria-hidden="true"
+        onClick={(event) => {
+          if (directory && onExpand) {
+            event.stopPropagation();
+            onExpand();
+          }
+        }}
+      >
         {directory ? (expanded ? "▾" : "▸") : "·"}
       </span>
       <button
         className="tree-label"
         role="treeitem"
+        aria-level={depth + 1}
         aria-selected={selected}
         aria-expanded={directory ? !!expanded : undefined}
         tabIndex={focused ? 0 : -1}

@@ -24,6 +24,8 @@ The app detects files containing `\documentclass` as possible main documents. Ch
 
 Open source files from the tree and use editor groups to keep source, PDF, or HTML visible side by side. The tree hides generated files under `.open-latex-ide/build/` by default. Project search streams matches and shows when its result or scan cap was reached; narrow the query if the result is partial.
 
+Select **Outline/Gliederung** in the activity rail to see the active file's sections and figures or tables, or entries in a bibliography. The outline loads automatically and updates after edits, including unsaved text. Select a row to jump to its source; use the disclosure markers or arrow keys to expand and collapse sections. If TexLab finds no sections, the outline can show titled list items, including simple one-argument commands defined in the same file to create an item. Complex macros may not be recognized; very large scans show when the result is partial. If the language service is unavailable, use **Restart TexLab** in the panel.
+
 ## Edit, build, and preview
 
 Auto-save is on by default. The default preview mode builds after 1.2 seconds without typing. Settings also offer build on save, a timed interval, or manual-only builds. When auto-save is off, unsaved editor text is not compiled silently. Use the PDF or HTML build action to build manually at any time.

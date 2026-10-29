@@ -97,6 +97,8 @@ Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `di
 
 Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
 
+The outline uses the shared tree row to show the active document's recognized hierarchy. If there are no recognized section headings, titled list entries may form the hierarchy instead of generic list-item labels. Rows navigate to source, and disclosure controls expand or collapse children. Arrow keys, Home, and End move within the tree; Enter or Space navigates. Loading, updating, empty, unavailable, error, and partial-result states are localized. During a same-document refresh, the existing tree remains visible and retains focus and expansion state; a different document never displays the previous file's symbols.
+
 The missing-package dialog composes Dialog, Button, and Notice. It first reports that the main document is being checked, then lists each exact resolved package ID from the bounded scan in one review with one **Install all** action. During installation it shows the current package number and count, the current ID, bounded output, and Cancel. A failed or canceled batch returns to a review before retry. Unresolved files and unchecked dependencies receive separate explanations; manual instructions appear when installation is unavailable, disallowed, or failed. The dialog keeps focus and state while a backend command is pending.
 
 ## Themes

@@ -78,6 +78,8 @@ import { defaultKeybindings, matchesShortcut } from "./keybindings";
 import { replaceSearchMatches } from "./searchReplace";
 import { installWithFinalFlush } from "./updateFlow";
 import { LspTools } from "./LspTools";
+import { OutlineTree } from "./OutlineTree";
+import type { OutlineSymbol } from "./lspActions";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette } from "./CommandPalette";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -1906,6 +1908,8 @@ export function App() {
                         <Outline
                           content={activeDocument?.content ?? ""}
                           language={language}
+                          path={model.active ?? ""}
+                          onNavigate={(path, line, column) => void definition(path, line, column)}
                         />
                       ) : model.active ? (
                         <LspTools
@@ -1915,6 +1919,7 @@ export function App() {
                           position={cursor}
                           diagnostics={model.diagnostics}
                           lspVersion={model.lspVersion(model.active)}
+                          content={activeDocument?.content ?? ""}
                           documentDirty={Boolean(activeDocument?.dirty)}
                           onNavigate={(path, line, column) =>
                             void definition(path, line, column)
@@ -2873,28 +2878,29 @@ export function App() {
 function Outline({
   content,
   language,
+  path,
+  onNavigate,
 }: {
   content: string;
   language: Language;
+  path: string;
+  onNavigate: (path: string, line: number, column: number) => void;
 }) {
-  const headings = [
-    ...content.matchAll(
-      /\\(part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}/g,
-    ),
-  ].map((match) => ({ level: match[1], title: match[2] }));
+  const levels = ["part", "chapter", "section", "subsection", "subsubsection"];
+  const headings: OutlineSymbol[] = [];
+  const parents: { level: number; node: OutlineSymbol }[] = [];
+  for (const match of content.matchAll(/\\(part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}/g)) {
+    const level = levels.indexOf(match[1]);
+    const lines = content.slice(0, match.index).split("\n");
+    const node: OutlineSymbol = { name: match[2], path, line: lines.length, column: lines[lines.length - 1].length + 1, children: [] };
+    while (parents.length && parents[parents.length - 1].level >= level) parents.pop();
+    (parents.at(-1)?.node.children ?? headings).push(node);
+    parents.push({ level, node });
+  }
   return (
     <div className="outline">
       {headings.length ? (
-        headings.map((heading, index) => (
-          <div
-            key={index}
-            style={{
-              paddingInlineStart: heading.level.startsWith("sub") ? 24 : 8,
-            }}
-          >
-            {heading.title}
-          </div>
-        ))
+        <OutlineTree nodes={headings} language={language} onNavigate={onNavigate} />
       ) : (
         <p>{t(language, "noOutline")}</p>
       )}

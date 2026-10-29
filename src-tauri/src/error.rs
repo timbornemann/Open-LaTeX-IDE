@@ -19,9 +19,22 @@ impl AppError {
             detail: Some(detail.into()),
             retryable: matches!(
                 code,
-                "EXTERNAL_CHANGE" | "BUILD_FAILED" | "ZOTERO_UNAVAILABLE"
+                "EXTERNAL_CHANGE"
+                    | "BUILD_FAILED"
+                    | "ZOTERO_UNAVAILABLE"
+                    | "LSP_DOCUMENT_NOT_SYNCHRONIZED"
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppError;
+
+    #[test]
+    fn unsynchronized_language_document_is_retryable() {
+        assert!(AppError::new("LSP_DOCUMENT_NOT_SYNCHRONIZED", "pending document").retryable);
     }
 }
 

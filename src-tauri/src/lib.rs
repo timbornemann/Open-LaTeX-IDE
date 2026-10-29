@@ -2937,6 +2937,7 @@ struct LspRequest {
     method: String,
     path: Option<String>,
     params: Value,
+    document_version: Option<i64>,
 }
 #[tauri::command]
 fn lsp_request(
@@ -2969,6 +2970,21 @@ fn lsp_request(
     let session = ensure_lsp(&state, &ws, &request.server, &mut sessions)?;
     let events = session.poll().map_err(service_error)?;
     emit_lsp_events(&window, &ws, &request.server, &events);
+    if let Some(version) = request.document_version {
+        if request.method != "textDocument/documentSymbol" || version < 1 {
+            return Err(AppError::new(
+                "LSP_DOCUMENT_INVALID",
+                "invalid document version",
+            ));
+        }
+        let path = request
+            .path
+            .as_deref()
+            .ok_or_else(|| AppError::new("LSP_DOCUMENT_INVALID", "path required"))?;
+        session
+            .ensure_document_version(Path::new(path), version)
+            .map_err(service_error)?;
+    }
     let id = session
         .request(&request.method, params)
         .map_err(service_error)?;

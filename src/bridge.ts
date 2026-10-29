@@ -623,13 +623,14 @@ export const api = {
       { workspaceId, server },
     ),
   lspPoll: (workspaceId: string, server: "texlab" | "ltex") =>
-    call<{ events: unknown[] }>("lsp_poll", { workspaceId, server }),
+    call<{ events: unknown[]; ready: boolean }>("lsp_poll", { workspaceId, server }),
   lspRequest: (
     workspaceId: string,
     server: "texlab" | "ltex",
     method: string,
     path: string | undefined,
     params: unknown,
+    documentVersion?: number,
   ) =>
     call<{ requestId: number }>("lsp_request", {
       workspaceId,
@@ -637,6 +638,7 @@ export const api = {
       method,
       path,
       params,
+      documentVersion,
     }),
   zoteroSearch: (query: string) =>
     call<{
@@ -723,7 +725,10 @@ export async function requestLsp<T>(
   method: string,
   path: string,
   params: unknown,
+  documentVersion?: number,
+  signal?: AbortSignal,
 ): Promise<T> {
+  if (signal?.aborted) throw new DOMException("Request canceled", "AbortError");
   let requestId: number | null = null;
   const early = new Map<number, { result: T | null; error: unknown | null }>();
   let resolveResponse!: (value: T) => void;
@@ -736,37 +741,45 @@ export async function requestLsp<T>(
     if (event.error) rejectResponse(event.error);
     else resolveResponse(event.result as T);
   };
-  const stop = await onNative<{
+  let active = true;
+  let cancel!: (reason: unknown) => void;
+  const canceled = new Promise<never>((_, reject) => { cancel = reject; });
+  const abort = () => cancel(new DOMException("Request canceled", "AbortError"));
+  signal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(() => cancel(new Error("Language service timed out")), 8000);
+  const listening = onNative<{
     workspaceId: string;
     server: string;
     requestId: number;
     result: T | null;
     error: unknown | null;
   }>("lspResponse", (event) => {
-    if (event.workspaceId !== workspaceId || event.server !== server) return;
+    if (!active || event.workspaceId !== workspaceId || event.server !== server) return;
     if (requestId === null) {
       if (early.size >= 16) early.delete(early.keys().next().value!);
       early.set(event.requestId, event);
     } else if (event.requestId === requestId) deliver(event);
   });
-  const timeout = setTimeout(
-    () => rejectResponse(new Error("Language service timed out")),
-    8000,
-  );
+  let stop: UnlistenFn | undefined;
   try {
-    const requested = await api.lspRequest(
+    stop = await Promise.race([listening, canceled]);
+    const requested = await Promise.race([api.lspRequest(
       workspaceId,
       server,
       method,
       path,
       params,
-    );
+      documentVersion,
+    ), canceled]);
     requestId = requested.requestId;
     const buffered = early.get(requestId);
     if (buffered) deliver(buffered);
-    return await response;
+    return await Promise.race([response, canceled]);
   } finally {
+    active = false;
     clearTimeout(timeout);
-    stop();
+    signal?.removeEventListener("abort", abort);
+    if (stop) stop();
+    else void listening.then((unlisten) => unlisten()).catch(() => {});
   }
 }

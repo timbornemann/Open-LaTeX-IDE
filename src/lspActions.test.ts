@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from './bridge';
-import { flattenSymbols, reviewCodeAction } from './lspActions';
+import { outlineSymbols, reviewCodeAction } from './lspActions';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -33,8 +33,31 @@ describe('LSP review helpers', () => {
       .toEqual([{ path: 'main.tex', before: 'Das ist ein Beispil.', after: 'Das ist ein Beispiel.', expectedRevision: 'disk-2' }]);
   });
 
-  it('flattens nested document symbols into one-based navigation', () => {
-    expect(flattenSymbols([{ name: 'Chapter', kind: 2, selectionRange: { start: { line: 4, character: 2 }, end: { line: 4, character: 3 } }, children: [{ name: 'Section', kind: 3, range: { start: { line: 8, character: 0 }, end: { line: 9, character: 0 } } }] }], 'main.tex'))
-      .toEqual([{ name: 'Chapter', path: 'main.tex', line: 5, column: 3, depth: 0 }, { name: 'Section', path: 'main.tex', line: 9, column: 1, depth: 1 }]);
+  it('preserves TexLab sections and figures, skips noisy symbols, and navigates to the section command', () => {
+    const range = (line: number, character = 0) => ({ start: { line, character }, end: { line, character: character + 1 } });
+    const noise = Array.from({ length: 700 }, () => ({ name: 'Item', kind: 22, range: range(3) }));
+    expect(outlineSymbols([
+      { name: 'define \\macro', kind: 20, range: range(0) },
+      { name: 'Chapter', kind: 2, range: range(4, 2), selectionRange: range(6, 8), children: [
+        { name: 'Enumerate', kind: 10, range: range(6), children: noise },
+        { name: 'Section', kind: 2, range: range(8), children: [{ name: 'Figure: Chart', kind: 6, range: range(9), selectionRange: range(9, 5) }] },
+      ] },
+      { name: 'Later', kind: 2, range: range(12) },
+    ], 'main.tex')).toEqual({ nodes: [
+      { name: 'Chapter', path: 'main.tex', line: 5, column: 3, children: [
+        { name: 'Section', path: 'main.tex', line: 9, column: 1, children: [
+          { name: 'Figure: Chart', path: 'main.tex', line: 10, column: 6, children: [] },
+        ] },
+      ] },
+      { name: 'Later', path: 'main.tex', line: 13, column: 1, children: [] },
+    ], truncated: false, hasSections: true });
+  });
+
+  it('keeps bibliography entries without field noise and rejects invalid targets', () => {
+    const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } };
+    expect(outlineSymbols([
+      { name: 'entry', kind: 24, selectionRange: range, children: [{ name: 'title', kind: 8, range }] },
+      { name: 'outside', kind: 24, location: { path: '../outside.bib', range } },
+    ], 'references.bib')).toEqual({ nodes: [{ name: 'entry', path: 'references.bib', line: 2, column: 3, children: [] }], truncated: false, hasSections: false });
   });
 });

@@ -1262,6 +1262,15 @@ select {
   text-overflow: ellipsis;
   justify-content: flex-start;
 }
+.outline-tree {
+  min-width: 0;
+}
+.outline-tree .tree-row {
+  min-width: 0;
+}
+.outline-tree .tree-disclosure {
+  cursor: pointer;
+}
 
 @media (max-width: 700px) {
   .topbar strong {

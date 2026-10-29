@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, defaultSettings, type UserSettings, type Workspace } from "../bridge";
 
@@ -40,7 +40,7 @@ beforeEach(() => {
   vi.spyOn(api, "checkUpdate").mockResolvedValue({ available: false });
   vi.spyOn(api, "listThemes").mockResolvedValue({ themes: [], selectedTheme: null, fallback: false });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function choosePaletteCommand(name: string) {
   fireEvent.click(screen.getByRole("button", { name: /Command palette/i }));

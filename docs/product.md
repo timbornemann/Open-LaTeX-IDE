@@ -21,7 +21,7 @@ The app manages **one folder per window**. Different projects can have separate 
 
 ### Write and review
 
-- Provide LaTeX and BibTeX syntax highlighting, bracket matching, indentation, snippets, command/environment completion, reference and citation suggestions, go-to-definition, document outline, and diagnostics across included files.
+- Provide LaTeX and BibTeX syntax highlighting, bracket matching, indentation, snippets, command/environment completion, reference and citation suggestions, go-to-definition, document outline, and diagnostics across included files. The outline follows the active document automatically, including unsaved edits, and presents recognized section headings and figures/tables as a navigable hierarchy; bibliography files show entries. When no section headings are recognized, a bounded source scan offers titled nested list entries and simple one-argument item wrappers. Custom sectioning macros and other dynamic TeX constructions may not be recognized.
 - Include lightweight mathematics help: symbol search, formula snippets, and an optional preview of the current formula. There is no visual formula composer.
 - Check German and English spelling and grammar locally, including quick fixes and a personal dictionary. Detect language hints from LaTeX where possible and allow a project override among automatic detection, English (US/GB), and German (DE/AT/CH). Other language modules in the curated checker are not exposed for selection in version 1. Crimean Tatar is excluded from the runtime because its dictionary source and resource terms are unavailable.
 - Support document and project search/replace. Offer `latexindent` formatting by command; format-on-save is optional and off by default.
