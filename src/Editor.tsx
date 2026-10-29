@@ -22,19 +22,16 @@ import {
 import {
   autocompletion,
   completionKeymap,
-  type CompletionContext,
+  closeCompletion,
 } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
-import { requestLsp, type Diagnostic } from "./bridge";
+import { requestLsp, type Diagnostic, type ProjectCompletionSnapshot } from "./bridge";
+import { editorCompletions } from "./editorCompletion";
+import { t, type Language } from "./i18n";
 import { mapEditorDiagnostics } from "./editorDiagnostics";
 import { wrapMathInsertion } from "./mathInsertion";
-import {
-  completionRange,
-  completionText,
-  type LspCompletion,
-} from "./lspCompletion";
 import { codeMirrorShortcut, defaultKeybindings } from "./keybindings";
 
 const latexMode = StreamLanguage.define({
@@ -107,100 +104,21 @@ const editorTheme = EditorView.theme({
   },
   ".cm-selectionBackground": { backgroundColor: "var(--selection) !important" },
   ".cm-focused": { outline: "none" },
+  ".cm-tooltip": { backgroundColor: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)" },
+  ".cm-tooltip-autocomplete > ul > li": { color: "var(--text)" },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--onAccent)" },
+  ".cm-completionDetail, .cm-completionIcon": { color: "var(--textMuted)" },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail, .cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionIcon": { color: "var(--onAccent)" },
+  ".cm-completionInfo": { backgroundColor: "var(--surfaceRaised)", color: "var(--text)", border: "1px solid var(--border)" },
+  ".cm-snippetField": { backgroundColor: "var(--selection)", outline: "1px solid var(--accent)" },
+  ".cm-snippetFieldPosition": { borderLeftColor: "var(--accent)" },
 });
 const programmatic = Annotation.define<boolean>();
-const commonCommands = [
-  "\\begin",
-  "\\end",
-  "\\section",
-  "\\subsection",
-  "\\label",
-  "\\ref",
-  "\\cite",
-  "\\textbf",
-  "\\emph",
-  "\\includegraphics",
-  "\\frac",
-  "\\sqrt",
-  "\\sum",
-  "\\int",
-  "\\alpha",
-  "\\beta",
-  "\\gamma",
-];
-const snippets: Record<string, string> = {
-  "\\begin": "\\begin{environment}\n  \n\\end{environment}",
-  "\\frac": "\\frac{numerator}{denominator}",
-  "\\section": "\\section{Title}",
-  "\\cite": "\\cite{key}",
-};
-function localCompletions(context: CompletionContext) {
-  const word = context.matchBefore(/\\[A-Za-z]*/);
-  if (!word || (!context.explicit && word.from === word.to)) return null;
-  return {
-    from: word.from,
-    options: commonCommands.map((label) => ({
-      label,
-      type: "keyword",
-      apply: snippets[label] ?? label,
-    })),
-  };
-}
-
 type LspLocation = {
   path?: string;
   uri?: string;
   range: { start: { line: number; character: number } };
 };
-
-function remoteCompletions(workspaceId: string, path: string) {
-  return async (context: CompletionContext) => {
-    const word = context.matchBefore(/[\\\w@:-]*/);
-    if (!context.explicit && (!word || word.from === word.to)) return null;
-    const line = context.state.doc.lineAt(context.pos);
-    try {
-      const response = await requestLsp<
-        LspCompletion[] | { items: LspCompletion[] }
-      >(workspaceId, "texlab", "textDocument/completion", path, {
-        textDocument: { uri: "" },
-        position: { line: line.number - 1, character: context.pos - line.from },
-      });
-      if (context.aborted) return null;
-      const items = Array.isArray(response)
-        ? response
-        : (response?.items ?? []);
-      return {
-        from: word?.from ?? context.pos,
-        options: items.slice(0, 200).map((item) => ({
-          label: item.label,
-          detail: item.detail,
-          type: "variable",
-          apply: (
-            view: EditorView,
-            _completion: unknown,
-            from: number,
-            to: number,
-          ) => {
-            const range = completionRange(view.state.doc, item, from, to);
-            const replacement = completionText(item);
-            const selection = replacement.selection
-              ? {
-                  anchor: range.from + replacement.selection.from,
-                  head: range.from + replacement.selection.to,
-                }
-              : { anchor: range.from + replacement.text.length };
-            view.dispatch({
-              changes: { ...range, insert: replacement.text },
-              selection,
-            });
-          },
-        })),
-      };
-    } catch {
-      return null;
-    }
-  };
-}
 
 async function findDefinition(
   workspaceId: string,
@@ -245,9 +163,15 @@ export function Editor({
   keybindings = {},
   navigation,
   insertion,
+  completionSnapshot,
+  completionContextKey,
+  language = "en",
 }: {
   workspaceId: string;
   path: string;
+  completionSnapshot?: (path: string, includeBuffers?: boolean) => ProjectCompletionSnapshot | null;
+  completionContextKey?: string;
+  language?: Language;
   value: string;
   onChange: (text: string) => void;
   onSave: () => void;
@@ -284,7 +208,11 @@ export function Editor({
   definitionRef.current = onDefinition;
   const errorRef = useRef(onError);
   errorRef.current = onError;
-  const language = useRef(new Compartment());
+  const completionRef = useRef(completionSnapshot);
+  completionRef.current = completionSnapshot;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const languageMode = useRef(new Compartment());
   const keyboard = useRef(new Compartment());
   const isBib = /\.bib$/i.test(path);
   const isLatex = /\.(?:tex|ltx|sty|cls|tikz)$/i.test(path);
@@ -342,6 +270,7 @@ export function Editor({
       state: EditorState.create({
         doc: valueRef.current,
         extensions: [
+          EditorState.allowMultipleSelections.of(true),
           lineNumbers(),
           history(),
           drawSelection(),
@@ -350,15 +279,19 @@ export function Editor({
           highlightSelectionMatches(),
           lintGutter(),
           autocompletion({
-            override: isLatex
-              ? [localCompletions, remoteCompletions(workspaceId, path)]
-              : isBib
-                ? [remoteCompletions(workspaceId, path)]
-                : [],
+            override: isLatex || isBib
+              ? [editorCompletions(workspaceId, path, (name, include) => completionRef.current?.(name, include) ?? null, () => t(languageRef.current, "completionPartial"), () => ({
+                  environment: t(languageRef.current, "completionEnvironment"),
+                  numerator: t(languageRef.current, "completionNumerator"),
+                  denominator: t(languageRef.current, "completionDenominator"),
+                  title: t(languageRef.current, "completionTitle"),
+                  key: t(languageRef.current, "completionKey"),
+                }))]
+              : [],
           }),
           syntaxHighlighting(syntaxStyle),
           editorTheme,
-          language.current.of(isBib ? bibMode : isLatex ? latexMode : []),
+          languageMode.current.of(isBib ? bibMode : isLatex ? latexMode : []),
           keyboard.current.of(editorKeymap(keybindings)),
           EditorView.updateListener.of((update) => {
             if (
@@ -398,6 +331,10 @@ export function Editor({
         effects: keyboard.current.reconfigure(editorKeymap(keybindings)),
       });
   }, [keybindings]);
+  useEffect(() => {
+    const editor = view.current;
+    if (editor) closeCompletion(editor);
+  }, [completionContextKey]);
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.doc.toString() !== value)

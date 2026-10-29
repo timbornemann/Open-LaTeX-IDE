@@ -193,6 +193,8 @@ type Props = {
   onSourceClose: (path: string) => Promise<boolean>;
   onSourceChange: (path: string, content: string) => void;
   onSourceSave: (path: string) => void;
+  completionSnapshot?: (path: string, includeBuffers?: boolean) => import("./bridge").ProjectCompletionSnapshot | null;
+  completionContextKey?: (path: string) => string;
   onCursor: (line: number, column: number) => void;
   onSelection?: (text: string) => void;
   onForward: (path: string, line: number, column: number) => void;
@@ -468,6 +470,9 @@ export function WorkspaceGroups(props: Props) {
                   value={props.documents[active.path].content}
                   onChange={(text) => props.onSourceChange(active.path!, text)}
                   onSave={() => props.onSourceSave(active.path!)}
+                  completionSnapshot={props.completionSnapshot}
+                  completionContextKey={props.completionContextKey?.(active.path)}
+                  language={props.language}
                   onCursor={props.onCursor}
                   onSelection={props.onSelection}
                   diagnostics={props.diagnostics}

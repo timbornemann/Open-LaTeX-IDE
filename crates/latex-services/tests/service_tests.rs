@@ -874,6 +874,140 @@ fn pinned_texlab_returns_hierarchy_for_the_synchronized_unsaved_revision() {
 
 #[cfg(windows)]
 #[test]
+fn pinned_texlab_completes_local_imported_and_unsaved_commands_and_references() {
+    let executable = Path::new("../../sidecars-cache/prepared/TexLab/texlab.exe");
+    if !executable.is_file() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("parts")).unwrap();
+    let main = "\\documentclass{article}\n\\input{parts/outer}\n\\addbibresource{refs.bib}\n\\newcommand{\\projlocal}[1]{#1}\n\\begin{document}\n\\label{sec:sample}\n\\proj\n\\projlocal\n\\sect\n\\ref{sec:}\n\\cite{smi}\n\\end{document}\n";
+    let inner_disk = "\\newcommand{\\projold}{x}\n";
+    let inner_unsaved = "\\newcommand{\\projinner}[2]{#1#2}\n";
+    fs::write(dir.path().join("main.tex"), main).unwrap();
+    fs::write(
+        dir.path().join("parts/outer.tex"),
+        "\\input{parts/inner}\n\\newcommand{\\projouter}{x}\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("parts/inner.tex"), inner_disk).unwrap();
+    fs::write(
+        dir.path().join("refs.bib"),
+        "@book{smith2024, title={Example}, author={Smith}, year={2024}}\n",
+    )
+    .unwrap();
+    let mut session = LspSession::new(LanguageServer::Texlab, executable, dir.path()).unwrap();
+    session.start().unwrap();
+    session
+        .did_open(Path::new("main.tex"), "latex", main, 1)
+        .unwrap();
+    session
+        .did_open(Path::new("parts/inner.tex"), "latex", inner_disk, 1)
+        .unwrap();
+    session
+        .did_change(Path::new("parts/inner.tex"), inner_unsaved, 2)
+        .unwrap();
+    let start = std::time::Instant::now();
+    while (!session.is_ready()
+        || session
+            .ensure_document_version(Path::new("parts/inner.tex"), 2)
+            .is_err())
+        && start.elapsed().as_secs() < 10
+    {
+        session.poll().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    session
+        .ensure_document_version(Path::new("parts/inner.tex"), 2)
+        .unwrap();
+    let uri = format!(
+        "file:///{}",
+        dir.path()
+            .join("main.tex")
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    );
+    let query = |session: &mut LspSession, line: usize, character: usize| -> serde_json::Value {
+        let id = session
+            .request(
+                "textDocument/completion",
+                json!({"textDocument":{"uri":uri},"position":{"line":line,"character":character}}),
+            )
+            .unwrap();
+        let start = std::time::Instant::now();
+        while start.elapsed().as_secs() < 5 {
+            for event in session.poll().unwrap() {
+                if let LspEvent::Response {
+                    id: response_id,
+                    result,
+                    error,
+                    ..
+                } = event
+                {
+                    if response_id == id {
+                        assert!(error.is_none(), "completion error: {error:?}");
+                        return result.unwrap_or_default();
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("TexLab completion timed out");
+    };
+    let start = std::time::Instant::now();
+    let commands = loop {
+        let payload = query(&mut session, 6, 5);
+        let text = payload.to_string();
+        if ["projlocal", "projouter", "projinner"]
+            .iter()
+            .all(|name| text.contains(name))
+        {
+            break payload;
+        }
+        assert!(start.elapsed().as_secs() < 8, "missing commands: {text}");
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    };
+    assert!(!commands.to_string().contains("projold"));
+    let item = commands
+        .as_array()
+        .or_else(|| commands.get("items").and_then(|items| items.as_array()))
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "projlocal")
+        .unwrap();
+    assert_eq!(item["textEdit"]["range"]["start"]["character"], 1);
+    assert_eq!(item["textEdit"]["newText"], "projlocal");
+    let middle = query(&mut session, 7, 5);
+    let matching = middle["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "projlocal")
+        .unwrap();
+    assert_eq!(matching["textEdit"]["range"]["end"]["character"], 10);
+    assert!(query(&mut session, 8, 5).to_string().contains("section"));
+    let start = std::time::Instant::now();
+    loop {
+        let references = query(&mut session, 9, 9).to_string();
+        let citations = query(&mut session, 10, 9).to_string();
+        if references.contains("sec:sample") && citations.contains("smith2024") {
+            break;
+        }
+        assert!(
+            start.elapsed().as_secs() < 8,
+            "missing ref/cite: {references} {citations}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    assert_eq!(
+        fs::read_to_string(dir.path().join("parts/inner.tex")).unwrap(),
+        inner_disk
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn pinned_ltex_responds_to_initialize() {
     let executable = Path::new(
         "../../sidecars-cache/prepared/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat",

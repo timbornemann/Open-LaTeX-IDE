@@ -215,6 +215,9 @@ export type AppError = {
   detail?: string;
   retryable: boolean;
 };
+export type CompletionBufferSnapshot = { path: string; version: number; text: string };
+export type ProjectCompletionSymbol = { name: string; kind: "command" | "environment"; signature: string; requiredArguments: number | null; source: string };
+export type ProjectCompletionSnapshot = { workspaceId: string; activePath: string; activeVersion: number; buffers: CompletionBufferSnapshot[]; excludedPaths: string[]; documentVersions: { path: string; version: number }[] | null; partial: boolean; scope: string };
 export function asAppError(value: unknown): AppError {
   if (value && typeof value === "object") {
     const v = value as Record<string, unknown>;
@@ -642,6 +645,7 @@ export const api = {
     path: string | undefined,
     params: unknown,
     documentVersion?: number,
+    documentVersions?: { path: string; version: number }[],
   ) =>
     call<{ requestId: number }>("lsp_request", {
       workspaceId,
@@ -650,6 +654,11 @@ export const api = {
       path,
       params,
       documentVersion,
+      documentVersions,
+    }),
+  projectCompletionSymbols: (snapshot: ProjectCompletionSnapshot) =>
+    call<{ symbols: ProjectCompletionSymbol[]; partial: boolean; activeVersion: number }>("project_completion_symbols", {
+      workspaceId: snapshot.workspaceId, activePath: snapshot.activePath, buffers: snapshot.buffers, excludedPaths: snapshot.excludedPaths, partial: snapshot.partial,
     }),
   zoteroSearch: (query: string) =>
     call<{
@@ -738,6 +747,7 @@ export async function requestLsp<T>(
   params: unknown,
   documentVersion?: number,
   signal?: AbortSignal,
+  documentVersions?: { path: string; version: number }[],
 ): Promise<T> {
   if (signal?.aborted) throw new DOMException("Request canceled", "AbortError");
   let requestId: number | null = null;
@@ -781,6 +791,7 @@ export async function requestLsp<T>(
       path,
       params,
       documentVersion,
+      documentVersions,
     ), canceled]);
     requestId = requested.requestId;
     const buffered = early.get(requestId);

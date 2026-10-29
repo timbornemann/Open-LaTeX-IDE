@@ -1,5 +1,6 @@
 /* Development-only browser fixture. Never used by a packaged Tauri build. */
 import type { ProjectConfig, UserSettings, Workspace } from "./bridge";
+import { graphite, type Theme } from "./theme";
 
 export const fixtureEnabled =
   import.meta.env.DEV &&
@@ -40,7 +41,8 @@ The work stays on your computer.
 \bibliography{references}
 \end{document}
 `,
-  "sections/method.tex": String.raw`\section{Method}\label{sec:method}
+  "sections/method.tex": String.raw`\newcommand{\fixtureexample}[2]{#1 #2}
+\section{Method}\label{sec:method}
 We compare two expressions:
 \[
   E = mc^2, \qquad \alpha + \beta = \gamma.
@@ -80,6 +82,13 @@ let settings: UserSettings = {
   workspaceSessions: {},
 };
 let revision = 1;
+const fixtureTheme: Theme = {
+  ...structuredClone(graphite),
+  id: "fixture.blue",
+  name: "Fixture Blue",
+};
+fixtureTheme.variants.light.colors.accent = "#345F78";
+fixtureTheme.variants.dark.colors.accent = "#A8CCE2";
 const fingerprint = (path: string) =>
   `fixture:${path}:${files[path]?.length ?? 0}:${revision}`;
 const fail = (code: string, detail: string): never => {
@@ -100,6 +109,23 @@ export async function fixtureCall<T>(
       settings = r.settings as UserSettings;
       result = settings;
       break;
+    case "import_theme":
+      result = { theme: fixtureTheme };
+      break;
+    case "list_themes":
+      result = { themes: [fixtureTheme], selectedTheme: settings.selectedTheme, fallback: false };
+      break;
+    case "project_completion_symbols": {
+      const buffers = r.buffers as { path: string; version: number; text: string }[];
+      const active = buffers.find((buffer) => buffer.path === r.activePath);
+      const method = buffers.find((buffer) => buffer.path === "sections/method.tex")?.text ?? files["sections/method.tex"];
+      result = {
+        symbols: method.includes("\\newcommand{\\fixtureexample}") ? [{ name: "fixtureexample", kind: "command", signature: "\\fixtureexample{arg1}{arg2}", requiredArguments: 2, source: "sections/method.tex" }] : [],
+        activeVersion: active?.version,
+        partial: !!r.partial,
+      };
+      break;
+    }
     case "pick_workspace":
     case "current_workspace":
       result = workspace;

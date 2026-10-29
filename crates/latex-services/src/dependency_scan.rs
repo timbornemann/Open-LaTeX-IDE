@@ -269,7 +269,7 @@ fn scan_limit(detail: &str) -> ServiceError {
     ServiceError::new("PACKAGE_SCAN_LIMIT", detail)
 }
 
-fn strip_tex_comments(text: &str) -> String {
+pub(crate) fn strip_tex_comments(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let mut backslashes = 0;
@@ -293,7 +293,7 @@ fn strip_tex_comments(text: &str) -> String {
     output
 }
 
-fn mask_literal_examples(text: &str) -> String {
+pub(crate) fn mask_literal_examples(text: &str) -> String {
     let mut output = text.as_bytes().to_vec();
     let bytes = text.as_bytes();
     let mut cursor = 0;
@@ -316,37 +316,75 @@ fn mask_literal_examples(text: &str) -> String {
             cursor += 1;
             continue;
         }
+        if bytes.get(cursor + 1) == Some(&b'\\') {
+            cursor += 2;
+            continue;
+        }
         let start = cursor;
-        let end = if bytes[start..].starts_with(b"\\verb") {
-            let mut delimiter = start + 5;
+        let inline = if bytes[start..].starts_with(b"\\verb") {
+            Some(start + 5)
+        } else if bytes[start..].starts_with(b"\\lstinline") {
+            Some(start + 10)
+        } else {
+            None
+        };
+        let end = if let Some(mut delimiter) = inline {
             if bytes.get(delimiter) == Some(&b'*') {
                 delimiter += 1;
             }
-            if bytes
+            let mut malformed = None;
+            if bytes[start..].starts_with(b"\\lstinline") && bytes.get(delimiter) == Some(&b'[') {
+                if let Some(offset) = bytes[delimiter + 1..]
+                    .iter()
+                    .position(|c| *c == b']' || *c == b'\n')
+                {
+                    if bytes[delimiter + 1 + offset] == b']' {
+                        delimiter += offset + 2;
+                    } else {
+                        malformed = Some(delimiter + 1 + offset);
+                    }
+                } else {
+                    malformed = Some(bytes.len());
+                }
+            }
+            if malformed.is_some() {
+                malformed
+            } else if bytes
                 .get(delimiter)
                 .is_some_and(|c| !c.is_ascii_alphabetic() && *c != b'\n')
             {
                 bytes[delimiter + 1..]
                     .iter()
                     .position(|c| *c == bytes[delimiter] || *c == b'\n')
-                    .map(|offset| delimiter + 2 + offset)
+                    .map(|offset| {
+                        delimiter + 1 + offset + usize::from(bytes[delimiter + 1 + offset] != b'\n')
+                    })
+                    .or(Some(bytes.len()))
             } else {
                 None
             }
         } else {
-            ["verbatim", "Verbatim", "lstlisting", "minted", "comment"]
-                .iter()
-                .find_map(|name| {
-                    let begin = format!("\\begin{{{name}}}");
-                    if !bytes[start..].starts_with(begin.as_bytes()) {
-                        return None;
-                    }
-                    let finish = format!("\\end{{{name}}}");
-                    text[start + begin.len()..]
-                        .find(&finish)
-                        .map(|offset| start + begin.len() + offset + finish.len())
-                        .or(Some(bytes.len()))
-                })
+            [
+                "verbatim",
+                "verbatim*",
+                "Verbatim",
+                "Verbatim*",
+                "lstlisting",
+                "minted",
+                "comment",
+            ]
+            .iter()
+            .find_map(|name| {
+                let begin = format!("\\begin{{{name}}}");
+                if !bytes[start..].starts_with(begin.as_bytes()) {
+                    return None;
+                }
+                let finish = format!("\\end{{{name}}}");
+                text[start + begin.len()..]
+                    .find(&finish)
+                    .map(|offset| start + begin.len() + offset + finish.len())
+                    .or(Some(bytes.len()))
+            })
         };
         if let Some(end) = end {
             for byte in &mut output[start..end] {

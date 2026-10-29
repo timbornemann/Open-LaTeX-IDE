@@ -1,5 +1,11 @@
 export type Language = "en" | "de";
 const en = {
+  completionPartial: "partial project scan",
+  completionEnvironment: "environment",
+  completionNumerator: "numerator",
+  completionDenominator: "denominator",
+  completionTitle: "Title",
+  completionKey: "key",
   appName: "Open-LaTeX-IDE",
   openProject: "Open folder",
   newProject: "New project",
@@ -174,6 +180,12 @@ const en = {
   hideGenerated: "Hide generated files",
 } as const;
 const de: Record<keyof typeof en, string> = {
+  completionPartial: "unvollständige Projektsuche",
+  completionEnvironment: "Umgebung",
+  completionNumerator: "Zähler",
+  completionDenominator: "Nenner",
+  completionTitle: "Titel",
+  completionKey: "Schlüssel",
   appName: "Open-LaTeX-IDE",
   openProject: "Ordner öffnen",
   newProject: "Neues Projekt",

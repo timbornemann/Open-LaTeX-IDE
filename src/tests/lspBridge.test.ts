@@ -8,6 +8,16 @@ import { api, requestLsp } from '../bridge';
 beforeEach(() => { listener.handler = null; listener.stop.mockClear(); listener.gate = null; });
 
 describe('LSP request bridge', () => {
+  it('forwards all captured document versions with a completion request', async () => {
+    const request = vi.spyOn(api, 'lspRequest').mockResolvedValue({ requestId: 7 });
+    const versions = [{ path: 'main.tex', version: 4 }, { path: 'refs.bib', version: 9 }];
+    const pending = requestLsp('one', 'texlab', 'textDocument/completion', 'main.tex', {}, 4, undefined, versions);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith('one', 'texlab', 'textDocument/completion', 'main.tex', {}, 4, versions));
+    listener.handler?.({ payload: { workspaceId: 'one', server: 'texlab', requestId: 7, result: [], error: null } });
+    await expect(pending).resolves.toEqual([]);
+    expect(listener.stop).toHaveBeenCalled();
+    request.mockRestore();
+  });
   it('delivers a response emitted before invoke returns its request ID and cleans up', async () => {
     let resolveRequest!: (value: { requestId: number }) => void;
     const request = vi.spyOn(api, 'lspRequest').mockImplementation(() => new Promise((resolve) => { resolveRequest = resolve; }));

@@ -6,6 +6,7 @@ export type LspRange = {
 };
 export type LspCompletion = {
   label: string;
+  filterText?: string;
   detail?: string;
   insertText?: string;
   insertTextFormat?: 1 | 2;
@@ -16,6 +17,54 @@ export type LspCompletion = {
     replace?: LspRange;
   };
 };
+
+// Translate the common LSP tab-stop subset to CodeMirror's active snippets.
+// Unknown or nested constructs fall back to the existing plain-text insertion.
+export function completionSnippet(item: LspCompletion): string | null {
+  if (item.insertTextFormat !== 2) return null;
+  const source = item.textEdit?.newText ?? item.insertText ?? item.label;
+  let result = "";
+  const literal = (text: string) => {
+    // CodeMirror unescapes braces, so preserve a literal TeX backslash before one.
+    result += text.replace(/\\([{}])/g, "\\\\$1").replace(/([#$])\{/g, "$1\\{");
+  };
+  let pending = "";
+  const flush = () => {
+    literal(pending);
+    pending = "";
+  };
+  for (let i = 0; i < source.length; ) {
+    const ch = source[i];
+    if (
+      ch === "\\" &&
+      i + 1 < source.length &&
+      "$\\}".includes(source[i + 1])
+    ) {
+      pending += source[i + 1];
+      i += 2;
+      continue;
+    }
+    if (ch !== "$") {
+      pending += ch;
+      i++;
+      continue;
+    }
+    const rest = source.slice(i);
+    const match = /^\$(\d+)|^\$\{(\d+)(?::([^{}]*?)|\|([^{}]*?)\|)?\}/.exec(
+      rest,
+    );
+    if (!match) return null;
+    const number = match[1] ?? match[2];
+    const value =
+      match[3] ?? (match[4] === undefined ? "" : match[4].split(",")[0]);
+    if (value.includes("\n") || /[{}]/.test(value)) return null;
+    flush();
+    result += `\${${number}${value ? `:${value}` : ""}}`;
+    i += match[0].length;
+  }
+  flush();
+  return result;
+}
 
 function offset(
   doc: Text,

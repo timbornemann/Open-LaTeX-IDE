@@ -47,6 +47,7 @@ struct AppState {
     own_writes: Arc<Mutex<HashMap<PathBuf, String>>>,
     terminals: Mutex<HashMap<String, TerminalSession>>,
     lsp_sessions: Mutex<HashMap<(String, String), latex_services::LspSession>>,
+    completion_indexes: Mutex<HashMap<String, Arc<Mutex<latex_services::ProjectCompletionIndex>>>>,
     approved_closes: Mutex<HashSet<String>>,
     update_installing: AtomicBool,
     update_check_cache: tokio::sync::Mutex<Option<UpdateCheckCache>>,
@@ -2938,6 +2939,14 @@ struct LspRequest {
     path: Option<String>,
     params: Value,
     document_version: Option<i64>,
+    #[serde(default)]
+    document_versions: Vec<LspDocumentVersion>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LspDocumentVersion {
+    path: String,
+    version: i64,
 }
 #[tauri::command]
 fn lsp_request(
@@ -2970,8 +2979,32 @@ fn lsp_request(
     let session = ensure_lsp(&state, &ws, &request.server, &mut sessions)?;
     let events = session.poll().map_err(service_error)?;
     emit_lsp_events(&window, &ws, &request.server, &events);
+    if !request.document_versions.is_empty() {
+        if request.method != "textDocument/completion" || request.document_versions.len() > 128 {
+            return Err(AppError::new(
+                "LSP_DOCUMENT_INVALID",
+                "invalid completion document versions",
+            ));
+        }
+        for document in &request.document_versions {
+            if document.version < 1 {
+                return Err(AppError::new(
+                    "LSP_DOCUMENT_INVALID",
+                    "invalid completion document version",
+                ));
+            }
+            ws.resolve(&document.path)?;
+            session
+                .ensure_document_version(Path::new(&document.path), document.version)
+                .map_err(service_error)?;
+        }
+    }
     if let Some(version) = request.document_version {
-        if request.method != "textDocument/documentSymbol" || version < 1 {
+        if !matches!(
+            request.method.as_str(),
+            "textDocument/documentSymbol" | "textDocument/completion"
+        ) || version < 1
+        {
             return Err(AppError::new(
                 "LSP_DOCUMENT_INVALID",
                 "invalid document version",
@@ -2989,6 +3022,91 @@ fn lsp_request(
         .request(&request.method, params)
         .map_err(service_error)?;
     Ok(json!({"requestId":id}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectCompletionRequest {
+    workspace_id: String,
+    active_path: String,
+    buffers: Vec<latex_services::CompletionBuffer>,
+    #[serde(default)]
+    excluded_paths: Vec<String>,
+    #[serde(default)]
+    partial: bool,
+}
+
+#[tauri::command]
+async fn project_completion_symbols(
+    request: ProjectCompletionRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<latex_services::ProjectCompletionResult> {
+    let ws = owned(&state, &window, &request.workspace_id)?;
+    if request.buffers.len() > 128
+        || request.excluded_paths.len() > 512
+        || request
+            .buffers
+            .iter()
+            .any(|buffer| buffer.text.len() > 1024 * 1024)
+        || request
+            .buffers
+            .iter()
+            .fold(0usize, |sum, buffer| sum.saturating_add(buffer.text.len()))
+            > 8 * 1024 * 1024
+    {
+        return Err(AppError::new(
+            "COMPLETION_LIMIT",
+            "Open completion buffers exceed scan limits",
+        ));
+    }
+    ws.resolve(&request.active_path)?;
+    for buffer in &request.buffers {
+        ws.resolve(&buffer.path)?;
+    }
+    for path in &request.excluded_paths {
+        ws.resolve(path)?;
+    }
+    let revision = ws.revision();
+    let index = state
+        .completion_indexes
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "completion cache lock"))?
+        .entry(ws.id.clone())
+        .or_default()
+        .clone();
+    let task_ws = ws.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let main = config::get_project(&task_ws)
+            .ok()
+            .and_then(|config| config.main_document);
+        let mut index = index.try_lock().map_err(|_| {
+            AppError::new(
+                "COMPLETION_BUSY",
+                "Project completion scan is already running",
+            )
+        })?;
+        index
+            .scan_excluding(
+                &task_ws.root,
+                main.as_deref(),
+                &request.active_path,
+                &request.buffers,
+                &request.excluded_paths,
+                request.partial,
+            )
+            .map_err(service_error)
+    })
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))??;
+    owned(&state, &window, &ws.id)?;
+    if ws.revision() != revision {
+        return Err(AppError::new(
+            "COMPLETION_STALE",
+            "Workspace changed during completion scan",
+        ));
+    }
+    Ok(result)
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3055,6 +3173,11 @@ fn restart_language_service(
     ensure_lsp(&state, &ws, &request.server, &mut sessions)?
         .start()
         .map_err(service_error)?;
+    let _ = window.emit_to(
+        tauri::EventTarget::webview_window(window.label()),
+        "languageServiceState",
+        json!({"workspaceId":ws.id,"server":request.server,"state":"starting"}),
+    );
     Ok(json!({"state":"starting","server":request.server}))
 }
 
@@ -3742,6 +3865,11 @@ fn close_workspace_state(state: &AppState, workspace_id: &str) -> AppResult<()> 
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?
         .retain(|(id, _), _| id != workspace_id);
+    state
+        .completion_indexes
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "completion cache lock"))?
+        .remove(workspace_id);
     let mut terminals = state
         .terminals
         .lock()
@@ -4130,7 +4258,7 @@ fn save_document(
     state
         .build_coordinator
         .invalidate(&ws.root, result.workspace_revision);
-    let _ = window.emit_to(tauri::EventTarget::webview_window(window.label()), "treeChanged", json!({"workspaceId":ws.id,"workspaceRevision":result.workspace_revision,"paths":[request.path]}));
+    let _ = window.emit_to(tauri::EventTarget::webview_window(window.label()), "treeChanged", json!({"workspaceId":ws.id,"workspaceRevision":result.workspace_revision,"paths":[request.path],"changeKind":"documentSaved"}));
     Ok(result)
 }
 
@@ -5391,6 +5519,7 @@ pub fn run() {
             lsp_change_document,
             lsp_close_document,
             lsp_request,
+            project_completion_symbols,
             lsp_poll,
             lsp_set_language,
             restart_language_service,
@@ -5416,6 +5545,7 @@ mod host_tests {
             "cancel_workspace_open",
             "restore_last_workspace",
             "acknowledge_requested_file",
+            "project_completion_symbols",
         ];
         let build_source = include_str!("../build.rs");
         let manifest = build_source

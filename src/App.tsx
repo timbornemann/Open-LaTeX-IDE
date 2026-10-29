@@ -2041,6 +2041,8 @@ export function App() {
                     onSourceClose={requestSourceClose}
                     onSourceChange={model.changeDocument}
                     onSourceSave={(path) => void model.saveDocument(path)}
+                    completionSnapshot={model.completionSnapshot}
+                    completionContextKey={model.completionContextKey}
                     onCursor={(line, column) => setCursor({ line, column })}
                     onForward={(path, line, column) =>
                       void forward(path, line, column)

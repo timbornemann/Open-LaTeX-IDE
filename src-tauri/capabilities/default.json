@@ -76,6 +76,7 @@
     "allow-lsp-change-document",
     "allow-lsp-close-document",
     "allow-lsp-request",
+    "allow-project-completion-symbols",
     "allow-lsp-poll",
     "allow-lsp-set-language",
     "allow-restart-language-service",

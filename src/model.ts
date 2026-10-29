@@ -8,6 +8,7 @@ import {
   type BuildTarget,
   type Diagnostic,
   type DocumentData,
+  type ProjectCompletionSnapshot,
   type ReviewedChange,
   type TreeEntry,
   type UserSettings,
@@ -181,8 +182,56 @@ export function useWorkspace(
   const editVersions = useRef<Record<string, number>>({});
   const diskRevisions = useRef<Record<string, string>>({});
   const lspVersions = useRef<Record<string, number>>({});
+  const texlabGeneration = useRef(0);
+  const [texlabEpoch, setTexlabEpoch] = useState(0);
+  const completionGraphGeneration = useRef(0);
+  const [completionGraphEpoch, setCompletionGraphEpoch] = useState(0);
   const lspTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const sessionEpoch = useRef(0);
+  const completionSnapshot = useCallback((path: string, includeBuffers = true): ProjectCompletionSnapshot | null => {
+    const w = workspaceRef.current;
+    const activeVersion = lspVersions.current[path];
+    if (!w || !documentsRef.current[path] || !activeVersion) return null;
+    const entries = Object.entries(documentsRef.current)
+      .filter(([name]) => /\.(?:tex|ltx|sty|cls|tikz|bib)$/i.test(name))
+      .sort(([a], [b]) => a.localeCompare(b));
+    const scope = JSON.stringify([w.workspaceId, sessionEpoch.current, completionGraphGeneration.current,
+      w.projectConfig.mainDocument, texlabGeneration.current,
+      entries.map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion])]);
+    const versions = entries.map(([name]) => ({ path: name, version: lspVersions.current[name] }));
+    const documentVersions = versions.length <= 128 && versions.every((item) => item.version > 0) ? versions : null;
+    const buffers: ProjectCompletionSnapshot["buffers"] = [];
+    const excludedPaths: string[] = [];
+    let partial = false;
+    if (includeBuffers) {
+      let total = 0;
+      const encoder = new TextEncoder();
+      for (const [name, doc] of entries.sort(([a], [b]) => a === path ? -1 : b === path ? 1 : a.localeCompare(b))) {
+        const version = lspVersions.current[name];
+        if (!version || doc.content.length > 1024 * 1024 || total >= 8 * 1024 * 1024 || buffers.length >= 128) {
+          partial = true;
+          excludedPaths.push(name);
+          continue;
+        }
+        const bytes = encoder.encode(doc.content).length;
+        if (!version || bytes > 1024 * 1024 || total + bytes > 8 * 1024 * 1024 || buffers.length >= 128) {
+          partial = true;
+          excludedPaths.push(name);
+          continue;
+        }
+        total += bytes;
+        buffers.push({ path: name, version, text: doc.content });
+      }
+    }
+    return { workspaceId: w.workspaceId, activePath: path, activeVersion, buffers, excludedPaths, documentVersions, partial, scope };
+  }, []);
+  // Active edits are handled by CodeMirror; changes elsewhere invalidate an open list.
+  const completionContextKey = (path: string) => JSON.stringify([
+    workspace?.workspaceId, sessionEpoch.current, completionGraphEpoch,
+    workspace?.projectConfig.mainDocument, texlabEpoch,
+    Object.entries(documents).filter(([name]) => name !== path).sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion]),
+  ]);
   const pendingSaves = useRef<Partial<Record<string, Promise<void>>>>({});
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const buildRequests = useRef<Record<BuildTarget, number>>({
@@ -404,6 +453,7 @@ export function useWorkspace(
       editVersions.current = {};
       diskRevisions.current = {};
       lspVersions.current = {};
+      texlabGeneration.current += 1;
       setTabs([]);
       setActive(null);
       setDiagnostics([]);
@@ -659,6 +709,11 @@ export function useWorkspace(
             return;
           diskRevisions.current[path] = saved.revision;
           const newerEdit = editVersions.current[path] !== snapshot.editVersion;
+          if (!newerEdit && documentsRef.current[path]?.content !== snapshot.content) {
+            const version = (lspVersions.current[path] ?? 1) + 1;
+            lspVersions.current[path] = version;
+            void api.lspChangeDocument(w.workspaceId, path, snapshot.content, version).catch(() => {});
+          }
           const savedDocument = (current: OpenDocument): OpenDocument => ({
             ...current,
             content: newerEdit ? current.content : snapshot.content,
@@ -1850,10 +1905,19 @@ export function useWorkspace(
         .finally(() => logRefreshes.current.delete(buildId));
     };
     const unlisteners: Promise<() => void>[] = [
-      onNative<{ workspaceId: string; workspaceRevision: number }>(
+      onNative<{ workspaceId: string; server: string; state: string }>("languageServiceState", (event) => {
+        if (event.workspaceId !== workspaceRef.current?.workspaceId || event.server !== "texlab") return;
+        texlabGeneration.current += 1;
+        setTexlabEpoch((old) => old + 1);
+      }),
+      onNative<{ workspaceId: string; workspaceRevision: number; changeKind?: string }>(
         "treeChanged",
         (event) => {
           if (event.workspaceId === workspaceRef.current?.workspaceId) {
+            if (event.changeKind !== "documentSaved") {
+              completionGraphGeneration.current += 1;
+              setCompletionGraphEpoch((old) => old + 1);
+            }
             if (
               event.workspaceRevision > workspaceRef.current.workspaceRevision
             )
@@ -2143,6 +2207,8 @@ export function useWorkspace(
     flushForClose,
     diagnostics,
     lspVersion: (path: string) => lspVersions.current[path],
+    completionSnapshot,
+    completionContextKey,
     builds,
     logs,
     artifacts,

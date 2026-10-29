@@ -390,7 +390,7 @@ impl LspSession {
         let id = self.next_id;
         self.next_id += 1;
         self.initializing = Some(id);
-        self.supervisor.send(&json!({"jsonrpc":"2.0","id":id,"method":"initialize","params":{"processId":null,"rootUri":path_uri(&self.workspace),"capabilities":{"textDocument":{"publishDiagnostics":{},"completion":{},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}}}}))
+        self.supervisor.send(&json!({"jsonrpc":"2.0","id":id,"method":"initialize","params":{"processId":null,"rootUri":path_uri(&self.workspace),"capabilities":{"textDocument":{"publishDiagnostics":{},"completion":{"completionItem":{"snippetSupport":true,"insertReplaceSupport":true}},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}}}}))
     }
     pub fn did_open(
         &mut self,

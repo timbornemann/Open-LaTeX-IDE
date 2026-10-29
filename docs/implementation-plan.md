@@ -36,6 +36,8 @@ Project opening in this stage also includes the guarded File menu flow and perso
 
 **Deliver:** Bundled TexLab and LTeX+ supervision, project-aware completion and navigation, references/citations/outline, merged diagnostics, snippets, math symbol search and formula preview, German/English local spelling and grammar, personal dictionary, and latexindent integration.
 
+Current completion merges version-guarded TexLab suggestions with built-ins and a bounded, non-executing index of static project declarations, including unsaved imported buffers. Complex TeX expansion remains outside this index.
+
 **Exit gate:** Included files and large bibliographies produce useful completion without blocking typing. Grammar starts lazily, remains offline, and survives server restart. Formatting is manual by default; format-on-save requires an explicit setting. The editor/build continue when either language server is unavailable.
 
 ## Stage 5 — research and guided project changes

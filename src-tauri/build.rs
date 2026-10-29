@@ -75,6 +75,7 @@ fn main() {
         "lsp_change_document",
         "lsp_close_document",
         "lsp_request",
+        "project_completion_symbols",
         "lsp_poll",
         "lsp_set_language",
         "restart_language_service",

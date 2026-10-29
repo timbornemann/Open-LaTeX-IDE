@@ -23,6 +23,8 @@ impl AppError {
                     | "BUILD_FAILED"
                     | "ZOTERO_UNAVAILABLE"
                     | "LSP_DOCUMENT_NOT_SYNCHRONIZED"
+                    | "COMPLETION_BUSY"
+                    | "COMPLETION_STALE"
             ),
         }
     }

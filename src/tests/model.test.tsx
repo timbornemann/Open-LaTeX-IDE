@@ -1,4 +1,7 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
+import { Editor } from "../Editor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Workspace } from "../bridge";
 
@@ -20,6 +23,11 @@ const mocks = vi.hoisted(() => ({
     preparePackageInstall: vi.fn(),
     installPackage: vi.fn(),
     cancelPackageInstall: vi.fn(),
+    lspOpenDocument: vi.fn(),
+    lspChangeDocument: vi.fn(),
+    lspPoll: vi.fn(),
+    projectCompletionSymbols: vi.fn(),
+    formatDocument: vi.fn(),
   },
   handlers: new Map<string, (value: unknown) => void>(),
   listenGate: null as Promise<void> | null,
@@ -105,6 +113,299 @@ beforeEach(() => {
     log: "installed",
   });
   mocks.api.cancelPackageInstall.mockResolvedValue({ canceled: true });
+  mocks.api.lspOpenDocument.mockResolvedValue({ opened: true });
+  mocks.api.lspChangeDocument.mockResolvedValue({ changed: true });
+  mocks.api.lspPoll.mockResolvedValue({ ready: true, events: [] });
+});
+
+describe("completion snapshots", () => {
+  it("keeps an open completion through an own autosave and closes it for an external import change", async () => {
+    const rects = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getClientRects",
+    );
+    const rect = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: () => [],
+    });
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => new DOMRect(),
+    });
+    try {
+      mocks.api.saveDocument.mockImplementation(async () => {
+        mocks.handlers.get("treeChanged")?.({
+          workspaceId: "one",
+          workspaceRevision: 2,
+          paths: ["main.tex"],
+          changeKind: "documentSaved",
+        });
+        return { path: "main.tex", revision: "r2", workspaceRevision: 2 };
+      });
+      mocks.api.projectCompletionSymbols.mockResolvedValue({
+        activeVersion: 2,
+        partial: false,
+        symbols: [
+          {
+            name: "fixtureexample",
+            kind: "command",
+            signature: "\\fixtureexample{arg1}",
+            requiredArguments: 1,
+            source: "macros.tex",
+          },
+        ],
+      });
+      const { result } = renderHook(() =>
+        useWorkspace(
+          { ...settings, autoSave: true, previewIdleMs: 500 },
+          vi.fn(),
+        ),
+      );
+      await act(async () => result.current.loadWorkspace(workspace("one")));
+      await act(async () => result.current.openDocument("main.tex"));
+      await waitFor(() => expect(mocks.handlers.has("treeChanged")).toBe(true));
+      act(() => result.current.changeDocument("main.tex", "\\fi"));
+      const renderEditor = () => (
+        <Editor
+          workspaceId="one"
+          path="main.tex"
+          value={result.current.documents["main.tex"].content}
+          completionSnapshot={result.current.completionSnapshot}
+          completionContextKey={result.current.completionContextKey("main.tex")}
+          onChange={(text) => result.current.changeDocument("main.tex", text)}
+          onSave={vi.fn()}
+          onCursor={vi.fn()}
+          diagnostics={[]}
+          onForward={vi.fn()}
+          onDefinition={vi.fn()}
+        />
+      );
+      const rendered = render(renderEditor());
+      const editor = EditorView.findFromDOM(
+        rendered.container.querySelector(".cm-content")!,
+      )!;
+      editor.dispatch({ selection: { anchor: 3 } });
+      editor.focus();
+      const scope = result.current.completionSnapshot("main.tex")!.scope;
+      const key = result.current.completionContextKey("main.tex");
+      startCompletion(editor);
+      await waitFor(() =>
+        expect(
+          currentCompletions(editor.state).some(
+            (item) => item.displayLabel === "\\fixtureexample",
+          ),
+        ).toBe(true),
+      );
+      await waitFor(() => expect(mocks.api.saveDocument).toHaveBeenCalled(), {
+        timeout: 1500,
+      });
+      await waitFor(() =>
+        expect(result.current.documents["main.tex"].dirty).toBe(false),
+      );
+      expect(result.current.completionSnapshot("main.tex")!.scope).toBe(scope);
+      expect(result.current.completionContextKey("main.tex")).toBe(key);
+      rendered.rerender(renderEditor());
+      expect(
+        currentCompletions(editor.state).some(
+          (item) => item.displayLabel === "\\fixtureexample",
+        ),
+      ).toBe(true);
+      act(() =>
+        mocks.handlers.get("treeChanged")?.({
+          workspaceId: "one",
+          workspaceRevision: 3,
+          paths: ["macros.tex"],
+        }),
+      );
+      expect(result.current.completionSnapshot("main.tex")!.scope).not.toBe(
+        scope,
+      );
+      rendered.rerender(renderEditor());
+      await waitFor(() =>
+        expect(currentCompletions(editor.state)).toHaveLength(0),
+      );
+    } finally {
+      if (rects)
+        Object.defineProperty(Range.prototype, "getClientRects", rects);
+      else delete (Range.prototype as Partial<Range>).getClientRects;
+      if (rect)
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", rect);
+      else delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+    }
+  });
+
+  it("keeps a pending completion snapshot across an own save but invalidates it for another tree mutation", async () => {
+    const rects = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getClientRects",
+    );
+    const rect = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: () => [],
+    });
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => new DOMRect(),
+    });
+    try {
+      let rejectFirst!: (error: unknown) => void;
+      mocks.api.projectCompletionSymbols
+        .mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockResolvedValue({
+          activeVersion: 2,
+          partial: false,
+          symbols: [
+            {
+              name: "fixtureexample",
+              kind: "command",
+              signature: "\\fixtureexample{arg1}",
+              requiredArguments: 1,
+              source: "macros.tex",
+            },
+          ],
+        });
+      mocks.api.saveDocument.mockImplementation(async () => {
+        mocks.handlers.get("treeChanged")?.({
+          workspaceId: "one",
+          workspaceRevision: 2,
+          paths: ["main.tex"],
+          changeKind: "documentSaved",
+        });
+        return { path: "main.tex", revision: "r2", workspaceRevision: 2 };
+      });
+      const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+      await act(async () => result.current.loadWorkspace(workspace("one")));
+      await act(async () => result.current.openDocument("main.tex"));
+      await waitFor(() => expect(mocks.handlers.has("treeChanged")).toBe(true));
+      act(() => result.current.changeDocument("main.tex", "\\fi"));
+      const captured = result.current.completionSnapshot("main.tex")!;
+      const renderEditor = () => (
+        <Editor
+          workspaceId="one"
+          path="main.tex"
+          value={result.current.documents["main.tex"].content}
+          completionSnapshot={result.current.completionSnapshot}
+          completionContextKey={result.current.completionContextKey("main.tex")}
+          onChange={(text) => result.current.changeDocument("main.tex", text)}
+          onSave={vi.fn()}
+          onCursor={vi.fn()}
+          diagnostics={[]}
+          onForward={vi.fn()}
+          onDefinition={vi.fn()}
+        />
+      );
+      const rendered = render(renderEditor());
+      const editor = EditorView.findFromDOM(
+        rendered.container.querySelector(".cm-content")!,
+      )!;
+      editor.dispatch({ selection: { anchor: 3 } });
+      editor.focus();
+      startCompletion(editor);
+      await waitFor(() =>
+        expect(mocks.api.projectCompletionSymbols).toHaveBeenCalledTimes(1),
+      );
+      await act(async () => result.current.saveDocument("main.tex"));
+      expect(result.current.completionSnapshot("main.tex", false)!.scope).toBe(
+        captured.scope,
+      );
+      rendered.rerender(renderEditor());
+      rejectFirst({ code: "COMPLETION_STALE" });
+      await waitFor(() =>
+        expect(
+          currentCompletions(editor.state).some(
+            (item) => item.displayLabel === "\\fixtureexample",
+          ),
+        ).toBe(true),
+      );
+      expect(mocks.api.projectCompletionSymbols).toHaveBeenCalledTimes(2);
+      act(() =>
+        mocks.handlers.get("treeChanged")?.({
+          workspaceId: "one",
+          workspaceRevision: 3,
+          paths: ["macros.tex"],
+        }),
+      );
+      expect(
+        result.current.completionSnapshot("main.tex", false)!.scope,
+      ).not.toBe(captured.scope);
+      rendered.rerender(renderEditor());
+      await waitFor(() =>
+        expect(currentCompletions(editor.state)).toHaveLength(0),
+      );
+    } finally {
+      if (rects)
+        Object.defineProperty(Range.prototype, "getClientRects", rects);
+      else delete (Range.prototype as Partial<Range>).getClientRects;
+      if (rect)
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", rect);
+      else delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+    }
+  });
+
+  it("updates the language-service version when format-on-save changes an open buffer", async () => {
+    mocks.api.saveDocument.mockResolvedValue({
+      path: "main.tex",
+      revision: "r2",
+      workspaceRevision: 2,
+    });
+    mocks.api.formatDocument.mockResolvedValue({ content: "formatted" });
+    const { result } = renderHook(() =>
+      useWorkspace({ ...settings, formatOnSave: true }, vi.fn()),
+    );
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "unformatted"));
+    await act(async () => result.current.saveDocument("main.tex"));
+    expect(result.current.documents["main.tex"].content).toBe("formatted");
+    expect(result.current.completionSnapshot("main.tex")!.activeVersion).toBe(
+      3,
+    );
+    expect(mocks.api.lspChangeDocument).toHaveBeenCalledWith(
+      "one",
+      "main.tex",
+      "formatted",
+      3,
+    );
+  });
+
+  it("tracks unsaved imported buffers, debounced versions, restart epochs and omitted large buffers", async () => {
+    mocks.api.readDocument.mockImplementation(async (_workspace, path) => ({ path, content: path === "main.tex" ? "\\input{macros}" : "\\newcommand{\\old}{x}", revision: "r1", workspaceRevision: 1 }));
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    await act(async () => result.current.openDocument("macros.tex"));
+    const before = result.current.completionSnapshot("main.tex")!;
+    act(() => result.current.changeDocument("macros.tex", "\\newcommand{\\new}{x}"));
+    const changed = result.current.completionSnapshot("main.tex")!;
+    expect(changed.scope).not.toBe(before.scope);
+    expect(changed.buffers).toContainEqual({ path: "macros.tex", version: 2, text: "\\newcommand{\\new}{x}" });
+    expect(mocks.api.lspChangeDocument).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.api.lspChangeDocument).toHaveBeenCalledWith("one", "macros.tex", "\\newcommand{\\new}{x}", 2), { timeout: 1000 });
+    await waitFor(() => expect(mocks.handlers.has("languageServiceState")).toBe(true));
+    act(() => mocks.handlers.get("languageServiceState")?.({ workspaceId: "one", server: "texlab", state: "restarted" }));
+    expect(result.current.completionSnapshot("main.tex")!.scope).not.toBe(changed.scope);
+    act(() => result.current.changeDocument("macros.tex", "x".repeat(1024 * 1024 + 1)));
+    const bounded = result.current.completionSnapshot("main.tex")!;
+    expect(bounded.partial).toBe(true);
+    expect(bounded.excludedPaths).toContain("macros.tex");
+    expect(bounded.documentVersions).toContainEqual({ path: "macros.tex", version: 3 });
+    expect(bounded.buffers.some((item) => item.path === "macros.tex")).toBe(false);
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    expect(result.current.completionSnapshot("main.tex")).toBeNull();
+  });
 });
 
 describe("progressive workspace tree", () => {
