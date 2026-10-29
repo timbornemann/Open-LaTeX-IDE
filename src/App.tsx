@@ -80,6 +80,7 @@ import { LspTools } from "./LspTools";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette } from "./CommandPalette";
 import { NewProjectDialog } from "./NewProjectDialog";
+import { PackageInstallDialog } from "./PackageInstallDialog";
 
 type Sidebar = "explorer" | "search" | "outline";
 type Bottom = "problems" | "log" | "terminal";
@@ -2324,92 +2325,19 @@ export function App() {
             <small>{model.trustRequest.fingerprint}</small>
           </Dialog>
         )}
-        {(model.packageRequest || model.packageInstall) && (
-          <Dialog
-            title={t(
-              language,
-              model.packageInstall ? "packageInstalling" : "packagePolicy",
-            )}
-            dismissible={!model.packageInstall}
-            onClose={() => {
-              if (!model.packageInstall) model.setPackageRequest(null);
-            }}
-            actions={
-              model.packageInstall ? (
-                <Button
-                  disabled={model.packageInstall.canceling}
-                  onClick={() => void model.cancelPackageInstall()}
-                >
-                  {t(
-                    language,
-                    model.packageInstall.canceling
-                      ? "packageInstallCanceling"
-                      : "cancel",
-                  )}
-                </Button>
-              ) : (
-                <>
-                  <Button onClick={() => model.setPackageRequest(null)}>
-                    {t(language, "cancel")}
-                  </Button>
-                  {model.packageRequest?.canInstall && (
-                    <Button
-                      kind="primary"
-                      onClick={() =>
-                        void model
-                          .installAndRetry()
-                          .catch((error) =>
-                            report(
-                              displayAppError(
-                                error,
-                                language,
-                                "operationFailed",
-                              ),
-                            ),
-                          )
-                      }
-                    >
-                      {t(language, "confirm")}
-                    </Button>
-                  )}
-                </>
-              )
-            }
-          >
-            <p>
-              {model.packageInstall?.packageName ??
-                model.packageRequest?.packageName}
-            </p>
-            {model.packageInstall ? (
-              <>
-                <pre className="package-install-log" role="log">
-                  {model.packageInstall.log || t(language, "loading")}
-                </pre>
-                {model.packageInstall.truncated && (
-                  <Notice kind="warning">
-                    {t(language, "packageInstallLogTruncated")}
-                  </Notice>
-                )}
-              </>
-            ) : (
-              <>
-                <Notice kind="warning">
-                  {model.packageRequest?.manualInstruction}
-                </Notice>
-                {model.packageRequest?.installLog && (
-                  <pre className="package-install-log" role="log">
-                    {model.packageRequest.installLog}
-                  </pre>
-                )}
-                {model.packageRequest?.installTruncated && (
-                  <Notice kind="warning">
-                    {t(language, "packageInstallLogTruncated")}
-                  </Notice>
-                )}
-              </>
-            )}
-          </Dialog>
-        )}
+        <PackageInstallDialog
+          language={language}
+          preparation={model.packagePreparation}
+          proposal={model.packageRequest}
+          installation={model.packageInstall}
+          onDismiss={model.dismissPackageProposal}
+          onInstall={() =>
+            void model.installAndRetry().catch((error) =>
+              report(displayAppError(error, language, "operationFailed")),
+            )
+          }
+          onCancelInstall={() => void model.cancelPackageInstall()}
+        />
         {modal === "repairConfig" && w?.projectConfigError && configRepair && (
           <Dialog
             title={t(language, "repairConfig")}

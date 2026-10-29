@@ -32,7 +32,7 @@ The **Format** command uses the installed `latexindent`. It does not rewrite eve
 
 Opening a project does not grant its scripts permission to run. Custom build profiles, shell escape, executable `.latexmkrc`, project `.mk4`, and discovered `.make4ht` scripts require a review and a content-bound trust decision. Review the displayed recipe and script text before granting trust. Editing an approved recipe changes its fingerprint and prompts again. Revoking project trust removes the recorded approvals for that folder.
 
-When TeX reports a missing package, the default policy asks before installation. Settings also offer automatic installation with progress, or never install. The selected distribution handles any download and permission requirements. If installation is unavailable, the Problems panel shows a manual path; the last successful preview remains available.
+When TeX reports a missing package, the app runs a bounded check of the selected main document and its statically referenced project files, then lists the exact package IDs it can resolve in that pass. The default policy asks once before installing that list with **Install all**. Settings also offer automatic installation with per-package progress, or never install. You can cancel a running batch; a failure stops later packages and returns to a review before retrying. The app starts one new build only after the full batch succeeds. Unchecked dependencies may reveal more missing packages in a later build and prompt another batch. The selected distribution handles downloads and permission requirements. Unresolved files, unsupported installation, the never-install policy, and failures show manual guidance; the last successful preview remains available.
 
 ## Bibliography and research tools
 

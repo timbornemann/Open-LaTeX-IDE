@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     cancelPackageInstall: vi.fn(),
   },
   handlers: new Map<string, (value: unknown) => void>(),
+  listenGate: null as Promise<void> | null,
 }));
 vi.mock("../bridge", async (importOriginal) => {
   const original = await importOriginal<typeof import("../bridge")>();
@@ -29,6 +30,8 @@ vi.mock("../bridge", async (importOriginal) => {
     ...original,
     api: { ...original.api, ...mocks.api },
     onNative: vi.fn(async (name: string, handler: (value: unknown) => void) => {
+      if (name === "packageInstallProgress" && mocks.listenGate)
+        await mocks.listenGate;
       mocks.handlers.set(name, handler);
       return () => {
         if (mocks.handlers.get(name) === handler) mocks.handlers.delete(name);
@@ -67,6 +70,7 @@ const settings = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.handlers.clear();
+  mocks.listenGate = null;
   mocks.api.listTree.mockResolvedValue({
     entries: [{ path: "main.tex", name: "main.tex", kind: "file" }],
     nextCursor: null,
@@ -87,12 +91,17 @@ beforeEach(() => {
   });
   mocks.api.preparePackageInstall.mockResolvedValue({
     token: "once",
-    package: "missing",
+    packages: ["missing"],
+    missingFiles: ["missing.sty"],
+    unresolvedFiles: [],
+    canInstall: true,
     requiresConfirmation: true,
     manualInstruction: "Install manually if needed.",
+    dynamicReferencesSkipped: false,
   });
   mocks.api.installPackage.mockResolvedValue({
     installed: true,
+    packages: ["missing"],
     log: "installed",
   });
   mocks.api.cancelPackageInstall.mockResolvedValue({ canceled: true });
@@ -1293,9 +1302,13 @@ describe("workspace document state", () => {
   it("installs automatically only when native preparation says confirmation is unnecessary", async () => {
     mocks.api.preparePackageInstall.mockResolvedValue({
       token: "once",
-      package: "missing",
+      packages: ["missing"],
+      missingFiles: ["missing.sty"],
+      unresolvedFiles: [],
+      canInstall: true,
       requiresConfirmation: false,
       manualInstruction: "",
+      dynamicReferencesSkipped: false,
     });
     mocks.api.startBuild
       .mockResolvedValueOnce({ buildId: "missing-build", state: "queued" })
@@ -1345,9 +1358,13 @@ describe("workspace document state", () => {
     );
     mocks.api.preparePackageInstall.mockResolvedValue({
       token: "retry-token",
-      package: "babel-german",
+      packages: ["babel-german"],
+      missingFiles: ["babel-german.sty"],
+      unresolvedFiles: [],
+      canInstall: true,
       requiresConfirmation: true,
       manualInstruction: "Review before retrying.",
+      dynamicReferencesSkipped: false,
     });
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
     await act(async () => result.current.loadWorkspace(workspace("one")));
@@ -1355,7 +1372,13 @@ describe("workspace document state", () => {
       result.current.setPackageRequest({
         workspaceId: "one",
         token: "first-token",
-        packageName: "babel-german",
+        initialMissingFile: "babel-german.sty",
+        mainDocument: "main.tex",
+        workspaceRevision: 1,
+        packages: ["babel-german"],
+        missingFiles: ["babel-german.sty"],
+        unresolvedFiles: [],
+        dynamicReferencesSkipped: false,
         manualInstruction: "Install package?",
         target: "html",
         canInstall: true,
@@ -1378,6 +1401,8 @@ describe("workspace document state", () => {
         workspaceId: "one",
         token: "first-token",
         package: "babel-german",
+        packageIndex: 1,
+        packageCount: 1,
         stream: "stdout",
         text: "Downloading files\n",
         truncated: false,
@@ -1401,23 +1426,13 @@ describe("workspace document state", () => {
     expect(result.current.packageRequest).toMatchObject({
       token: "retry-token",
       installLog: "Downloading files\n",
+      priorInstallError: "canceled",
     });
     expect(mocks.api.startBuild).not.toHaveBeenCalled();
   });
 
-  it("refreshes a stale package token and applies the current Never policy", async () => {
+  it("does not submit a reviewed proposal after the policy changes to Never", async () => {
     const report = vi.fn();
-    mocks.api.installPackage.mockRejectedValue({
-      code: "PACKAGE_ACTION_STALE",
-      localizationKey: "packageActionStale",
-      retryable: true,
-    });
-    mocks.api.preparePackageInstall.mockResolvedValue({
-      token: "fresh-token",
-      package: "babel-german",
-      requiresConfirmation: true,
-      manualInstruction: "Install manually.",
-    });
     const { result, rerender } = renderHook(
       ({ mode }: { mode: "confirm" | "never" }) =>
         useWorkspace({ ...settings, packageInstallMode: mode }, report),
@@ -1428,7 +1443,13 @@ describe("workspace document state", () => {
       result.current.setPackageRequest({
         workspaceId: "one",
         token: "stale-token",
-        packageName: "babel-german",
+        initialMissingFile: "babel-german.sty",
+        mainDocument: "main.tex",
+        workspaceRevision: 1,
+        packages: ["babel-german"],
+        missingFiles: ["babel-german.sty"],
+        unresolvedFiles: [],
+        dynamicReferencesSkipped: false,
         manualInstruction: "Old proposal.",
         target: "html",
         canInstall: true,
@@ -1436,18 +1457,161 @@ describe("workspace document state", () => {
     );
     rerender({ mode: "never" });
     await act(async () => result.current.installAndRetry());
-    expect(report).toHaveBeenCalledWith(
-      expect.stringContaining("The TeX installation or package policy changed"),
-    );
-    expect(mocks.api.preparePackageInstall).toHaveBeenCalledWith(
-      "one",
-      "babel-german",
-    );
+    expect(mocks.api.installPackage).not.toHaveBeenCalled();
     expect(result.current.packageRequest).toMatchObject({
-      token: "fresh-token",
-      manualInstruction: "Install manually.",
+      token: "stale-token",
       canInstall: false,
     });
+    expect(report).not.toHaveBeenCalled();
     expect(mocks.api.startBuild).not.toHaveBeenCalled();
+  });
+
+  it("prepares one reviewed batch from the failed build and rebuilds once after full success", async () => {
+    let finishPreparation!: (value: unknown) => void;
+    let finishInstall!: (value: unknown) => void;
+    mocks.api.preparePackageInstall.mockImplementation(
+      () => new Promise((resolve) => { finishPreparation = resolve; }),
+    );
+    mocks.api.installPackage.mockImplementation(
+      () => new Promise((resolve) => { finishInstall = resolve; }),
+    );
+    mocks.api.startBuild
+      .mockResolvedValueOnce({ buildId: "missing-build", state: "queued" })
+      .mockResolvedValueOnce({ buildId: "rebuilt", state: "queued" });
+    const failed = {
+      workspaceId: "one",
+      buildId: "missing-build",
+      workspaceRevision: 1,
+      target: "pdf",
+      state: "failed",
+      log: "missing",
+      diagnostics: [],
+      missingPackage: "babel-german.sty",
+    };
+    mocks.api.getBuild.mockResolvedValue(failed);
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    await waitFor(() => expect(result.current.packagePreparation).toMatchObject({ workspaceId: "one" }));
+    expect(mocks.api.preparePackageInstall).toHaveBeenCalledWith(
+      "one", "babel-german.sty", "main.tex", 1,
+    );
+    await act(async () => finishPreparation({
+      token: "batch",
+      packages: ["babel-german", "csquotes"],
+      missingFiles: ["babel-german.sty", "csquotes.sty"],
+      unresolvedFiles: [],
+      canInstall: true,
+      requiresConfirmation: true,
+      manualInstruction: "manual fallback",
+      dynamicReferencesSkipped: false,
+    }));
+    await waitFor(() => expect(result.current.packageRequest?.packages).toEqual(["babel-german", "csquotes"]));
+    let first!: Promise<void>;
+    let duplicate!: Promise<void>;
+    act(() => {
+      first = result.current.installAndRetry();
+      duplicate = result.current.installAndRetry();
+    });
+    await waitFor(() => expect(mocks.api.installPackage).toHaveBeenCalledTimes(1));
+    act(() => mocks.handlers.get("packageInstallProgress")?.({
+      workspaceId: "one", token: "batch", package: "csquotes",
+      packageIndex: 2, packageCount: 2, stream: "stdout",
+      text: "Installing csquotes\n", truncated: false,
+    }));
+    expect(result.current.packageInstall).toMatchObject({ packageIndex: 2, packageCount: 2 });
+    expect(mocks.api.startBuild).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishInstall({ installed: true, packages: ["babel-german", "csquotes"], log: "done" });
+      await Promise.all([first, duplicate]);
+    });
+    expect(mocks.api.startBuild).toHaveBeenCalledTimes(2);
+    expect(result.current.packageRequest).toBeNull();
+  });
+
+  it("ignores a prepared batch after switching workspaces", async () => {
+    let finishPreparation!: (value: unknown) => void;
+    mocks.api.preparePackageInstall.mockImplementation(
+      () => new Promise((resolve) => { finishPreparation = resolve; }),
+    );
+    mocks.api.startBuild.mockResolvedValue({ buildId: "missing-build", state: "queued" });
+    mocks.api.getBuild.mockResolvedValue({
+      workspaceId: "one", buildId: "missing-build", workspaceRevision: 1,
+      target: "pdf", state: "failed", log: "missing", diagnostics: [],
+      missingPackage: "missing.sty",
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.startBuild("pdf", "manual"));
+    await waitFor(() => expect(result.current.packagePreparation).not.toBeNull());
+    await act(async () => result.current.loadWorkspace(workspace("two")));
+    await act(async () => finishPreparation({
+      token: "old", packages: ["missing"], missingFiles: ["missing.sty"],
+      unresolvedFiles: [], canInstall: true, requiresConfirmation: true,
+      manualInstruction: "", dynamicReferencesSkipped: false,
+    }));
+    expect(result.current.packageRequest).toBeNull();
+    expect(result.current.packagePreparation).toBeNull();
+    expect(mocks.api.installPackage).not.toHaveBeenCalled();
+  });
+
+  it("stops after a failed batch and requires a fresh reviewed retry", async () => {
+    mocks.api.installPackage.mockRejectedValue({
+      code: "PACKAGE_INSTALL_FAILED",
+      localizationKey: "packageInstallFailed",
+      retryable: true,
+    });
+    mocks.api.preparePackageInstall.mockResolvedValue({
+      token: "fresh", packages: ["babel-german", "csquotes"],
+      missingFiles: ["babel-german.sty", "csquotes.sty"],
+      unresolvedFiles: [], canInstall: true, requiresConfirmation: true,
+      manualInstruction: "Use the package manager manually.",
+      dynamicReferencesSkipped: false,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    act(() => result.current.setPackageRequest({
+      workspaceId: "one", initialMissingFile: "babel-german.sty",
+      mainDocument: "main.tex", workspaceRevision: 1,
+      packages: ["babel-german", "csquotes"],
+      missingFiles: ["babel-german.sty", "csquotes.sty"],
+      unresolvedFiles: [], dynamicReferencesSkipped: false,
+      token: "first", manualInstruction: "", target: "pdf", canInstall: true,
+    }));
+    await act(async () => result.current.installAndRetry());
+    expect(mocks.api.installPackage).toHaveBeenCalledTimes(1);
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+    expect(result.current.packageRequest).toMatchObject({
+      token: "fresh", priorInstallError: "failed", canInstall: true,
+    });
+  });
+
+  it("honors cancellation before progress subscription resolves and never starts installation or rebuild", async () => {
+    let finishListening!: () => void;
+    mocks.listenGate = new Promise<void>((resolve) => { finishListening = resolve; });
+    mocks.api.preparePackageInstall.mockResolvedValue({
+      token: "retry", packages: ["babel-german", "csquotes"],
+      missingFiles: ["babel-german.sty", "csquotes.sty"],
+      unresolvedFiles: [], canInstall: true, requiresConfirmation: true,
+      manualInstruction: "Review again.", dynamicReferencesSkipped: false,
+    });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    act(() => result.current.setPackageRequest({
+      workspaceId: "one", initialMissingFile: "babel-german.sty",
+      mainDocument: "main.tex", workspaceRevision: 1,
+      packages: ["babel-german", "csquotes"],
+      missingFiles: ["babel-german.sty", "csquotes.sty"],
+      unresolvedFiles: [], dynamicReferencesSkipped: false,
+      token: "batch", manualInstruction: "", target: "pdf", canInstall: true,
+    }));
+    let installing!: Promise<void>;
+    act(() => { installing = result.current.installAndRetry(); });
+    await waitFor(() => expect(result.current.packageInstall?.token).toBe("batch"));
+    await act(async () => result.current.cancelPackageInstall());
+    await act(async () => { finishListening(); await installing; });
+    expect(mocks.api.installPackage).not.toHaveBeenCalled();
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+    expect(result.current.packageRequest?.token).toBe("retry");
   });
 });

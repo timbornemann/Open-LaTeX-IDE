@@ -34,7 +34,7 @@ The app manages **one folder per window**. Different projects can have separate 
 - Show the PDF with pages, zoom, search, text selection, print, open externally, and export. SyncTeX must jump source-to-PDF and PDF-to-source.
 - Use `make4ht` from the selected TeX distribution for HTML. When the HTML preview is active, apply the selected update mode to HTML builds. Show HTML in a separate isolated view with local assets, navigation, and search; no SyncTeX is promised for HTML. PDF and HTML failures remain independent.
 - Keep generated files under `.open-latex-ide/build/` by default and hide them from the ordinary tree. A documented project override may use an existing output directory.
-- On missing TeX packages, default to a guided confirmation. Settings also provide automatic install with visible progress and no install. Respect distribution permissions and show manual instructions when installation is unsupported or fails.
+- On missing TeX packages, run a bounded scan of the selected main document and its statically referenced project files, show the exact resolved package IDs together, and ask once before installing the batch by default. Settings also provide automatic install with visible per-package progress and no install. A canceled or failed batch stops before later packages; a successful batch triggers one rebuild. Respect distribution permissions and show manual instructions for unresolved files, unsupported installation, the no-install policy, or failures. Unchecked dependencies may require another build to reveal further packages.
 
 ### Research tools
 
@@ -60,7 +60,7 @@ The acceptance suite must cover:
 | --- | --- |
 | Existing multi-file project with images and references | Correct main document, navigation, build, and source/PDF synchronization |
 | MiKTeX and TeX Live/TinyTeX on Windows | Detection, explicit path override, PDF and HTML builds where required tools are installed |
-| Missing package or missing HTML tool | Confirm/automatic/never policy respected; actionable error and no hanging build |
+| Missing packages or missing HTML tool | One reviewed batch confirmation, or automatic/never policy respected; per-package progress and cancellation; one rebuild after full success; actionable error and no hanging build |
 | BibTeX and Biber projects | References resolve and repeated builds converge |
 | Broken TeX source or canceled build | Diagnostics and log are visible; last good PDF/HTML remains |
 | External edit while buffer is dirty | Conflict is shown without overwriting either version |

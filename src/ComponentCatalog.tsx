@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { applyTheme, graphite } from "./theme";
 import { t, type Language } from "./i18n";
+import { PackageInstallDialog } from "./PackageInstallDialog";
+import type { PackageProposal } from "./model";
 import {
   Button,
   Dialog,
@@ -23,12 +25,29 @@ export function ComponentCatalog() {
     "comfortable",
   );
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [packageDialogOpen, setPackageDialogOpen] = useState(false);
+  const [packageState, setPackageState] = useState<"review" | "progress" | "never">("review");
   const [tab, setTab] = useState("source");
   const [expanded, setExpanded] = useState(false);
   const [split, setSplit] = useState(55);
   const [value, setValue] = useState("");
   const [pressed, setPressed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const samplePackages = ["babel-german", "csquotes", "geometry", "hyperref", "microtype"];
+  const sampleProposal: PackageProposal = {
+    workspaceId: "catalog",
+    initialMissingFile: "babel-german.sty",
+    mainDocument: "main.tex",
+    workspaceRevision: 1,
+    packages: samplePackages,
+    missingFiles: samplePackages.map((name) => `${name}.sty`),
+    unresolvedFiles: packageState === "never" ? ["localcustom.sty"] : [],
+    dynamicReferencesSkipped: packageState === "never",
+    token: "catalog",
+    manualInstruction: "Use the selected TeX distribution's package manager.",
+    target: "pdf",
+    canInstall: packageState !== "never",
+  };
 
   useEffect(() => {
     applyTheme(graphite, mode);
@@ -172,6 +191,44 @@ export function ComponentCatalog() {
             changes={[{ path: "main.tex", before: "before", after: "after" }]}
           />
         </section>
+        <section>
+          <h2>{t(language, "packagePolicy")}</h2>
+          <div className="catalog-row">
+            <Select
+              label={t(language, "componentStates")}
+              value={packageState}
+              options={[
+                { value: "review", label: t(language, "packageList") },
+                { value: "progress", label: t(language, "packageInstalling") },
+                { value: "never", label: t(language, "never") },
+              ]}
+              onChange={setPackageState}
+            />
+            <Button onClick={() => setPackageDialogOpen(true)}>
+              {t(language, "packagePolicy")}
+            </Button>
+          </div>
+        </section>
+        {packageDialogOpen && (
+          <PackageInstallDialog
+            language={language}
+            preparation={null}
+            proposal={packageState === "progress" ? null : sampleProposal}
+            installation={packageState === "progress" ? {
+              workspaceId: "catalog",
+              token: "catalog",
+              packages: samplePackages,
+              packageIndex: 3,
+              packageCount: 5,
+              log: "Installing geometry...",
+              truncated: false,
+              canceling: false,
+            } : null}
+            onDismiss={() => setPackageDialogOpen(false)}
+            onInstall={() => setPackageState("progress")}
+            onCancelInstall={() => setPackageDialogOpen(false)}
+          />
+        )}
         {dialogOpen && (
           <Dialog
             title={t(language, "settings")}

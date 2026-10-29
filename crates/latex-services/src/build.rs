@@ -1164,7 +1164,7 @@ fn read_bounded(
     }
     result
 }
-fn native_path(path: &Path) -> PathBuf {
+pub(crate) fn native_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         let text = path.to_string_lossy();

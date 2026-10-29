@@ -133,6 +133,35 @@ interface AppError {
   detail?: string;
   retryable: boolean;
 }
+
+interface PreparePackageInstallRequest {
+  workspaceId: string;
+  package: string; // missing file reported by the failed build
+  mainDocument: string;
+  workspaceRevision: number;
+}
+
+interface PreparedPackageInstall {
+  token: string; // opaque, single use, bound to the owning workspace and source snapshot
+  packages: string[]; // exact deduplicated package-manager owner IDs
+  missingFiles: string[];
+  unresolvedFiles: string[];
+  canInstall: boolean;
+  requiresConfirmation: boolean;
+  manualInstruction: string;
+  dynamicReferencesSkipped: boolean;
+}
+
+interface PackageInstallProgress {
+  workspaceId: string;
+  token: string;
+  package: string;
+  packageIndex: number; // one based
+  packageCount: number;
+  stream: "status" | "stdout" | "stderr";
+  text: string;
+  truncated: boolean;
+}
 ~~~
 
 The exact transport may follow Tauri conventions, but these fields and meanings must remain stable across the frontend/backend boundary. Versioned project configuration is the only shareable persistence schema; personal preview timing and package-install mode are not copied into it.
@@ -157,7 +186,7 @@ Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `MIKTEX_PERL_M
 2. The preview policy submits a PDF request, or an HTML request while its view is active. A request includes workspace, main document, target, saved workspace revision, and profile. Requests for the same workspace are coalesced; only one build process tree runs at a time. If both previews need refresh, PDF is queued first.
 3. The coordinator resolves the selected distribution and profile. Built-in PDF profiles invoke `latexmk` with SyncTeX and the chosen engine; `latexmk` handles BibTeX/Biber as needed. HTML invokes `make4ht`. Custom profiles receive explicit executable and argument arrays, working directory, environment, and declared output path. No shell string interpolation is used.
    On Windows, a built-in MiKTeX latexmk build first uses a Perl runtime already present on its filtered inherited `PATH`. If none is available, the backend reads the registered machine and user `PATH` values and appends only one existing Perl directory to that child process's `PATH`, after excluding workspace paths and competing TeX bins. It does not change the IDE or system environment. Custom profiles and TeX Live/TinyTeX builds do not use this fallback.
-4. Logs stream to the build panel and are mapped into diagnostics. Missing-package detection is routed through the selected adapter. In `confirm` mode, the user sees the package and source before installation; in `automatic` mode progress remains visible; in `never` mode the app provides manual instructions. The adapter must respect the distribution's own prompts and permissions rather than show duplicate approval dialogs.
+4. Logs stream to the build panel and are mapped into diagnostics. When a build reports a missing TeX file, the backend scans the selected main document and bounded literal local includes for TeX file dependencies, checks availability in the selected distribution, resolves exact package owners, and deduplicates one install queue. The scan is read-only and does not execute TeX or project macros. TeX Live owner resolution may fetch package-catalog metadata from its configured repository before installation confirmation; it sends file names, never document text, and does not download package archives. An opaque single-use token binds that queue to the owning workspace, failed build/main file, workspace revision, source fingerprints, distribution, and policy; installation rejects stale context. In `confirm` mode, one IDE dialog lists the exact package owners and approves the whole queue. In `automatic` mode, the same exact queue runs with visible indexed progress. In `never` mode, the app provides manual instructions and performs no installation or remote owner lookup. Unknown owners and dynamic dependencies are disclosed; a later genuinely dynamic missing dependency needs fresh review. The native package manager must not prompt again for installation approval. See [ADR 0012](adr/0012-batch-package-installation.md).
 5. On success, artifacts are validated and atomically promoted to the current preview. On failure, cancel, or superseded revision, the prior successful artifact remains visible with a stale marker. No failed or older build overwrites it.
 6. PDF.js renders approved PDF bytes. Forward and inverse search use the installed `synctex` tool and normalize its coordinates to the viewer/editor. The HTML view can load only the generated output directory and bundled assets; it blocks remote requests and arbitrary scripts. HTML conversion limitations are shown as make4ht diagnostics rather than presented as PDF-equivalent fidelity.
 

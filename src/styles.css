@@ -772,6 +772,15 @@ select {
   font-family: var(--font-mono);
   font-size: var(--type-metadata);
 }
+.package-list {
+  max-height: min(180px, 24vh);
+  overflow: auto;
+  padding-inline-start: var(--space-5);
+  color: var(--text);
+}
+.package-list li + li {
+  margin-block-start: var(--space-1);
+}
 .diff-review {
   display: flex;
   flex-direction: column;

@@ -45,6 +45,14 @@ describe("native error presentation", () => {
     );
   });
 
+  it("localizes stale and unavailable package batch actions", () => {
+    expect(displayErrorCode("PACKAGE_ACTION_STALE", "en")).toContain("source files");
+    expect(displayErrorCode("PACKAGE_ACTION_STALE", "de")).toContain("Quelldateien");
+    expect(displayErrorCode("PACKAGE_INSTALL_IN_PROGRESS", "en")).toContain("already running");
+    expect(displayErrorCode("PACKAGE_SCAN_FAILED", "de")).toContain("Quelldateien");
+    expect(displayErrorCode("PACKAGE_INSTALL_DENIED", "en")).toContain("Review the package proposal");
+  });
+
   it("gives localized next steps for bounded SyncTeX and formatting failures", () => {
     const error = (code: string, detail?: string) => ({
       code,

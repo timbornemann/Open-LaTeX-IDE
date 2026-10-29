@@ -39,6 +39,38 @@ export type MissingRecovery = {
   savedAt: string;
 };
 
+export type PackageProposal = {
+  workspaceId: string;
+  initialMissingFile: string;
+  mainDocument: string;
+  workspaceRevision: number;
+  packages: string[];
+  missingFiles: string[];
+  unresolvedFiles: string[];
+  dynamicReferencesSkipped: boolean;
+  token: string;
+  manualInstruction: string;
+  target: BuildTarget;
+  canInstall: boolean;
+  installLog?: string;
+  installTruncated?: boolean;
+  priorInstallError?: "failed" | "canceled";
+};
+export type PackagePreparation = {
+  workspaceId: string;
+  initialMissingFile: string;
+};
+export type PackageInstallation = {
+  workspaceId: string;
+  token: string;
+  packages: string[];
+  packageIndex: number;
+  packageCount: number;
+  log: string;
+  truncated: boolean;
+  canceling: boolean;
+};
+
 type BuildLogEvent = {
   workspaceId: string;
   buildId: string;
@@ -132,24 +164,9 @@ export function useWorkspace(
     fingerprint: string;
     reviewText: string;
   } | null>(null);
-  const [packageRequest, setPackageRequest] = useState<{
-    workspaceId: string;
-    packageName: string;
-    token: string;
-    manualInstruction: string;
-    target: BuildTarget;
-    canInstall: boolean;
-    installLog?: string;
-    installTruncated?: boolean;
-  } | null>(null);
-  const [packageInstall, setPackageInstall] = useState<{
-    workspaceId: string;
-    token: string;
-    packageName: string;
-    log: string;
-    truncated: boolean;
-    canceling: boolean;
-  } | null>(null);
+  const [packageRequest, setPackageRequest] = useState<PackageProposal | null>(null);
+  const [packagePreparation, setPackagePreparation] = useState<PackagePreparation | null>(null);
+  const [packageInstall, setPackageInstall] = useState<PackageInstallation | null>(null);
   const [previewTarget, setPreviewTarget] = useState<BuildTarget>("pdf");
   const previewTargetRef = useRef<BuildTarget>("pdf");
   previewTargetRef.current = previewTarget;
@@ -173,6 +190,10 @@ export function useWorkspace(
     html: 0,
   });
   const activeBuildIds = useRef<Partial<Record<BuildTarget, string>>>({});
+  const activeBuildMainDocuments = useRef<Partial<Record<BuildTarget, string>>>({});
+  const preparationSequence = useRef(0);
+  const installInFlight = useRef<string | null>(null);
+  const cancelingInstallTokens = useRef(new Set<string>());
   const pendingBuildRequests = useRef<Record<BuildTarget, boolean>>({
     pdf: false,
     html: false,
@@ -359,6 +380,10 @@ export function useWorkspace(
       logCursors.current = {};
       logRefreshes.current.clear();
       buildRequests.current = { pdf: 0, html: 0 };
+      activeBuildMainDocuments.current = {};
+      preparationSequence.current += 1;
+      installInFlight.current = null;
+      cancelingInstallTokens.current.clear();
       artifactRequests.current = { pdf: 0, html: 0 };
       artifactStale.current = { pdf: false, html: false };
       successfulBuildIds.current = {};
@@ -387,6 +412,7 @@ export function useWorkspace(
       setArtifacts({});
       setTrustRequest(null);
       setPackageRequest(null);
+      setPackagePreparation(null);
       setPackageInstall(null);
       try {
         const firstPage = await api.listTree(w.workspaceId, "", 0);
@@ -991,6 +1017,7 @@ export function useWorkspace(
           return;
         }
         sequence = ++buildRequests.current[target];
+        activeBuildMainDocuments.current[target] = request.mainDocument;
         delete activeBuildIds.current[target];
         delete activeBuildRevisions.current[target];
         delete logCursors.current[target];
@@ -1129,14 +1156,60 @@ export function useWorkspace(
       pending.request.workspaceRevision,
     );
   }, [trustRequest, startBuild]);
-  const runPackageInstall = useCallback(
-    async (pending: NonNullable<typeof packageRequest>) => {
+  const preparePackageProposal = useCallback(
+    async (context: Pick<PackageProposal, "workspaceId" | "initialMissingFile" | "mainDocument" | "workspaceRevision" | "target" | "installLog" | "installTruncated" | "priorInstallError">) => {
       const epoch = sessionEpoch.current;
-      if (workspaceRef.current?.workspaceId !== pending.workspaceId) return;
+      const sequence = ++preparationSequence.current;
+      setPackageRequest(null);
+      setPackagePreparation({
+        workspaceId: context.workspaceId,
+        initialMissingFile: context.initialMissingFile,
+      });
+      try {
+        const prepared = await api.preparePackageInstall(
+          context.workspaceId,
+          context.initialMissingFile,
+          context.mainDocument,
+          context.workspaceRevision,
+        );
+        if (
+          sessionEpoch.current !== epoch ||
+          workspaceRef.current?.workspaceId !== context.workspaceId ||
+          preparationSequence.current !== sequence
+        ) return null;
+        return {
+          ...context,
+          token: prepared.token,
+          packages: prepared.packages,
+          missingFiles: prepared.missingFiles,
+          unresolvedFiles: prepared.unresolvedFiles,
+          dynamicReferencesSkipped: prepared.dynamicReferencesSkipped,
+          manualInstruction: prepared.manualInstruction,
+          canInstall: prepared.canInstall && prepared.packages.length > 0 && settings.packageInstallMode !== "never",
+          requiresConfirmation: prepared.requiresConfirmation,
+        };
+      } finally {
+        if (sessionEpoch.current === epoch && preparationSequence.current === sequence)
+          setPackagePreparation(null);
+      }
+    },
+    [settings.packageInstallMode],
+  );
+  const runPackageInstall = useCallback(
+    async (pending: PackageProposal) => {
+      const epoch = sessionEpoch.current;
+      if (
+        workspaceRef.current?.workspaceId !== pending.workspaceId ||
+        !pending.canInstall ||
+        installInFlight.current !== null
+      ) return;
+      installInFlight.current = pending.token;
       setPackageInstall({
         workspaceId: pending.workspaceId,
         token: pending.token,
-        packageName: pending.packageName,
+        packages: pending.packages,
+        packageIndex: 0,
+        packageCount: pending.packages.length,
         log: "",
         truncated: false,
         canceling: false,
@@ -1149,13 +1222,17 @@ export function useWorkspace(
           workspaceId: string;
           token: string;
           package: string;
-          stream: "stdout" | "stderr";
+          packageIndex: number;
+          packageCount: number;
+          stream: "stdout" | "stderr" | "status";
           text: string;
           truncated: boolean;
         }>("packageInstallProgress", (event) => {
           if (
             event.workspaceId !== pending.workspaceId ||
-            event.token !== pending.token
+            event.token !== pending.token ||
+            sessionEpoch.current !== epoch ||
+            cancelingInstallTokens.current.has(pending.token)
           )
             return;
           observedLog = `${observedLog}${event.text}`.slice(-1024 * 1024);
@@ -1167,10 +1244,18 @@ export function useWorkspace(
                   ...current,
                   log: observedLog,
                   truncated: observedTruncated,
+                  packageIndex: event.packageIndex,
+                  packageCount: event.packageCount,
                 }
               : current,
           );
         });
+        if (cancelingInstallTokens.current.has(pending.token))
+          throw {
+            code: "PACKAGE_INSTALL_CANCELED",
+            localizationKey: "packageInstallCanceled",
+            retryable: true,
+          };
         const result = await api.installPackage(
           pending.workspaceId,
           pending.token,
@@ -1181,7 +1266,18 @@ export function useWorkspace(
           workspaceRef.current?.workspaceId !== pending.workspaceId
         )
           return;
-        if (!result.installed)
+        if (cancelingInstallTokens.current.has(pending.token))
+          throw {
+            code: "PACKAGE_INSTALL_CANCELED",
+            localizationKey: "packageInstallCanceled",
+            retryable: true,
+          };
+        if (!result.installed && result.log) observedLog = result.log;
+        if (
+          !result.installed ||
+          result.packages.length !== pending.packages.length ||
+          result.packages.some((name, index) => name !== pending.packages[index])
+        )
           throw {
             code: "PACKAGE_INSTALL_FAILED",
             localizationKey: "packageInstallFailed",
@@ -1195,37 +1291,47 @@ export function useWorkspace(
           workspaceRef.current?.workspaceId === pending.workspaceId
         ) {
           report(displayAppError(error, settings.language));
+          setPackageInstall((current) =>
+            current?.token === pending.token ? null : current,
+          );
+          if (installInFlight.current === pending.token) installInFlight.current = null;
+          const priorInstallError = asAppError(error).code === "PACKAGE_INSTALL_CANCELED"
+            ? "canceled"
+            : "failed";
           try {
-            const retry = await api.preparePackageInstall(
-              pending.workspaceId,
-              pending.packageName,
-            );
-            if (sessionEpoch.current === epoch)
-              setPackageRequest({
-                ...pending,
-                token: retry.token,
-                manualInstruction: retry.manualInstruction,
-                canInstall: settings.packageInstallMode !== "never",
-                installLog: observedLog,
-                installTruncated: observedTruncated,
-              });
-          } catch {
-            setPackageRequest({
-              ...pending,
-              canInstall: false,
+            const retry = await preparePackageProposal({
+              workspaceId: pending.workspaceId,
+              initialMissingFile: pending.initialMissingFile,
+              mainDocument: pending.mainDocument,
+              workspaceRevision: pending.workspaceRevision,
+              target: pending.target,
               installLog: observedLog,
               installTruncated: observedTruncated,
+              priorInstallError,
             });
+            if (retry) setPackageRequest(retry);
+          } catch {
+            if (sessionEpoch.current === epoch && workspaceRef.current?.workspaceId === pending.workspaceId)
+              setPackageRequest({
+                ...pending,
+                canInstall: false,
+                installLog: observedLog,
+                installTruncated: observedTruncated,
+                priorInstallError,
+              });
           }
         }
       } finally {
         unlisten?.();
-        setPackageInstall((current) =>
-          current?.token === pending.token ? null : current,
-        );
+        if (installInFlight.current === pending.token) installInFlight.current = null;
+        cancelingInstallTokens.current.delete(pending.token);
+        if (sessionEpoch.current === epoch)
+          setPackageInstall((current) =>
+            current?.token === pending.token ? null : current,
+          );
       }
     },
-    [report, settings.language, settings.packageInstallMode, startBuild],
+    [preparePackageProposal, report, settings.language, startBuild],
   );
   const installAndRetry = useCallback(async () => {
     const pending = packageRequest;
@@ -1235,10 +1341,15 @@ export function useWorkspace(
       workspaceRef.current?.workspaceId !== pending.workspaceId
     )
       return;
+    if (settings.packageInstallMode === "never") {
+      setPackageRequest({ ...pending, canInstall: false });
+      return;
+    }
     await runPackageInstall(pending);
-  }, [packageRequest, runPackageInstall]);
+  }, [packageRequest, runPackageInstall, settings.packageInstallMode]);
   const cancelPackageInstall = useCallback(async () => {
-    if (!packageInstall) return;
+    if (!packageInstall || packageInstall.canceling || cancelingInstallTokens.current.has(packageInstall.token)) return;
+    cancelingInstallTokens.current.add(packageInstall.token);
     setPackageInstall((current) =>
       current?.token === packageInstall.token
         ? { ...current, canceling: true }
@@ -1250,9 +1361,20 @@ export function useWorkspace(
         packageInstall.token,
       );
     } catch (error) {
+      cancelingInstallTokens.current.delete(packageInstall.token);
+      setPackageInstall((current) =>
+        current?.token === packageInstall.token
+          ? { ...current, canceling: false }
+          : current,
+      );
       report(displayAppError(error, settings.language));
     }
   }, [packageInstall, report, settings.language]);
+  const dismissPackageProposal = useCallback(() => {
+    preparationSequence.current += 1;
+    setPackagePreparation(null);
+    setPackageRequest(null);
+  }, []);
   const refreshArtifact = useCallback(
     async (target: BuildTarget) => {
       const w = workspaceRef.current;
@@ -1653,36 +1775,30 @@ export function useWorkspace(
         ]);
         if (result.missingPackage && errorCode !== "PACKAGE_POLICY_UNSAFE") {
           try {
-            const prepared = await api.preparePackageInstall(
-              event.workspaceId,
-              result.missingPackage,
-            );
+            const mainDocument = activeBuildMainDocuments.current[event.target];
+            if (!mainDocument) return;
+            const prepared = await preparePackageProposal({
+              workspaceId: event.workspaceId,
+              initialMissingFile: result.missingPackage,
+              mainDocument,
+              workspaceRevision: event.workspaceRevision,
+              target: event.target,
+            });
             if (
+              !prepared ||
               sessionEpoch.current !== epoch ||
-              activeBuildIds.current[event.target] !== event.buildId
+              activeBuildIds.current[event.target] !== event.buildId ||
+              activeBuildRevisions.current[event.target] !== event.workspaceRevision
             )
               return;
             if (
               settings.packageInstallMode === "automatic" &&
+              prepared.canInstall &&
               !prepared.requiresConfirmation
             ) {
-              await runPackageInstall({
-                workspaceId: event.workspaceId,
-                packageName: result.missingPackage,
-                token: prepared.token,
-                manualInstruction: prepared.manualInstruction,
-                target: event.target,
-                canInstall: true,
-              });
+              await runPackageInstall(prepared);
             } else {
-              setPackageRequest({
-                workspaceId: event.workspaceId,
-                packageName: result.missingPackage,
-                token: prepared.token,
-                manualInstruction: prepared.manualInstruction,
-                target: event.target,
-                canInstall: settings.packageInstallMode !== "never",
-              });
+              setPackageRequest(prepared);
             }
           } catch (error) {
             report(displayAppError(error, settings.language));
@@ -2044,9 +2160,11 @@ export function useWorkspace(
     grantTrustAndBuild,
     packageRequest,
     setPackageRequest,
+    packagePreparation,
     packageInstall,
     installAndRetry,
     cancelPackageInstall,
+    dismissPackageProposal,
     setPreviewTarget,
   };
 }

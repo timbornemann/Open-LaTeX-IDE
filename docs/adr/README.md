@@ -15,3 +15,4 @@ An ADR records a significant decision, its context, alternatives, and consequenc
 | [0009](0009-distribution-and-license.md) | Complete Windows release, updates, and GPL | Accepted |
 | [0010](0010-executable-project-recipes.md) | Trust executable latexmk and make4ht project recipes | Accepted; supersedes parts of 0003/0006 |
 | [0011](0011-curated-offline-language-runtime.md) | Curated offline LTeX+ runtime for German/English | Accepted; supersedes bundle-composition parts of 0005/0009 |
+| [0012](0012-batch-package-installation.md) | One reviewed batch for exact missing TeX package owners | Accepted; refines 0003 |

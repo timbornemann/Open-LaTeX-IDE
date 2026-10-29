@@ -24,6 +24,13 @@ const codeMessages: Record<string, Key> = {
   PACKAGE_POLICY_UNSAFE: "packagePolicyUnsafe",
   PACKAGE_INSTALL_CANCELED: "packageInstallCanceled",
   PACKAGE_INSTALL_FAILED: "packageInstallFailed",
+  PACKAGE_INSTALL_DENIED: "packageInstallDenied",
+  PACKAGE_INSTALL_IN_PROGRESS: "packageInstallInProgress",
+  PACKAGE_SCAN_LIMIT: "packageScanLimit",
+  PACKAGE_SCAN_FAILED: "packageScanFailed",
+  PACKAGE_PROBE_FAILED: "packageProbeFailed",
+  PACKAGE_INVALID: "packageInvalid",
+  PACKAGE_INSTALL_LIMIT: "packageInstallLimit",
   PACKAGE_ACTION_STALE: "packageActionStale",
 };
 

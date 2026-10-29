@@ -20,6 +20,136 @@ fn fake_distribution() -> Distribution {
 
 #[cfg(windows)]
 #[test]
+fn batch_installs_reviewed_ids_in_order_and_stops_on_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("unexpected-later-action");
+    let action = |name: &str, script: String| PackageAction {
+        package: name.into(),
+        command: vec![
+            "pwsh".into(),
+            "-NoProfile".into(),
+            "-Command".into(),
+            script,
+        ],
+        requires_confirmation: true,
+        manual_instruction: "manual installation".into(),
+    };
+    let first = action("first", "Write-Output first".into());
+    let second = action("second", "Write-Output second".into());
+    let cancellation = PackageInstallCancellation::default();
+    let mut progress = Vec::new();
+    assert_eq!(
+        install_package_batch_with_progress(
+            &[first.clone(), second.clone()],
+            true,
+            &cancellation,
+            |event| progress.push(event)
+        )
+        .unwrap(),
+        ["first", "second"]
+    );
+    assert_eq!(
+        progress
+            .iter()
+            .filter(|event| event.stream == "status")
+            .map(|event| (
+                event.package_index,
+                event.package_count,
+                event.package.as_str()
+            ))
+            .collect::<Vec<_>>(),
+        [(1, 2, "first"), (2, 2, "second")]
+    );
+    assert!(progress
+        .iter()
+        .any(|event| event.stream == "stdout" && event.text.contains("second")));
+    assert_eq!(
+        install_package_batch_with_progress(
+            std::slice::from_ref(&first),
+            false,
+            &cancellation,
+            |_| {}
+        )
+        .unwrap_err()
+        .code,
+        "PACKAGE_INSTALL_DENIED"
+    );
+    let failing = action("failing", "exit 7".into());
+    let later = action(
+        "later",
+        format!(
+            "[IO.File]::WriteAllText('{}', 'ran')",
+            marker.to_string_lossy().replace('\'', "''")
+        ),
+    );
+    assert_eq!(
+        install_package_batch_with_progress(&[first, failing, later], true, &cancellation, |_| {})
+            .unwrap_err()
+            .code,
+        "PACKAGE_INSTALL_FAILED"
+    );
+    assert!(!marker.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn package_probes_are_read_only_and_distinguish_missing_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let bin = temp.path().join("miktex/bin/x64");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(temp.path().join("miktex/config")).unwrap();
+    fs::write(
+        temp.path().join("miktex/config/package-manifests.ini"),
+        "[sample-owner]\nrun[]=tex/latex/sample/known.sty\nrun[]=tex/latex/sample/missing.sty\n",
+    )
+    .unwrap();
+    let args = temp.path().join("findtexmf-args.txt");
+    fs::write(bin.join("findtexmf.cmd"), format!("@echo off\necho %* > \"{}\"\nif \"%1\"==\"known.sty\" (echo C:\\tex\\known.sty& exit /b 0)\nexit /b 1\n", args.display())).unwrap();
+    let mut distribution = Distribution {
+        kind: DistributionKind::Miktex,
+        bin_dir: bin.clone(),
+        programs: HashMap::from([("findtexmf".into(), bin.join("findtexmf.cmd"))]),
+        version: "fixture".into(),
+    };
+    assert!(tex_file_available(&distribution, "known.sty").unwrap());
+    assert!(!fs::read_to_string(&args).unwrap().contains("must-exist"));
+    assert!(!tex_file_available(&distribution, "unknown.sty").unwrap());
+    let kpse = temp.path().join("kpsewhich.cmd");
+    fs::write(
+        &kpse,
+        "@echo off\nif \"%4\"==\"known.sty\" (echo C:\\tex\\known.sty& exit /b 0)\nexit /b 1\n",
+    )
+    .unwrap();
+    distribution.kind = DistributionKind::TexLive;
+    distribution.programs = HashMap::from([("kpsewhich".into(), kpse)]);
+    assert!(tex_file_available(&distribution, "known.sty").unwrap());
+    assert!(!tex_file_available(&distribution, "missing.sty").unwrap());
+    assert_eq!(
+        tex_file_available(&distribution, "../unsafe.sty")
+            .unwrap_err()
+            .code,
+        "PACKAGE_INVALID"
+    );
+}
+
+#[test]
+fn selected_real_distribution_probe_is_read_only_when_requested() {
+    let Some(bin) = std::env::var_os("OPEN_LATEX_TEST_TEX_BIN").map(PathBuf::from) else {
+        return;
+    };
+    let canonical = bin.canonicalize().unwrap();
+    let distribution = detect_distributions(Some(&bin))
+        .into_iter()
+        .find(|candidate| candidate.bin_dir == canonical)
+        .expect("Selected TeX distribution was not detected");
+    assert!(tex_file_available(&distribution, "article.cls").unwrap());
+    if distribution.kind != DistributionKind::Miktex {
+        assert!(!tex_file_available(&distribution, "openlatexmissingfixture999.sty").unwrap());
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn package_install_streams_bounded_output_and_honors_consent() {
     let action = PackageAction {
         package: "fixture".into(),

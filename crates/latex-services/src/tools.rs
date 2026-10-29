@@ -16,7 +16,7 @@ use std::{
 };
 
 fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(program);
+    let mut command = Command::new(crate::build::native_path(Path::new(program.as_ref())));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -60,6 +60,7 @@ const PROGRAMS: &[&str] = &[
     "synctex",
     "latexindent",
     "kpsewhich",
+    "findtexmf",
     "tlmgr",
     "mpm",
     "miktex",
@@ -110,18 +111,23 @@ pub fn detect_distributions(override_path: Option<&Path>) -> Vec<Distribution> {
         let Some(engine) = programs.get("pdflatex") else {
             continue;
         };
-        let version = hidden_command(engine)
-            .arg("--version")
-            .output()
-            .ok()
-            .map(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned()
-            })
-            .unwrap_or_default();
+        let mut version_command = hidden_command(engine);
+        version_command.arg("--version");
+        let version = run_bounded_tool(
+            version_command,
+            None,
+            Duration::from_secs(5),
+            &DISTRIBUTION_PROBE_CODES,
+        )
+        .ok()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .unwrap_or_default();
         let lower = version.to_ascii_lowercase();
         let kind = if lower.contains("miktex") {
             DistributionKind::Miktex
@@ -284,9 +290,13 @@ pub fn package_action(
 }
 
 pub fn resolve_package_owner(distribution: &Distribution, file: &str) -> Option<String> {
-    if !file
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    if file.is_empty()
+        || file.len() > 128
+        || file.starts_with('-')
+        || matches!(file, "." | "..")
+        || !file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     {
         return None;
     }
@@ -305,15 +315,61 @@ pub fn resolve_package_owner(distribution: &Distribution, file: &str) -> Option<
         }
         _ => {
             let tool = distribution.program("tlmgr").ok()?;
-            let output = hidden_command(tool)
-                .args(["search", "--global", "--file", file])
-                .output()
-                .ok()?;
+            let mut command = hidden_command(tool);
+            command.args(["search", "--global", "--file", file]);
+            let output =
+                run_bounded_tool(command, None, Duration::from_secs(20), &PACKAGE_PROBE_CODES)
+                    .ok()?;
             if !output.status.success() {
                 return None;
             }
             parse_tlmgr_owner(&String::from_utf8_lossy(&output.stdout), file)
         }
+    }
+}
+
+/// Check the selected distribution without allowing an on-demand package installation.
+pub fn tex_file_available(distribution: &Distribution, file: &str) -> Result<bool, ServiceError> {
+    if file.is_empty()
+        || file.len() > 128
+        || file.starts_with('-')
+        || matches!(file, "." | "..")
+        || !file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    {
+        return Err(ServiceError::new(
+            "PACKAGE_INVALID",
+            "Unsafe TeX dependency filename",
+        ));
+    }
+    let command = match distribution.kind {
+        DistributionKind::Miktex => {
+            // findtexmf only invokes the package installer with -must-exist, which is deliberately absent.
+            let mut command = hidden_command(distribution.program("findtexmf")?);
+            command.arg(file);
+            command
+        }
+        _ => {
+            let mut command = hidden_command(distribution.program("kpsewhich")?);
+            command.args(["-no-mktex=tex", "-no-mktex=tfm", "-no-mktex=pk", file]);
+            command
+        }
+    };
+    let output = run_bounded_tool(command, None, Duration::from_secs(15), &PACKAGE_PROBE_CODES)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    match distribution.kind {
+        _ if output.status.success() => Ok(!stdout.trim().is_empty()),
+        _ if output.status.code() == Some(1)
+            && output.stdout.is_empty()
+            && output.stderr.is_empty() =>
+        {
+            Ok(false)
+        }
+        _ => Err(ServiceError::new(
+            "PACKAGE_PROBE_FAILED",
+            String::from_utf8_lossy(&output.stderr),
+        )),
     }
 }
 pub fn parse_miktex_owner(manifest: &str, file: &str) -> Option<String> {
@@ -381,6 +437,99 @@ pub struct PackageInstallProgress {
     pub truncated: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageBatchProgress {
+    pub package_index: usize,
+    pub package_count: usize,
+    pub package: String,
+    pub stream: String,
+    pub text: String,
+    pub truncated: bool,
+}
+
+/// Install only the reviewed action list, in order, stopping at the first error.
+pub fn install_package_batch_with_progress(
+    actions: &[PackageAction],
+    approved: bool,
+    cancellation: &PackageInstallCancellation,
+    mut progress: impl FnMut(PackageBatchProgress),
+) -> Result<Vec<String>, ServiceError> {
+    if actions.is_empty() || actions.len() > 32 {
+        return Err(ServiceError::new(
+            "PACKAGE_INSTALL_LIMIT",
+            "Batch must contain 1 to 32 packages",
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    if actions.iter().any(|action| !seen.insert(&action.package)) {
+        return Err(ServiceError::new(
+            "PACKAGE_INSTALL_LIMIT",
+            "Duplicate package in reviewed batch",
+        ));
+    }
+    if actions
+        .iter()
+        .any(|action| action.command.is_empty() || (action.requires_confirmation && !approved))
+    {
+        return Err(ServiceError::new(
+            "PACKAGE_INSTALL_DENIED",
+            "Batch is not approved for every package",
+        ));
+    }
+    let started = Instant::now();
+    let count = actions.len();
+    let mut total_log = 0usize;
+    let mut installed = Vec::with_capacity(count);
+    for (index, action) in actions.iter().enumerate() {
+        if cancellation.is_cancelled() {
+            return Err(ServiceError::new(
+                "PACKAGE_INSTALL_CANCELED",
+                "Package installation canceled",
+            ));
+        }
+        if started.elapsed() >= Duration::from_secs(30 * 60) {
+            return Err(ServiceError::new(
+                "PACKAGE_INSTALL_LIMIT",
+                "Batch exceeded 30 minutes",
+            ));
+        }
+        progress(PackageBatchProgress {
+            package_index: index + 1,
+            package_count: count,
+            package: action.package.clone(),
+            stream: "status".into(),
+            text: String::new(),
+            truncated: false,
+        });
+        let remaining_time = Duration::from_secs(30 * 60).saturating_sub(started.elapsed());
+        install_package_with_progress_until(
+            action,
+            approved,
+            cancellation,
+            remaining_time.min(Duration::from_secs(10 * 60)),
+            |chunk| {
+                let remaining = (8 * 1024 * 1024usize).saturating_sub(total_log);
+                let kept = chunk.text.len().min(remaining);
+                if kept > 0 || (remaining > 0 && chunk.truncated) {
+                    let text = String::from_utf8_lossy(&chunk.text.as_bytes()[..kept]).into_owned();
+                    total_log += kept;
+                    progress(PackageBatchProgress {
+                        package_index: index + 1,
+                        package_count: count,
+                        package: chunk.package,
+                        stream: chunk.stream,
+                        text,
+                        truncated: chunk.truncated || kept < chunk.text.len(),
+                    });
+                }
+            },
+        )?;
+        installed.push(action.package.clone());
+    }
+    Ok(installed)
+}
+
 fn read_package_output(
     mut reader: impl Read,
     stream: &'static str,
@@ -428,6 +577,22 @@ pub fn install_package_with_progress(
     action: &PackageAction,
     approved: bool,
     cancellation: &PackageInstallCancellation,
+    progress: impl FnMut(PackageInstallProgress),
+) -> Result<String, ServiceError> {
+    install_package_with_progress_until(
+        action,
+        approved,
+        cancellation,
+        Duration::from_secs(10 * 60),
+        progress,
+    )
+}
+
+fn install_package_with_progress_until(
+    action: &PackageAction,
+    approved: bool,
+    cancellation: &PackageInstallCancellation,
+    timeout: Duration,
     mut progress: impl FnMut(PackageInstallProgress),
 ) -> Result<String, ServiceError> {
     if action.command.is_empty() || (action.requires_confirmation && !approved) {
@@ -442,13 +607,43 @@ pub fn install_package_with_progress(
             "Package installation canceled",
         ));
     }
-    let mut child = hidden_command(&action.command[0])
+    let mut command = hidden_command(&action.command[0]);
+    command
         .args(&action.command[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command
+            .creation_flags(0x08000000 | windows_sys::Win32::System::Threading::CREATE_SUSPENDED);
+    }
+    let mut child = command
         .spawn()
         .map_err(|e| ServiceError::new("PACKAGE_INSTALL_FAILED", e.to_string()))?;
+    #[cfg(windows)]
+    let mut job = match WindowsToolJob::attach(&child) {
+        Ok(job) => Some(job),
+        Err(error) => {
+            terminate_tree(&mut child);
+            let _ = child.wait();
+            return Err(ServiceError::new(
+                "PACKAGE_INSTALL_FAILED",
+                error.to_string(),
+            ));
+        }
+    };
+    #[cfg(windows)]
+    if let Err(error) = resume_suspended_child(&child) {
+        job.take();
+        terminate_tree(&mut child);
+        let _ = child.wait();
+        return Err(ServiceError::new(
+            "PACKAGE_INSTALL_FAILED",
+            error.to_string(),
+        ));
+    }
     let (sender, receiver) = mpsc::sync_channel(32);
     let stdout_sender = sender.clone();
     let stdout = child.stdout.take().expect("piped stdout");
@@ -457,15 +652,35 @@ pub fn install_package_with_progress(
     let err_reader = thread::spawn(move || read_package_output(stderr, "stderr", sender));
     let mut status = None;
     let mut canceled = false;
+    let mut timed_out = false;
+    let started = Instant::now();
     loop {
         if cancellation.is_cancelled() && !canceled {
+            #[cfg(windows)]
+            job.take();
             terminate_tree(&mut child);
             canceled = true;
         }
+        if started.elapsed() >= timeout && !timed_out {
+            #[cfg(windows)]
+            job.take();
+            terminate_tree(&mut child);
+            timed_out = true;
+        }
         if status.is_none() {
-            status = child
-                .try_wait()
-                .map_err(|e| ServiceError::new("PACKAGE_INSTALL_FAILED", e.to_string()))?;
+            status = match child.try_wait() {
+                Ok(status) => status,
+                Err(error) => {
+                    #[cfg(windows)]
+                    job.take();
+                    terminate_tree(&mut child);
+                    let _ = child.wait();
+                    return Err(ServiceError::new(
+                        "PACKAGE_INSTALL_FAILED",
+                        error.to_string(),
+                    ));
+                }
+            };
         }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok((stream, text, truncated)) => progress(PackageInstallProgress {
@@ -485,7 +700,15 @@ pub fn install_package_with_progress(
         String::from_utf8_lossy(&out),
         String::from_utf8_lossy(&err)
     );
-    if canceled {
+    if timed_out {
+        Err(ServiceError::new(
+            "PACKAGE_INSTALL_LIMIT",
+            format!(
+                "Package installation exceeded {} seconds",
+                timeout.as_secs()
+            ),
+        ))
+    } else if canceled {
         Err(ServiceError::new("PACKAGE_INSTALL_CANCELED", log))
     } else if status.is_some_and(|status| status.success()) {
         Ok(log)
@@ -541,6 +764,18 @@ const FORMAT_CODES: ToolErrorCodes = ToolErrorCodes {
     timeout: "FORMAT_TIMEOUT",
     input_limit: "FORMAT_INPUT_LIMIT",
     output_limit: "FORMAT_OUTPUT_LIMIT",
+};
+const PACKAGE_PROBE_CODES: ToolErrorCodes = ToolErrorCodes {
+    failed: "PACKAGE_PROBE_FAILED",
+    timeout: "PACKAGE_PROBE_FAILED",
+    input_limit: "PACKAGE_PROBE_FAILED",
+    output_limit: "PACKAGE_PROBE_FAILED",
+};
+const DISTRIBUTION_PROBE_CODES: ToolErrorCodes = ToolErrorCodes {
+    failed: "TOOL_PROBE_FAILED",
+    timeout: "TOOL_PROBE_FAILED",
+    input_limit: "TOOL_PROBE_FAILED",
+    output_limit: "TOOL_PROBE_FAILED",
 };
 
 #[cfg(windows)]
@@ -1010,6 +1245,54 @@ mod bounded_tool_tests {
         assert!(started.elapsed() < Duration::from_secs(3));
         thread::sleep(Duration::from_secs(4));
         assert!(!marker.exists(), "Descendant survived exited parent");
+    }
+
+    #[test]
+    fn installer_timeout_kills_pipe_holding_descendant_after_parent_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let child_script = dir.path().join("installer-descendant.ps1");
+        let parent_script = dir.path().join("installer-launcher.ps1");
+        let marker = dir.path().join("installer-orphan.txt");
+        fs::write(
+            &child_script,
+            format!(
+                "[Console]::Out.WriteLine('descendant started'); Start-Sleep -Seconds 3; [IO.File]::WriteAllText('{}', 'orphan')",
+                marker.display().to_string().replace("'", "''")
+            ),
+        )
+        .unwrap();
+        fs::write(
+            &parent_script,
+            format!(
+                "$start = [Diagnostics.ProcessStartInfo]::new(); $start.FileName = 'pwsh'; $start.UseShellExecute = $false; $start.ArgumentList.Add('-NoProfile'); $start.ArgumentList.Add('-File'); $start.ArgumentList.Add('{}'); [Diagnostics.Process]::Start($start) | Out-Null; Stop-Process -Id $PID -Force",
+                child_script.display().to_string().replace("'", "''")
+            ),
+        )
+        .unwrap();
+        let action = PackageAction {
+            package: "fixture".into(),
+            command: vec![
+                "pwsh".into(),
+                "-NoProfile".into(),
+                "-File".into(),
+                parent_script.display().to_string(),
+            ],
+            requires_confirmation: true,
+            manual_instruction: "manual installation".into(),
+        };
+        let started = Instant::now();
+        let error = install_package_with_progress_until(
+            &action,
+            true,
+            &PackageInstallCancellation::default(),
+            Duration::from_millis(900),
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "PACKAGE_INSTALL_LIMIT");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "Installer descendant survived timeout");
     }
 
     #[test]

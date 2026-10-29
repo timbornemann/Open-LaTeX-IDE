@@ -33,7 +33,7 @@ struct AppState {
     build_coordinator: Arc<latex_services::BuildCoordinator>,
     builds: Arc<Mutex<HashMap<String, Value>>>,
     package_actions: Mutex<HashMap<String, PendingPackageAction>>,
-    package_installs: Mutex<HashMap<String, (String, latex_services::PackageInstallCancellation)>>,
+    package_installs: Mutex<HashMap<String, ActivePackageInstall>>,
     package_settings_lock: Mutex<()>,
     pending_trust: Mutex<HashMap<String, BuildWireRequest>>,
     watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
@@ -68,10 +68,92 @@ struct PackageContext {
     distribution_bin_dir: PathBuf,
 }
 
+#[derive(Debug)]
 struct PendingPackageAction {
     workspace_id: String,
-    action: latex_services::PackageAction,
+    main_document: String,
+    initial_missing_file: String,
+    workspace_revision: u64,
+    scan: latex_services::DependencyScan,
+    actions: Vec<latex_services::PackageAction>,
     context: PackageContext,
+}
+
+fn take_pending_package_action(
+    actions: &mut HashMap<String, PendingPackageAction>,
+    workspace_id: &str,
+    token: &str,
+) -> AppResult<PendingPackageAction> {
+    let pending = actions
+        .get(token)
+        .ok_or_else(|| AppError::new("PACKAGE_INSTALL_DENIED", "action expired"))?;
+    if pending.workspace_id != workspace_id {
+        return Err(AppError::new("PACKAGE_INSTALL_DENIED", "wrong workspace"));
+    }
+    actions
+        .remove(token)
+        .ok_or_else(|| AppError::new("PACKAGE_INSTALL_DENIED", "action expired"))
+}
+
+fn cancel_pending_package_action(
+    actions: &mut HashMap<String, PendingPackageAction>,
+    workspace_id: &str,
+    token: &str,
+) -> AppResult<bool> {
+    let Some(pending) = actions.get(token) else {
+        return Ok(false);
+    };
+    if pending.workspace_id != workspace_id {
+        return Err(AppError::new("PACKAGE_INSTALL_DENIED", "wrong workspace"));
+    }
+    actions.remove(token);
+    Ok(true)
+}
+
+fn replace_pending_package_action(
+    actions: &mut HashMap<String, PendingPackageAction>,
+    token: String,
+    pending: PendingPackageAction,
+) {
+    actions.retain(|_, previous| previous.workspace_id != pending.workspace_id);
+    actions.insert(token, pending);
+}
+
+struct ActivePackageInstall {
+    workspace_id: String,
+    distribution_bin_dir: PathBuf,
+    cancellation: latex_services::PackageInstallCancellation,
+}
+
+fn register_active_package_install(
+    active: &mut HashMap<String, ActivePackageInstall>,
+    token: String,
+    install: ActivePackageInstall,
+) -> AppResult<()> {
+    if active
+        .values()
+        .any(|running| running.distribution_bin_dir == install.distribution_bin_dir)
+    {
+        return Err(AppError::new(
+            "PACKAGE_INSTALL_IN_PROGRESS",
+            "another package installation is using this TeX distribution",
+        ));
+    }
+    active.insert(token, install);
+    Ok(())
+}
+
+struct ActivePackageInstallGuard<'a> {
+    active: &'a Mutex<HashMap<String, ActivePackageInstall>>,
+    token: String,
+}
+
+impl Drop for ActivePackageInstallGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.active.lock() {
+            active.remove(&self.token);
+        }
+    }
 }
 
 fn package_context(
@@ -701,6 +783,12 @@ fn service_error(error: latex_services::ServiceError) -> AppError {
 
 fn selected_distribution() -> AppResult<latex_services::Distribution> {
     let settings = config::read_user()?;
+    selected_distribution_for_settings(&settings)
+}
+
+fn selected_distribution_for_settings(
+    settings: &config::UserSettings,
+) -> AppResult<latex_services::Distribution> {
     let distributions =
         latex_services::detect_distributions(settings.tex_bin_path.as_deref().map(Path::new));
     distributions.into_iter().next().ok_or_else(|| {
@@ -983,7 +1071,7 @@ fn finished_build_payload(
     workspace_root: &Path,
     main_document: &str,
 ) -> Value {
-    let mut payload = json!({"workspaceId":workspace_id,"buildId":build_id,"workspaceRevision":result.revision,"target":target,"profileId":profile_id,"state":format!("{:?}",result.state).to_lowercase(),"artifactId":result.artifact.as_ref().map(|a|a.id.clone()),"message":result.error,"missingPackage":latex_services::missing_package(&result.log),"log":result.log,"diagnostics":result.diagnostics.iter().map(|diagnostic|wire_diagnostic(diagnostic,workspace_root,main_document)).collect::<Vec<_>>() });
+    let mut payload = json!({"workspaceId":workspace_id,"buildId":build_id,"workspaceRevision":result.revision,"mainDocument":main_document,"target":target,"profileId":profile_id,"state":format!("{:?}",result.state).to_lowercase(),"artifactId":result.artifact.as_ref().map(|a|a.id.clone()),"message":result.error,"missingPackage":latex_services::missing_package(&result.log),"log":result.log,"diagnostics":result.diagnostics.iter().map(|diagnostic|wire_diagnostic(diagnostic,workspace_root,main_document)).collect::<Vec<_>>() });
     if let Some(code) = result.error_code {
         payload["errorCode"] = json!(code);
     }
@@ -1016,7 +1104,7 @@ fn start_build(
     let distribution = selected_distribution()?;
     let build_id = uuid::Uuid::new_v4().to_string();
     let revision = build.revision;
-    let event = json!({"workspaceId":ws.id,"buildId":build_id,"workspaceRevision":revision,"target":request.target,"profileId":request.profile_id,"state":"queued","log":"","logSequence":0,"diagnostics":[]});
+    let event = json!({"workspaceId":ws.id,"buildId":build_id,"workspaceRevision":revision,"mainDocument":request.main_document,"target":request.target,"profileId":request.profile_id,"state":"queued","log":"","logSequence":0,"diagnostics":[]});
     state
         .builds
         .lock()
@@ -1104,7 +1192,7 @@ fn start_build(
                 &main_document,
             ),
             Err(error) => {
-                json!({"workspaceId":workspace_id,"buildId":id_for_task,"workspaceRevision":revision,"target":target,"profileId":profile_id,"state":"failed","errorCode":error.code,"message":error.detail,"log":"","diagnostics":[]})
+                json!({"workspaceId":workspace_id,"buildId":id_for_task,"workspaceRevision":revision,"mainDocument":main_document,"target":target,"profileId":profile_id,"state":"failed","errorCode":error.code,"message":error.detail,"log":"","diagnostics":[]})
             }
         };
         if let Some(log) = finished
@@ -1348,52 +1436,247 @@ fn read_artifact_chunk(
 struct PreparePackageRequest {
     workspace_id: String,
     package: String,
+    main_document: String,
+    workspace_revision: u64,
 }
-#[tauri::command]
-fn prepare_package_install(
-    request: PreparePackageRequest,
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> AppResult<Value> {
-    owned(&state, &window, &request.workspace_id)?;
-    let distribution = selected_distribution()?;
-    let settings = config::read_user()?;
-    let mode = match settings.package_install_mode.as_str() {
+
+fn ensure_matching_failed_build(
+    builds: &HashMap<String, Value>,
+    request: &PreparePackageRequest,
+) -> AppResult<()> {
+    if builds.values().any(|build| {
+        build["workspaceId"] == request.workspace_id
+            && build["workspaceRevision"] == request.workspace_revision
+            && build["mainDocument"] == request.main_document
+            && build["state"] == "failed"
+            && build["missingPackage"] == request.package
+    }) {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            "PACKAGE_ACTION_STALE",
+            "No matching failed build contains this missing TeX file",
+        ))
+    }
+}
+
+fn validate_package_scan_paths(
+    ws: &workspace::Workspace,
+    scan: &latex_services::DependencyScan,
+) -> AppResult<()> {
+    for file in &scan.sources {
+        let relative = file.relative_path.to_str().ok_or_else(|| {
+            AppError::new("PATH_OUTSIDE_WORKSPACE", "non-Unicode TeX source path")
+        })?;
+        ws.resolve(&relative.replace('\\', "/"))?;
+    }
+    for dependency in &scan.dependencies {
+        let relative = dependency.source.to_str().ok_or_else(|| {
+            AppError::new("PATH_OUTSIDE_WORKSPACE", "non-Unicode TeX source path")
+        })?;
+        ws.resolve(&relative.replace('\\', "/"))?;
+    }
+    Ok(())
+}
+
+fn ensure_package_scan_current(
+    ws: &workspace::Workspace,
+    main_document: &str,
+    workspace_revision: u64,
+    prepared: &latex_services::DependencyScan,
+) -> AppResult<()> {
+    if ws.revision() != workspace_revision {
+        return Err(AppError::new(
+            "PACKAGE_ACTION_STALE",
+            "Workspace revision changed",
+        ));
+    }
+    ws.resolve(main_document)?;
+    let fresh = latex_services::discover_literal_dependencies(&ws.root, Path::new(main_document))
+        .map_err(service_error)?;
+    validate_package_scan_paths(ws, &fresh)?;
+    if &fresh != prepared || ws.revision() != workspace_revision {
+        return Err(AppError::new(
+            "PACKAGE_ACTION_STALE",
+            "TeX sources changed; review the package list again",
+        ));
+    }
+    Ok(())
+}
+
+fn package_mode(settings: &config::UserSettings) -> latex_services::PackageMode {
+    match settings.package_install_mode.as_str() {
         "automatic" => latex_services::PackageMode::Automatic,
         "never" => latex_services::PackageMode::Never,
         _ => latex_services::PackageMode::Confirm,
+    }
+}
+
+fn finished_package_install_payload(
+    actions: &[latex_services::PackageAction],
+    installed: Vec<String>,
+    log: String,
+) -> AppResult<Value> {
+    let expected: Vec<_> = actions
+        .iter()
+        .map(|action| action.package.clone())
+        .collect();
+    if installed != expected {
+        return Err(AppError::new(
+            "PACKAGE_INSTALL_FAILED",
+            "Package manager did not complete the reviewed batch",
+        ));
+    }
+    Ok(json!({"installed":true,"packages":installed,"log":log}))
+}
+
+struct PackagePlan {
+    missing_files: Vec<String>,
+    unresolved_files: Vec<String>,
+    actions: Vec<latex_services::PackageAction>,
+}
+
+const MAX_REVIEWED_PACKAGE_ACTIONS: usize = 32;
+
+fn plan_package_actions(
+    files: impl IntoIterator<Item = String>,
+    mode: latex_services::PackageMode,
+    mut available: impl FnMut(&str) -> Result<bool, latex_services::ServiceError>,
+    mut action_for: impl FnMut(
+        &str,
+        latex_services::PackageMode,
+    )
+        -> Result<latex_services::PackageAction, latex_services::ServiceError>,
+) -> AppResult<PackagePlan> {
+    let mut plan = PackagePlan {
+        missing_files: Vec::new(),
+        unresolved_files: Vec::new(),
+        actions: Vec::new(),
     };
-    let action = latex_services::package_action(&distribution, &request.package, mode)
-        .map_err(service_error)?;
-    let token = uuid::Uuid::new_v4().to_string();
-    let manual_instruction = if settings.language == "de" {
-        match distribution.kind {
-            latex_services::DistributionKind::Miktex => format!(
-                "Installieren Sie das Paket für {} in der MiKTeX Console und starten Sie den Build erneut.",
-                request.package
-            ),
-            _ => format!(
-                "Installieren Sie das Paket für {} mit tlmgr und den Rechten Ihrer TeX-Installation. Starten Sie danach den Build erneut.",
-                request.package
-            ),
+    let mut seen_files = HashSet::new();
+    let mut seen_owners = HashSet::new();
+    for (index, file) in files.into_iter().enumerate() {
+        if !seen_files.insert(file.clone()) {
+            continue;
         }
-    } else {
-        action.manual_instruction.clone()
-    };
-    let response = json!({"token":token,"package":action.package,"requiresConfirmation":action.requires_confirmation,"manualInstruction":manual_instruction});
-    state
-        .package_actions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "package lock"))?
-        .insert(
-            token,
-            PendingPackageAction {
+        match available(&file) {
+            Ok(true) if index == 0 => {
+                plan.missing_files.push(file.clone());
+                plan.unresolved_files.push(file);
+                continue;
+            }
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) if error.code == "PACKAGE_PROBE_FAILED" && index == 0 => {}
+            Err(error)
+                if [
+                    "PACKAGE_PROBE_FAILED",
+                    "PACKAGE_OWNER_UNKNOWN",
+                    "PACKAGE_INVALID",
+                ]
+                .contains(&error.code.as_str()) =>
+            {
+                plan.missing_files.push(file.clone());
+                plan.unresolved_files.push(file);
+                continue;
+            }
+            Err(error) => return Err(service_error(error)),
+        }
+        plan.missing_files.push(file.clone());
+        if mode == latex_services::PackageMode::Never {
+            plan.unresolved_files.push(file);
+            continue;
+        }
+        match action_for(&file, mode) {
+            Ok(action) if seen_owners.insert(action.package.clone()) => {
+                if plan.actions.len() < MAX_REVIEWED_PACKAGE_ACTIONS {
+                    plan.actions.push(action);
+                } else {
+                    plan.unresolved_files.push(file);
+                }
+            }
+            Ok(_) => {}
+            Err(error)
+                if ["PACKAGE_OWNER_UNKNOWN", "TOOL_MISSING", "PACKAGE_INVALID"]
+                    .contains(&error.code.as_str()) =>
+            {
+                plan.unresolved_files.push(file)
+            }
+            Err(error) => return Err(service_error(error)),
+        }
+    }
+    Ok(plan)
+}
+
+#[tauri::command]
+async fn prepare_package_install(
+    request: PreparePackageRequest,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> AppResult<Value> {
+    let ws = owned(&app.state::<AppState>(), &window, &request.workspace_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if request.workspace_revision != ws.revision() {
+            return Err(AppError::new("PACKAGE_ACTION_STALE", "Workspace revision changed"));
+        }
+        ws.resolve(&request.main_document)?;
+        {
+            let builds = state.builds.lock()
+                .map_err(|_| AppError::new("INTERNAL", "build lock"))?;
+            ensure_matching_failed_build(&builds, &request)?;
+        }
+        let settings = config::read_user()?;
+        let distribution = selected_distribution_for_settings(&settings)?;
+        let mode = package_mode(&settings);
+        let scan = latex_services::discover_literal_dependencies(
+            &ws.root,
+            Path::new(&request.main_document),
+        )
+        .map_err(service_error)?;
+        validate_package_scan_paths(&ws, &scan)?;
+        let plan = plan_package_actions(
+            std::iter::once(request.package.clone())
+                .chain(scan.dependencies.iter().map(|dependency| dependency.file.clone())),
+            mode,
+            |file| latex_services::tex_file_available(&distribution, file),
+            |file, mode| latex_services::package_action(&distribution, file, mode),
+        )?;
+        if ws.revision() != request.workspace_revision {
+            return Err(AppError::new("PACKAGE_ACTION_STALE", "Workspace revision changed"));
+        }
+        let can_install = mode != latex_services::PackageMode::Never && !plan.actions.is_empty();
+        let packages: Vec<String> = plan.actions.iter().map(|action| action.package.clone()).collect();
+        let manual_instruction = if settings.language == "de" {
+            match distribution.kind {
+                latex_services::DistributionKind::Miktex => "Installieren Sie nicht auflösbare TeX-Dateien mit der MiKTeX Console und starten Sie den Build erneut.",
+                _ => "Installieren Sie nicht auflösbare TeX-Dateien mit tlmgr und den Rechten Ihrer TeX-Installation. Starten Sie danach den Build erneut.",
+            }
+        } else {
+            match distribution.kind {
+                latex_services::DistributionKind::Miktex => "Install unresolved TeX files with MiKTeX Console, then retry the build.",
+                _ => "Install unresolved TeX files with tlmgr using your TeX installation's permissions, then retry the build.",
+            }
+        };
+        let token = uuid::Uuid::new_v4().to_string();
+        let response = json!({"token":token,"packages":packages,"missingFiles":plan.missing_files,"unresolvedFiles":plan.unresolved_files,"canInstall":can_install,"requiresConfirmation":mode == latex_services::PackageMode::Confirm && can_install,"manualInstruction":manual_instruction,"dynamicReferencesSkipped":scan.dynamic_references_skipped});
+        {
+            let mut pending_actions = state.package_actions.lock()
+                .map_err(|_| AppError::new("INTERNAL", "package lock"))?;
+            replace_pending_package_action(&mut pending_actions, token, PendingPackageAction {
                 workspace_id: request.workspace_id,
-                action,
+                main_document: request.main_document,
+                initial_missing_file: request.package,
+                workspace_revision: request.workspace_revision,
+                scan,
+                actions: plan.actions,
                 context: package_context(&settings, &distribution),
-            },
-        );
-    Ok(response)
+            });
+        }
+        Ok(response)
+    })
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))?
 }
 
 #[derive(Deserialize)]
@@ -1408,102 +1691,124 @@ async fn install_package(
     request: InstallPackageRequest,
     app: AppHandle,
     window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
-    owned(&state, &window, &request.workspace_id)?;
-    let pending = state
-        .package_actions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "package lock"))?
-        .remove(&request.token)
-        .ok_or_else(|| AppError::new("PACKAGE_INSTALL_DENIED", "action expired"))?;
-    if pending.workspace_id != request.workspace_id {
-        return Err(AppError::new("PACKAGE_INSTALL_DENIED", "wrong workspace"));
-    }
-    let settings = config::read_user()?;
-    let distribution = selected_distribution()?;
-    ensure_package_context_current(&pending.context, &package_context(&settings, &distribution))?;
-    let workspace_id = pending.workspace_id;
-    let action = pending.action;
-    let approved = if action.requires_confirmation {
-        let language = settings.language;
-        let confirmation = if language == "de" {
-            format!(
-                "TeX-Paket {} installieren? Falls die Installation fehlschlägt, verwenden Sie den Paketmanager Ihrer TeX-Distribution.",
-                action.package
-            )
-        } else {
-            format!(
-                "Install TeX package {}?\n{}",
-                action.package, action.manual_instruction
-            )
+    let ws = owned(&app.state::<AppState>(), &window, &request.workspace_id)?;
+    let progress_label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let token = request.token;
+        let cancellation = latex_services::PackageInstallCancellation::default();
+        let pending = {
+            let mut actions = state
+                .package_actions
+                .lock()
+                .map_err(|_| AppError::new("INTERNAL", "package lock"))?;
+            let pending = take_pending_package_action(&mut actions, &request.workspace_id, &token)?;
+            if !request.approved || pending.actions.is_empty() {
+                return Err(AppError::new(
+                    "PACKAGE_INSTALL_DENIED",
+                    "installation was not approved or is unavailable",
+                ));
+            }
+            let mut active = state
+                .package_installs
+                .lock()
+                .map_err(|_| AppError::new("INTERNAL", "package install lock"))?;
+            register_active_package_install(
+                &mut active,
+                token.clone(),
+                ActivePackageInstall {
+                    workspace_id: pending.workspace_id.clone(),
+                    distribution_bin_dir: pending.context.distribution_bin_dir.clone(),
+                    cancellation: cancellation.clone(),
+                },
+            )?;
+            pending
         };
-        request.approved
-            && app
-                .dialog()
-                .message(confirmation)
-                .parent(&window)
-                .title("Open LaTeX IDE")
-                .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
-                .blocking_show()
-    } else {
-        request.approved
-    };
-    let token = request.token;
-    let cancellation = latex_services::PackageInstallCancellation::default();
-    {
-        let _settings_guard = state
-            .package_settings_lock
-            .lock()
-            .map_err(|_| AppError::new("INTERNAL", "package settings lock"))?;
+        let _active_guard = ActivePackageInstallGuard {
+            active: &state.package_installs,
+            token: token.clone(),
+        };
         let current_settings = config::read_user()?;
-        let current_distribution = selected_distribution()?;
-        ensure_package_context_current(
-            &pending.context,
-            &package_context(&current_settings, &current_distribution),
+        let current_distribution = selected_distribution_for_settings(&current_settings)?;
+        ensure_package_scan_current(
+            &ws,
+            &pending.main_document,
+            pending.workspace_revision,
+            &pending.scan,
         )?;
-        let mut active = state
-            .package_installs
-            .lock()
-            .map_err(|_| AppError::new("INTERNAL", "package install lock"))?;
-        if active.values().any(|(id, _)| id == &workspace_id) {
+        {
+            let builds = state
+                .builds
+                .lock()
+                .map_err(|_| AppError::new("INTERNAL", "build lock"))?;
+            ensure_matching_failed_build(
+                &builds,
+                &PreparePackageRequest {
+                    workspace_id: pending.workspace_id.clone(),
+                    package: pending.initial_missing_file.clone(),
+                    main_document: pending.main_document.clone(),
+                    workspace_revision: pending.workspace_revision,
+                },
+            )?;
+        }
+        {
+            let _settings_guard = state
+                .package_settings_lock
+                .lock()
+                .map_err(|_| AppError::new("INTERNAL", "package settings lock"))?;
+            let current_settings = config::read_user()?;
+            ensure_package_context_current(
+                &pending.context,
+                &package_context(&current_settings, &current_distribution),
+            )?;
+        }
+        if cancellation.is_cancelled() {
             return Err(AppError::new(
-                "PACKAGE_INSTALL_IN_PROGRESS",
-                "another package installation is running for this workspace",
+                "PACKAGE_INSTALL_CANCELED",
+                "Package installation canceled",
             ));
         }
-        active.insert(token.clone(), (workspace_id.clone(), cancellation.clone()));
-    }
-    let progress_workspace = workspace_id;
-    let progress_token = token.clone();
-    let progress_label = window.label().to_owned();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        latex_services::install_package_with_progress(&action, approved, &cancellation, |chunk| {
-            if let Some(owner) = app.get_webview_window(&progress_label) {
-                let _ = owner.emit_to(
-                    tauri::EventTarget::webview_window(owner.label()),
-                    "packageInstallProgress",
-                    json!({
-                        "workspaceId":progress_workspace,
-                        "token":progress_token,
-                        "package":chunk.package,
-                        "stream":chunk.stream,
-                        "text":chunk.text,
-                        "truncated":chunk.truncated,
-                    }),
-                );
-            }
-        })
-        .map_err(service_error)
+        let mut log = String::new();
+        let install_result = latex_services::install_package_batch_with_progress(
+            &pending.actions,
+            true,
+            &cancellation,
+            |chunk| {
+                if log.len() < 1024 * 1024 {
+                    let remaining = (1024 * 1024) - log.len();
+                    let keep = chunk
+                        .text
+                        .char_indices()
+                        .take_while(|(index, character)| index + character.len_utf8() <= remaining)
+                        .last()
+                        .map(|(index, character)| index + character.len_utf8())
+                        .unwrap_or(0);
+                    log.push_str(&chunk.text[..keep]);
+                }
+                if let Some(owner) = app.get_webview_window(&progress_label) {
+                    let _ = owner.emit_to(
+                        tauri::EventTarget::webview_window(owner.label()),
+                        "packageInstallProgress",
+                        json!({
+                            "workspaceId":pending.workspace_id,
+                            "token":token,
+                            "package":chunk.package,
+                            "packageIndex":chunk.package_index,
+                            "packageCount":chunk.package_count,
+                            "stream":chunk.stream,
+                            "text":chunk.text,
+                            "truncated":chunk.truncated,
+                        }),
+                    );
+                }
+            },
+        );
+        let packages = install_result.map_err(service_error)?;
+        finished_package_install_payload(&pending.actions, packages, log)
     })
-    .await;
-    state
-        .package_installs
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "package install lock"))?
-        .remove(&token);
-    let log = result.map_err(|e| AppError::new("INTERNAL", e.to_string()))??;
-    Ok(json!({"installed":true,"log":log}))
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))?
 }
 
 #[derive(Deserialize)]
@@ -1513,15 +1818,15 @@ struct CancelPackageInstallRequest {
     token: String,
 }
 fn cancel_active_package_install(
-    active: &HashMap<String, (String, latex_services::PackageInstallCancellation)>,
+    active: &HashMap<String, ActivePackageInstall>,
     workspace_id: &str,
     token: &str,
 ) -> AppResult<bool> {
-    if let Some((owner, cancellation)) = active.get(token) {
-        if owner != workspace_id {
+    if let Some(install) = active.get(token) {
+        if install.workspace_id != workspace_id {
             return Err(AppError::new("PACKAGE_INSTALL_DENIED", "wrong workspace"));
         }
-        cancellation.cancel();
+        install.cancellation.cancel();
         Ok(true)
     } else {
         Ok(false)
@@ -1534,10 +1839,18 @@ fn cancel_package_install(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     owned(&state, &window, &request.workspace_id)?;
+    let mut pending = state
+        .package_actions
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "package lock"))?;
+    if cancel_pending_package_action(&mut pending, &request.workspace_id, &request.token)? {
+        return Ok(json!({"canceled":true}));
+    }
     let active = state
         .package_installs
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "package install lock"))?;
+    drop(pending);
     let canceled = cancel_active_package_install(&active, &request.workspace_id, &request.token)?;
     Ok(json!({"canceled":canceled}))
 }
@@ -2828,18 +3141,16 @@ fn close_workspace_state(state: &AppState, workspace_id: &str) -> AppResult<()> 
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "package lock"))?
         .retain(|_, pending| pending.workspace_id != workspace_id);
-    state
+    for install in state
         .package_installs
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "package install lock"))?
-        .retain(|_, (id, cancellation)| {
-            if id == workspace_id {
-                cancellation.cancel();
-                false
-            } else {
-                true
-            }
-        });
+        .values()
+    {
+        if install.workspace_id == workspace_id {
+            install.cancellation.cancel();
+        }
+    }
     state.workspaces.close(workspace_id)
 }
 
@@ -4423,11 +4734,15 @@ pub fn run() {
 #[cfg(test)]
 mod host_tests {
     use super::{
-        bounded_build_log, cancel_active_package_install, choose_zotero_key,
-        ensure_package_context_current, finished_build_payload, host_build_id_for_artifact,
-        line_col_offset, package_context, preview_reference_edits, record_build_log,
-        record_build_started, remap_moved_path, search_columns_bounded, watcher_is_own_write,
-        ZoteroKeyChoice, MAX_STORED_BUILD_LOG_BYTES,
+        bounded_build_log, cancel_active_package_install, cancel_pending_package_action,
+        choose_zotero_key, ensure_matching_failed_build, ensure_package_context_current,
+        ensure_package_scan_current, finished_build_payload, finished_package_install_payload,
+        host_build_id_for_artifact, line_col_offset, package_context, plan_package_actions,
+        preview_reference_edits, record_build_log, record_build_started,
+        register_active_package_install, remap_moved_path, replace_pending_package_action,
+        search_columns_bounded, take_pending_package_action, watcher_is_own_write,
+        ActivePackageInstall, PendingPackageAction, PreparePackageRequest, ZoteroKeyChoice,
+        MAX_STORED_BUILD_LOG_BYTES,
     };
     #[test]
     fn finished_build_forwards_miktex_perl_error_code_and_log() {
@@ -4516,7 +4831,11 @@ mod host_tests {
         let cancellation = latex_services::PackageInstallCancellation::default();
         let active = std::collections::HashMap::from([(
             "token".to_owned(),
-            ("workspace-one".to_owned(), cancellation.clone()),
+            ActivePackageInstall {
+                workspace_id: "workspace-one".to_owned(),
+                distribution_bin_dir: "C:/isolated/tex".into(),
+                cancellation: cancellation.clone(),
+            },
         )]);
         assert_eq!(
             cancel_active_package_install(&active, "workspace-two", "token")
@@ -4528,6 +4847,310 @@ mod host_tests {
         assert!(!cancel_active_package_install(&active, "workspace-one", "absent").unwrap());
         assert!(cancel_active_package_install(&active, "workspace-one", "token").unwrap());
         assert!(cancellation.is_cancelled());
+    }
+    #[test]
+    fn package_install_registration_blocks_same_distribution_and_accepts_early_cancel() {
+        let cancellation = latex_services::PackageInstallCancellation::default();
+        let mut active = std::collections::HashMap::new();
+        register_active_package_install(
+            &mut active,
+            "first".into(),
+            ActivePackageInstall {
+                workspace_id: "workspace-one".into(),
+                distribution_bin_dir: "C:/shared/tex/bin".into(),
+                cancellation: cancellation.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            register_active_package_install(
+                &mut active,
+                "second".into(),
+                ActivePackageInstall {
+                    workspace_id: "workspace-two".into(),
+                    distribution_bin_dir: "C:/shared/tex/bin".into(),
+                    cancellation: latex_services::PackageInstallCancellation::default(),
+                }
+            )
+            .unwrap_err()
+            .code,
+            "PACKAGE_INSTALL_IN_PROGRESS"
+        );
+        assert!(cancel_active_package_install(&active, "workspace-one", "first").unwrap());
+        assert!(cancellation.is_cancelled());
+        assert_eq!(active.len(), 1);
+    }
+    #[test]
+    fn package_install_result_reports_exact_reviewed_owner_order() {
+        let actions = ["owner-a", "owner-b"].map(|package| latex_services::PackageAction {
+            package: package.into(),
+            command: vec!["unused-installer".into()],
+            requires_confirmation: true,
+            manual_instruction: "manual".into(),
+        });
+        let result = finished_package_install_payload(
+            &actions,
+            vec!["owner-a".into(), "owner-b".into()],
+            "log".into(),
+        )
+        .unwrap();
+        assert_eq!(
+            result["packages"],
+            serde_json::json!(["owner-a", "owner-b"])
+        );
+        assert_eq!(
+            finished_package_install_payload(
+                &actions,
+                vec!["owner-b".into(), "owner-a".into()],
+                String::new(),
+            )
+            .unwrap_err()
+            .code,
+            "PACKAGE_INSTALL_FAILED"
+        );
+    }
+    #[test]
+    fn package_plan_dedupes_owner_ids_and_preserves_unresolved_files() {
+        let plan = plan_package_actions(
+            [
+                "seed.sty",
+                "other.sty",
+                "duplicate.sty",
+                "unknown.sty",
+                "installed.sty",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+            latex_services::PackageMode::Confirm,
+            |file| Ok(file == "installed.sty"),
+            |file, _| {
+                if file == "unknown.sty" {
+                    return Err(latex_services::ServiceError::new(
+                        "PACKAGE_OWNER_UNKNOWN",
+                        "unknown",
+                    ));
+                }
+                Ok(latex_services::PackageAction {
+                    package: if file == "duplicate.sty" || file == "other.sty" {
+                        "owner-other"
+                    } else {
+                        "owner-seed"
+                    }
+                    .into(),
+                    command: vec!["unused-installer".into()],
+                    requires_confirmation: true,
+                    manual_instruction: "manual".into(),
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            plan.actions
+                .iter()
+                .map(|action| action.package.as_str())
+                .collect::<Vec<_>>(),
+            vec!["owner-seed", "owner-other"]
+        );
+        assert_eq!(
+            plan.missing_files,
+            vec!["seed.sty", "other.sty", "duplicate.sty", "unknown.sty"]
+        );
+        assert_eq!(plan.unresolved_files, vec!["unknown.sty"]);
+        let never = plan_package_actions(
+            ["seed.sty".to_owned()],
+            latex_services::PackageMode::Never,
+            |_| Ok(false),
+            |_, _| panic!("Never policy must not resolve remote package owners"),
+        )
+        .unwrap();
+        assert!(never.actions.is_empty());
+        assert_eq!(never.unresolved_files, vec!["seed.sty"]);
+        let bounded = plan_package_actions(
+            (0..33).map(|index| format!("file{index}.sty")),
+            latex_services::PackageMode::Confirm,
+            |_| Ok(false),
+            |file, _| {
+                Ok(latex_services::PackageAction {
+                    package: file.into(),
+                    command: vec!["unused-installer".into()],
+                    requires_confirmation: true,
+                    manual_instruction: "manual".into(),
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(bounded.actions.len(), 32);
+        assert_eq!(bounded.unresolved_files, vec!["file32.sty"]);
+    }
+    #[test]
+    fn package_preparation_requires_exact_failed_build_main_revision_and_file() {
+        let builds = std::collections::HashMap::from([(
+            "build-one".into(),
+            serde_json::json!({
+                "workspaceId":"workspace-one",
+                "workspaceRevision":12,
+                "mainDocument":"chapters/main.tex",
+                "state":"failed",
+                "missingPackage":"alpha.sty"
+            }),
+        )]);
+        let mut request = PreparePackageRequest {
+            workspace_id: "workspace-one".into(),
+            package: "alpha.sty".into(),
+            main_document: "chapters/main.tex".into(),
+            workspace_revision: 12,
+        };
+        ensure_matching_failed_build(&builds, &request).unwrap();
+        request.main_document = "other.tex".into();
+        assert_eq!(
+            ensure_matching_failed_build(&builds, &request)
+                .unwrap_err()
+                .code,
+            "PACKAGE_ACTION_STALE"
+        );
+        request.main_document = "chapters/main.tex".into();
+        request.workspace_revision = 13;
+        assert!(ensure_matching_failed_build(&builds, &request).is_err());
+        request.workspace_revision = 12;
+        request.package = "beta.sty".into();
+        assert!(ensure_matching_failed_build(&builds, &request).is_err());
+        request.package = "alpha.sty".into();
+        request.workspace_id = "workspace-two".into();
+        assert!(ensure_matching_failed_build(&builds, &request).is_err());
+    }
+    #[test]
+    fn package_token_is_owned_and_consumed_once() {
+        let distribution = latex_services::Distribution {
+            kind: latex_services::DistributionKind::TinyTex,
+            bin_dir: "C:/isolated/tinytex/bin".into(),
+            programs: std::collections::HashMap::new(),
+            version: "test".into(),
+        };
+        let settings = crate::config::UserSettings::default();
+        let mut actions = std::collections::HashMap::from([(
+            "opaque-token".into(),
+            PendingPackageAction {
+                workspace_id: "workspace-one".into(),
+                main_document: "main.tex".into(),
+                initial_missing_file: "alpha.sty".into(),
+                workspace_revision: 4,
+                scan: latex_services::DependencyScan {
+                    sources: vec![],
+                    dependencies: vec![],
+                    dynamic_references_skipped: false,
+                },
+                actions: vec![],
+                context: package_context(&settings, &distribution),
+            },
+        )]);
+        assert_eq!(
+            take_pending_package_action(&mut actions, "workspace-two", "opaque-token")
+                .unwrap_err()
+                .code,
+            "PACKAGE_INSTALL_DENIED"
+        );
+        assert_eq!(actions.len(), 1);
+        let consumed =
+            take_pending_package_action(&mut actions, "workspace-one", "opaque-token").unwrap();
+        assert_eq!(consumed.initial_missing_file, "alpha.sty");
+        assert_eq!(
+            take_pending_package_action(&mut actions, "workspace-one", "opaque-token")
+                .unwrap_err()
+                .code,
+            "PACKAGE_INSTALL_DENIED"
+        );
+    }
+    #[test]
+    fn package_pending_token_can_be_canceled_before_install_starts() {
+        let distribution = latex_services::Distribution {
+            kind: latex_services::DistributionKind::TinyTex,
+            bin_dir: "C:/isolated/tinytex/bin".into(),
+            programs: std::collections::HashMap::new(),
+            version: "test".into(),
+        };
+        let mut actions = std::collections::HashMap::from([(
+            "token".into(),
+            PendingPackageAction {
+                workspace_id: "workspace-one".into(),
+                main_document: "main.tex".into(),
+                initial_missing_file: "alpha.sty".into(),
+                workspace_revision: 1,
+                scan: latex_services::DependencyScan {
+                    sources: vec![],
+                    dependencies: vec![],
+                    dynamic_references_skipped: false,
+                },
+                actions: vec![],
+                context: package_context(&crate::config::UserSettings::default(), &distribution),
+            },
+        )]);
+        assert_eq!(
+            cancel_pending_package_action(&mut actions, "workspace-two", "token")
+                .unwrap_err()
+                .code,
+            "PACKAGE_INSTALL_DENIED"
+        );
+        assert!(cancel_pending_package_action(&mut actions, "workspace-one", "token").unwrap());
+        assert!(!cancel_pending_package_action(&mut actions, "workspace-one", "token").unwrap());
+        assert!(take_pending_package_action(&mut actions, "workspace-one", "token").is_err());
+    }
+    #[test]
+    fn package_preparation_retains_only_latest_token_per_workspace() {
+        let distribution = latex_services::Distribution {
+            kind: latex_services::DistributionKind::TinyTex,
+            bin_dir: "C:/isolated/tinytex/bin".into(),
+            programs: std::collections::HashMap::new(),
+            version: "test".into(),
+        };
+        let settings = crate::config::UserSettings::default();
+        let pending = |workspace_id: &str| PendingPackageAction {
+            workspace_id: workspace_id.into(),
+            main_document: "main.tex".into(),
+            initial_missing_file: "alpha.sty".into(),
+            workspace_revision: 1,
+            scan: latex_services::DependencyScan {
+                sources: vec![],
+                dependencies: vec![],
+                dynamic_references_skipped: false,
+            },
+            actions: vec![],
+            context: package_context(&settings, &distribution),
+        };
+        let mut actions = std::collections::HashMap::new();
+        replace_pending_package_action(&mut actions, "old".into(), pending("workspace-one"));
+        replace_pending_package_action(&mut actions, "other".into(), pending("workspace-two"));
+        replace_pending_package_action(&mut actions, "latest".into(), pending("workspace-one"));
+        assert_eq!(actions.len(), 2);
+        assert!(!actions.contains_key("old"));
+        assert!(actions.contains_key("latest"));
+        assert!(actions.contains_key("other"));
+    }
+    #[test]
+    fn package_snapshot_detects_external_source_edit_without_watcher_revision() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("chapters")).unwrap();
+        std::fs::write(
+            root.path().join("main.tex"),
+            "\\input{chapters/a}\n\\usepackage{alpha}",
+        )
+        .unwrap();
+        std::fs::write(root.path().join("chapters/a.tex"), "Chapter text").unwrap();
+        let ws = crate::workspace::Workspaces::default()
+            .open(root.path())
+            .unwrap();
+        let scan = latex_services::discover_literal_dependencies(
+            root.path(),
+            std::path::Path::new("main.tex"),
+        )
+        .unwrap();
+        ensure_package_scan_current(&ws, "main.tex", ws.revision(), &scan).unwrap();
+        std::fs::write(root.path().join("chapters/a.tex"), "Changed text").unwrap();
+        assert_eq!(
+            ensure_package_scan_current(&ws, "main.tex", ws.revision(), &scan)
+                .unwrap_err()
+                .code,
+            "PACKAGE_ACTION_STALE"
+        );
     }
     #[test]
     fn queued_build_changes_only_on_actual_start_and_keeps_live_log() {

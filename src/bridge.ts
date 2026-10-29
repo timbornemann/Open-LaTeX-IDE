@@ -451,15 +451,29 @@ export const api = {
         missingPackage?: string | null;
       }
     >("get_build", { workspaceId, buildId }),
-  preparePackageInstall: (workspaceId: string, packageName: string) =>
+  preparePackageInstall: (
+    workspaceId: string,
+    packageName: string,
+    mainDocument: string,
+    workspaceRevision: number,
+  ) =>
     call<{
       token: string;
-      package: string;
+      packages: string[];
+      missingFiles: string[];
+      unresolvedFiles: string[];
+      canInstall: boolean;
       requiresConfirmation: boolean;
       manualInstruction: string;
-    }>("prepare_package_install", { workspaceId, package: packageName }),
+      dynamicReferencesSkipped: boolean;
+    }>("prepare_package_install", {
+      workspaceId,
+      package: packageName,
+      mainDocument,
+      workspaceRevision,
+    }),
   installPackage: (workspaceId: string, token: string, approved: boolean) =>
-    call<{ installed: boolean; log: string }>("install_package", {
+    call<{ installed: boolean; packages: string[]; log: string }>("install_package", {
       workspaceId,
       token,
       approved,
