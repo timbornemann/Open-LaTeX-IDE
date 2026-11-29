@@ -16,9 +16,10 @@ function Get-PinnedFile([string]$Url, [string]$Path, [string]$Sha256) {
   if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
     $temporary = "$Path.download"
     Invoke-WebRequest -Uri $Url -OutFile $temporary
-    if ((Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash -ne $Sha256) {
+    $downloadHash = (Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash
+    if ($downloadHash -ne $Sha256) {
       Remove-Item -LiteralPath $temporary -Force
-      throw "Downloaded archive checksum mismatch: $Url"
+      throw "Downloaded archive checksum mismatch: $Url (expected $Sha256, got $downloadHash)"
     }
     Move-Item -LiteralPath $temporary -Destination $Path
   }
@@ -51,7 +52,7 @@ if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne 'E47440F724D9B
 
 if (-not $SkipPerlDownload) {
   $perlZip = Join-Path $root 'strawberry-perl-5.40.4.1-64bit-portable.zip'
-  Get-PinnedFile 'https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54041_64bit/strawberry-perl-5.40.4.1-64bit-portable.zip' $perlZip '2476F4E2128210C40F7621E9379F5A46A53F015FA7B1BC26B1806ACDA13C4244'
+  Get-PinnedFile 'https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54041_64bit/strawberry-perl-5.40.4.1-64bit-portable.zip' $perlZip 'AA9052AC082C8A8A0F952823B3F4F0BF9C1D0F84BBE0B3DFE0AA94291D6B1045'
   $perlRoot = Join-Path $root 'perl-portable'
   if (-not (Test-Path -LiteralPath (Join-Path $perlRoot 'perl/bin/perl.exe'))) {
     New-Item -ItemType Directory -Path $perlRoot -Force | Out-Null

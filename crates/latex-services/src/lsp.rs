@@ -57,6 +57,10 @@ impl LspSupervisor {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if self.kind == LanguageServer::LtexPlus {
+            // Let the bundled launcher select its own Java runtime.
+            command.env_remove("JAVA_HOME").env_remove("JAVACMD");
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -509,6 +513,16 @@ impl LspSession {
         self.pending.insert(id, method.into());
         Ok(id)
     }
+    /// Return the URI registered with the server for a still-authorized open document.
+    pub fn document_uri(&self, relative_path: &Path) -> Result<&str, ServiceError> {
+        let uri = path_uri(&self.resolve(relative_path)?);
+        self.documents
+            .values()
+            .find(|document| document.uri == uri)
+            .map(|document| document.uri.as_str())
+            .ok_or_else(|| ServiceError::new("PATH_OUTSIDE_WORKSPACE", uri))
+    }
+
     /// Prevent a document-scoped request from observing an older queued edit or replay.
     pub fn ensure_document_version(
         &self,
@@ -814,10 +828,17 @@ fn validate_document_size(text: &str) -> Result<(), ServiceError> {
 }
 fn path_uri(path: &Path) -> String {
     let text = path.to_string_lossy();
+    #[cfg(windows)]
     let normal = text
         .strip_prefix(r"\\?\")
         .unwrap_or(&text)
         .replace('\\', "/");
+    #[cfg(not(windows))]
+    let normal = text;
+    #[cfg(windows)]
+    let prefix = "file:///";
+    #[cfg(not(windows))]
+    let prefix = "file://";
     let encoded: String = normal
         .bytes()
         .map(|b| {
@@ -828,5 +849,18 @@ fn path_uri(path: &Path) -> String {
             }
         })
         .collect();
-    format!("file:///{encoded}")
+    format!("{prefix}{encoded}")
+}
+
+#[cfg(all(test, unix))]
+mod path_uri_tests {
+    use super::*;
+
+    #[test]
+    fn unix_document_uri_preserves_absolute_paths_and_reserved_characters() {
+        assert_eq!(
+            path_uri(Path::new("/tmp/LaTeX #/draft\\notes%.tex")),
+            "file:///tmp/LaTeX%20%23/draft%5Cnotes%25.tex"
+        );
+    }
 }

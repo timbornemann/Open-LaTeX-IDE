@@ -52,6 +52,7 @@ jobs:
       - name: RustSec audit
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           cargo install cargo-audit --locked --root "$env:RUNNER_TEMP/cargo-audit"
           & "$env:RUNNER_TEMP/cargo-audit/bin/cargo-audit.exe" audit --file src-tauri/Cargo.lock
           & "$env:RUNNER_TEMP/cargo-audit/bin/cargo-audit.exe" audit --file crates/latex-services/Cargo.lock --no-fetch

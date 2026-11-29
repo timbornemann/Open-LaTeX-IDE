@@ -369,7 +369,14 @@ mod tests {
         let mut archive = zip::ZipArchive::new(fs::File::open(&destination).unwrap()).unwrap();
         let mut names = Vec::new();
         for index in 0..archive.len() {
-            names.push(archive.by_index(index).unwrap().name().to_owned());
+            names.push(
+                archive
+                    .by_index(index)
+                    .unwrap()
+                    .name()
+                    .unwrap()
+                    .into_owned(),
+            );
         }
         names.sort();
         assert_eq!(

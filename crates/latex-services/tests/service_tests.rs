@@ -768,7 +768,10 @@ fn pinned_texlab_returns_hierarchy_for_the_synchronized_unsaved_revision() {
     if !executable.is_file() {
         return;
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("TexLab # outline ")
+        .tempdir()
+        .unwrap();
     let disk = "\\documentclass{article}\n\\begin{document}\n\\section{Old}\n\\end{document}\n";
     let changed = "\\documentclass{article}\n\\begin{document}\n\\section{Current}\n\\label{sec:current}\n\\subsection{Child}\n\\begin{enumerate}\n\\item One\n\\end{enumerate}\n\\end{document}\n";
     fs::write(dir.path().join("main.tex"), disk).unwrap();
@@ -817,14 +820,11 @@ fn pinned_texlab_returns_hierarchy_for_the_synchronized_unsaved_revision() {
     session
         .ensure_document_version(Path::new("main.tex"), 2)
         .unwrap();
-    let uri = format!(
-        "file:///{}",
-        dir.path()
-            .join("main.tex")
-            .display()
-            .to_string()
-            .replace('\\', "/")
-    );
+    let uri = session
+        .document_uri(Path::new("main.tex"))
+        .unwrap()
+        .to_owned();
+    assert!(uri.contains("TexLab%20%23%20outline%20"));
     let id = session
         .request(
             "textDocument/documentSymbol",
@@ -920,14 +920,10 @@ fn pinned_texlab_completes_local_imported_and_unsaved_commands_and_references() 
     session
         .ensure_document_version(Path::new("parts/inner.tex"), 2)
         .unwrap();
-    let uri = format!(
-        "file:///{}",
-        dir.path()
-            .join("main.tex")
-            .display()
-            .to_string()
-            .replace('\\', "/")
-    );
+    let uri = session
+        .document_uri(Path::new("main.tex"))
+        .unwrap()
+        .to_owned();
     let query = |session: &mut LspSession, line: usize, character: usize| -> serde_json::Value {
         let id = session
             .request(
@@ -1009,26 +1005,45 @@ fn pinned_texlab_completes_local_imported_and_unsaved_commands_and_references() 
 #[cfg(windows)]
 #[test]
 fn pinned_ltex_responds_to_initialize() {
-    let executable = Path::new(
-        "../../sidecars-cache/prepared/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat",
+    let executable = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat");
+    assert!(
+        executable.is_file(),
+        "Prepare the curated LTeX+ runtime first"
     );
-    if !executable.is_file() {
-        return;
-    }
     let mut lsp = LspSupervisor::new(LanguageServer::LtexPlus, executable);
     lsp.start().unwrap();
     lsp.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})).unwrap();
-    let mut response = None;
-    for _ in 0..300 {
-        if let Some(Ok(message)) = lsp.try_receive() {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        if let Some(message) = lsp.try_receive() {
+            let message = message.unwrap_or_else(|error| {
+                panic!(
+                    "LTeX+ protocol error: {}\n{}",
+                    error.detail,
+                    lsp.stderr_tail()
+                )
+            });
             if message.get("id") == Some(&json!(1)) {
-                response = Some(message);
-                break;
+                assert!(
+                    message["result"]["capabilities"].is_object(),
+                    "Unexpected LTeX+ initialize response: {message}"
+                );
+                return;
             }
         }
+        assert!(
+            lsp.is_alive(),
+            "LTeX+ exited before initializing:\n{}",
+            lsp.stderr_tail()
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "LTeX+ did not initialize within 30 seconds:\n{}",
+            lsp.stderr_tail()
+        );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    assert!(response.is_some(), "LTeX+ did not initialize");
 }
 
 #[cfg(windows)]
@@ -1809,14 +1824,7 @@ fn required_lsp_session_workflow() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(tex.is_ready(), "TexLab did not become ready");
-    let uri = format!(
-        "file:///{}",
-        dir.path()
-            .join("main.tex")
-            .display()
-            .to_string()
-            .replace('\\', "/")
-    );
+    let uri = tex.document_uri(Path::new("main.tex")).unwrap().to_owned();
     let request_id = tex
         .request(
             "textDocument/completion",
@@ -1864,7 +1872,12 @@ fn required_lsp_session_workflow() {
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .output()
         .unwrap();
-    assert!(killed.status.success());
+    assert!(
+        killed.status.success(),
+        "Could not terminate TexLab process {pid}: {}{}",
+        String::from_utf8_lossy(&killed.stdout),
+        String::from_utf8_lossy(&killed.stderr)
+    );
     tex.did_change(
         Path::new("main.tex"),
         "\\documentclass{article}\n\\begin{document}\n\\section{AfterCrash}\n\\end{document}\n",
@@ -1892,14 +1905,10 @@ fn required_lsp_session_workflow() {
         tex.is_ready(),
         "TexLab failed to restart and replay changed document"
     );
-    let replay_uri = format!(
-        "file:///{}",
-        dir.path()
-            .join("replay7.tex")
-            .display()
-            .to_string()
-            .replace('\\', "/")
-    );
+    let replay_uri = tex
+        .document_uri(Path::new("replay7.tex"))
+        .unwrap()
+        .to_owned();
     let start = std::time::Instant::now();
     while start.elapsed().as_secs() < 3 {
         let _ = tex.poll().unwrap();
@@ -2009,10 +2018,9 @@ fn required_lsp_session_workflow() {
     let start = std::time::Instant::now();
     let mut german = false;
     let mut german_fix = None;
-    let mut german_uri = None;
     while start.elapsed().as_secs() < 25 {
         for event in grammar.poll().unwrap() {
-            if let LspEvent::Diagnostics { uri, diagnostics } = event {
+            if let LspEvent::Diagnostics { diagnostics, .. } = event {
                 if let Some(diag) = diagnostics.iter().find(|diag| {
                     diag.get("message")
                         .and_then(|v| v.as_str())
@@ -2020,7 +2028,6 @@ fn required_lsp_session_workflow() {
                 }) {
                     german = true;
                     german_fix = Some(diag.clone());
-                    german_uri = Some(uri);
                 }
             }
         }
@@ -2037,10 +2044,14 @@ fn required_lsp_session_workflow() {
     let diagnostic = german_fix.expect("German misspelling diagnostic");
     let range = diagnostic.get("range").cloned().expect("diagnostic range");
     let context_diagnostic = json!({"range":range,"message":diagnostic["message"],"source":"LTeX","code":diagnostic["code"],"severity":3});
+    let uri = grammar
+        .document_uri(Path::new("main.tex"))
+        .unwrap()
+        .to_owned();
     let request_id = grammar
         .request(
             "textDocument/codeAction",
-            json!({"textDocument":{"uri":german_uri.expect("document URI")},"range":range,"context":{"diagnostics":[context_diagnostic]}}),
+            json!({"textDocument":{"uri":uri},"range":range,"context":{"diagnostics":[context_diagnostic]}}),
         )
         .unwrap();
     let start = std::time::Instant::now();

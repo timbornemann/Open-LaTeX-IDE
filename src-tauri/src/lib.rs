@@ -2979,27 +2979,30 @@ fn lsp_request(
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
     let mut params = request.params;
-    if request.method.starts_with("textDocument/") {
+    let document_path = if request.method.starts_with("textDocument/") {
         let path = request
             .path
             .as_deref()
             .ok_or_else(|| AppError::new("LSP_DOCUMENT_INVALID", "path required"))?;
-        let absolute = ws.resolve(path)?.canonicalize()?;
-        let url = tauri::Url::from_file_path(&absolute)
-            .map_err(|_| AppError::new("LSP_DOCUMENT_INVALID", "file URI"))?;
+        ws.resolve(path)?;
         if !params.is_object() {
             return Err(AppError::new("LSP_DOCUMENT_INVALID", "params object"));
         }
-        params["textDocument"] = json!({"uri":url.to_string()});
-    }
-    if serde_json::to_vec(&params).is_ok_and(|v| v.len() > 1024 * 1024) {
-        return Err(AppError::new("LSP_MESSAGE_TOO_LARGE", "1 MiB params limit"));
-    }
+        Some(Path::new(path))
+    } else {
+        None
+    };
     let mut sessions = state
         .lsp_sessions
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
     let session = ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?;
+    if let Some(path) = document_path {
+        params["textDocument"] = json!({"uri":session.document_uri(path).map_err(service_error)?});
+    }
+    if serde_json::to_vec(&params).is_ok_and(|v| v.len() > 1024 * 1024) {
+        return Err(AppError::new("LSP_MESSAGE_TOO_LARGE", "1 MiB params limit"));
+    }
     let events = session.poll().map_err(service_error)?;
     emit_lsp_events(&window, &ws, &request.server, &events);
     if !request.document_versions.is_empty() {
