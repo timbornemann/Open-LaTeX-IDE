@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Artifact } from "../bridge";
 
@@ -167,7 +167,7 @@ describe("PDF replacement", () => {
     const scroll = container.querySelector(".pdf-scroll")!;
     Object.defineProperty(scroll, "clientWidth", {
       configurable: true,
-      value: 240,
+      value: 232,
     });
     Object.defineProperty(scroll, "clientHeight", {
       configurable: true,
@@ -211,9 +211,65 @@ describe("PDF replacement", () => {
     expect(mocks.rendered).toHaveBeenCalledWith("good");
   });
 
-  it("highlights a forward SyncTeX target after rendering and opens the exact inverse cursor", async () => {
+  it("keeps pages in document order and updates navigation as the viewer scrolls", async () => {
     mocks.tasks.push({
-      promise: Promise.resolve(document("sync")),
+      promise: Promise.resolve(document("continuous", 4)),
+      destroy: vi.fn(),
+    });
+    const { container } = render(
+      <Preview
+        target="pdf"
+        artifact={artifact("continuous")}
+        workspaceId="w"
+        language="en"
+        onError={vi.fn()}
+        onInverse={vi.fn()}
+      />,
+    );
+    const scroll = container.querySelector<HTMLElement>(".pdf-scroll")!;
+    Object.defineProperties(scroll, {
+      clientWidth: { configurable: true, value: 132 },
+      clientHeight: { configurable: true, value: 120 },
+    });
+    vi.spyOn(scroll, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 132, 120));
+    notifyResize?.();
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("continuous"));
+    const pageElements = Array.from(
+      scroll.querySelectorAll<HTMLElement>("[data-page-number]"),
+    );
+    expect(pageElements.map((element) => element.dataset.pageNumber)).toEqual(["1", "2", "3", "4"]);
+    for (const [index, element] of pageElements.entries()) {
+      const top = 16 + index * 120;
+      Object.defineProperties(element, {
+        offsetTop: { configurable: true, value: top },
+        offsetHeight: { configurable: true, value: 100 },
+      });
+      vi.spyOn(element, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(20, top - scroll.scrollTop, 100, 100),
+      );
+    }
+
+    vi.mocked(scroll.scrollTo).mockClear();
+    scroll.scrollTop = 133;
+    fireEvent.scroll(scroll);
+    expect(await screen.findByText("Page 2 / 4")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Go to page" })).toHaveValue(2);
+    expect(scroll.scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() =>
+      expect(scroll.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: expect.any(Number) }),
+      ),
+    );
+    const [destination] = vi.mocked(scroll.scrollTo).mock.lastCall!;
+    expect((destination as ScrollToOptions).top).toBeGreaterThan(200);
+    expect(scroll.querySelectorAll("[data-page-number]")).toHaveLength(4);
+  });
+
+  it("highlights the forward SyncTeX page and uses the clicked page for inverse navigation", async () => {
+    mocks.tasks.push({
+      promise: Promise.resolve(document("sync", 4)),
       destroy: vi.fn(),
     });
     mocks.inverse.mockResolvedValue({
@@ -236,7 +292,7 @@ describe("PDF replacement", () => {
     const scroll = container.querySelector(".pdf-scroll")!;
     Object.defineProperty(scroll, "clientWidth", {
       configurable: true,
-      value: 240,
+      value: 232,
     });
     Object.defineProperty(scroll, "clientHeight", {
       configurable: true,
@@ -244,13 +300,23 @@ describe("PDF replacement", () => {
     });
     notifyResize?.();
     await waitFor(() => expect(mocks.viewport).toHaveBeenCalledWith(2));
+    Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 896 });
+    for (const [index, element] of Array.from(
+      scroll.querySelectorAll("[data-page-number]"),
+    ).entries()) {
+      Object.defineProperties(element, {
+        offsetTop: { configurable: true, value: 16 + index * 220 },
+        offsetHeight: { configurable: true, value: 200 },
+      });
+    }
+    vi.mocked(scroll.scrollTo).mockClear();
     rerender(
       <Preview
         target="pdf"
         artifact={artifact("sync")}
         workspaceId="w"
         language="en"
-        jump={{ page: 1, x: 10, y: 20 }}
+        jump={{ page: 3, x: 10, y: 20 }}
         onError={onError}
         onInverse={onInverse}
       />,
@@ -263,13 +329,28 @@ describe("PDF replacement", () => {
     const marker = container.querySelector<HTMLElement>(".synctex-marker")!;
     await waitFor(() => expect(marker.style.left).toBe("20px"));
     expect(marker.style.top).toBe("40px");
-    expect(scroll.scrollTo).toHaveBeenCalled();
-    fireEvent.doubleClick(container.querySelector(".pdf-page")!, {
-      clientX: 40,
-      clientY: 60,
+    const markedPage = marker.closest<HTMLElement>("[data-page-number]");
+    expect(markedPage).toHaveAttribute("data-page-number", "3");
+    expect(screen.getByText("Page 3 / 4")).toBeInTheDocument();
+    await waitFor(() => expect(scroll.scrollTo).toHaveBeenCalled());
+    const [destination] = vi.mocked(scroll.scrollTo).mock.lastCall!;
+    const destinationTop = (destination as ScrollToOptions).top!;
+    const markerOffset = markedPage!.offsetTop + Number.parseFloat(marker.style.top);
+    expect(destinationTop).toBeLessThanOrEqual(markerOffset);
+    expect(destinationTop + scroll.clientHeight).toBeGreaterThan(markerOffset);
+
+    scroll.scrollTop = 450;
+    fireEvent.scroll(scroll);
+    const clickedPage = container.querySelector<HTMLElement>("[data-page-number='4']")!;
+    vi.spyOn(clickedPage, "getBoundingClientRect").mockReturnValue(new DOMRect(30, 226, 200, 200));
+    await waitFor(() => expect(clickedPage).toHaveAttribute("data-synctex"));
+    expect(screen.getByText("Page 3 / 4")).toBeInTheDocument();
+    fireEvent.doubleClick(clickedPage, {
+      clientX: 70,
+      clientY: 286,
     });
     await waitFor(() =>
-      expect(mocks.inverse).toHaveBeenCalledWith("w", 1, 20, 30),
+      expect(mocks.inverse).toHaveBeenCalledWith("w", 4, 20, 30, "sync"),
     );
     expect(onInverse).toHaveBeenCalledWith("chapters/intro.tex", 7, 3);
   });
@@ -359,18 +440,19 @@ describe("PDF replacement", () => {
     const scroll = container.querySelector(".pdf-scroll")!;
     Object.defineProperty(scroll, "clientWidth", {
       configurable: true,
-      value: 240,
+      value: 232,
     });
     Object.defineProperty(scroll, "clientHeight", {
       configurable: true,
       value: 300,
     });
     notifyResize?.();
-    const layer = container.querySelector<HTMLElement>(".textLayer")!;
-    const canvas = container.querySelector<HTMLCanvasElement>("canvas")!;
     await waitFor(() =>
-      expect(layer.style.getPropertyValue("--total-scale-factor")).toBe("2"),
+      expect(container.querySelector<HTMLElement>(".textLayer")?.style.getPropertyValue(
+        "--total-scale-factor",
+      )).toBe("2"),
     );
+    const canvas = container.querySelector<HTMLCanvasElement>("canvas")!;
     expect(canvas.style.width).toBe("200px");
     expect(canvas.width).toBe(400);
     const page = container.querySelector<HTMLElement>(".pdf-page")!;
@@ -378,9 +460,10 @@ describe("PDF replacement", () => {
       left: 100,
       top: 50,
     } as DOMRect);
+    await waitFor(() => expect(page).toHaveAttribute("data-synctex"));
     fireEvent.doubleClick(page, { clientX: 140, clientY: 110 });
     await waitFor(() =>
-      expect(mocks.inverse).toHaveBeenCalledWith("w", 1, 20, 30),
+      expect(mocks.inverse).toHaveBeenCalledWith("w", 1, 20, 30, "zoomed"),
     );
     expect(onInverse).toHaveBeenCalledWith("main.tex", 4, 2);
   });

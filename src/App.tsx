@@ -1268,21 +1268,38 @@ export function App() {
       report(displayAppError(error, language));
     }
   }
+  function revealBuiltPdf(sourceGroup: string) {
+    const next = revealPdfBesideSource(
+      groupsRef.current,
+      groupSizesRef.current,
+      sourceGroup,
+      `group-${crypto.randomUUID()}`,
+    );
+    if (!next) return false;
+    groupsRef.current = next.groups;
+    groupSizesRef.current = next.sizes;
+    setGroups(next.groups);
+    setGroupSizes(next.sizes);
+    if (next.sizes.length === 2) setWorkSplit(next.sizes[0]);
+    setRightTab("pdf");
+    modelRef.current.setPreviewTarget("pdf");
+    return true;
+  }
   async function forward(path: string, line: number, column: number) {
     if (!w) return;
     const request = outlineNavigation.current?.cancel();
     setPdfJump(null);
     const workspaceId = w.workspaceId;
     const artifactId = modelRef.current.artifacts.pdf?.artifactId;
-    const current = () => request !== undefined && outlineNavigation.current?.isCurrent(request) &&
+    const current = () => request !== undefined && outlineNavigation.current?.isCurrent(request) === true &&
       modelRef.current.workspace?.workspaceId === workspaceId && modelRef.current.artifacts.pdf?.artifactId === artifactId;
     try {
       const point = await api.synctexForward(workspaceId, path, line, column, artifactId);
       if (!current()) return;
       if (point) {
-        setRightTab("pdf");
-        model.setPreviewTarget("pdf");
-        setPdfJump({ ...point, workspaceId, artifactId });
+        const sourceGroup = sourceGroupForPath(groupsRef.current, path, activeGroupRef.current);
+        if (sourceGroup && revealBuiltPdf(sourceGroup))
+          setPdfJump({ ...point, workspaceId, artifactId, isCurrent: current });
       } else report(t(language, "syncUnavailable"));
     } catch (error) {
       if (current() && asAppError(error).code !== "ARTIFACT_STALE") report(displayAppError(error, language, "syncUnavailable"));
@@ -1318,15 +1335,7 @@ export function App() {
         return Array.isArray(response?.candidates) ? response.candidates.filter((point) => Number.isSafeInteger(point.page) && point.page > 0 && Number.isFinite(point.x) && Number.isFinite(point.y)).slice(0, 64) : [];
       },
       showPdf: (points, scope, sourceGroup, location, isCurrent) => {
-        const next = revealPdfBesideSource(groupsRef.current, groupSizesRef.current, sourceGroup, `group-${crypto.randomUUID()}`);
-        if (!next) return;
-        groupsRef.current = next.groups;
-        groupSizesRef.current = next.sizes;
-        setGroups(next.groups);
-        setGroupSizes(next.sizes);
-        if (next.sizes.length === 2) setWorkSplit(next.sizes[0]);
-        setRightTab("pdf");
-        modelRef.current.setPreviewTarget("pdf");
+        if (!revealBuiltPdf(sourceGroup)) return;
         setPdfJump({ ...points[0], candidates: points, title: location.title, workspaceId: scope.workspaceId, artifactId: scope.artifactId, isCurrent });
       },
       unavailable: (error) => {

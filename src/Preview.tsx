@@ -1,17 +1,22 @@
 import { displayAppError } from "./errorMessages";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "./pdfTextLayer.css";
 import { Button, IconButton, Notice, Select, TextField } from "./ui";
-import { api, type Artifact, type BuildTarget } from "./bridge";
+import { api, asAppError, type Artifact, type BuildTarget } from "./bridge";
 import type { PdfJump, PdfPoint } from "./outlineNavigation";
 import { chooseOutlinePdfPoint } from "./outlinePdfMatch";
 import type { Language } from "./i18n";
 import { t } from "./i18n";
 import { sanitizeHtmlPage, searchHtmlPages } from "./htmlPreview";
+import { PdfPageStack, pdfPageSize, type PdfScrollRequest, type PdfZoomMode } from "./PdfPageStack";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+function releasePdfTask(task: pdfjs.PDFDocumentLoadingTask) {
+  void Promise.resolve(task.destroy()).catch(() => {});
+}
 
 export function decodeBase64(base64: string): Uint8Array {
   const binary = atob(base64);
@@ -92,25 +97,39 @@ export function Preview({
   onError: (text: string) => void;
   onInverse: (path: string, line: number, column: number) => void;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const textLayerHost = useRef<HTMLDivElement>(null);
-  const scrollHost = useRef<HTMLDivElement>(null);
-  const pdf = useRef<pdfjs.PDFDocumentProxy | null>(null);
-  const activeTask = useRef<pdfjs.PDFDocumentLoadingTask | null>(null);
-  const [documentVersion, setDocumentVersion] = useState(0);
-  const [loadedArtifactId, setLoadedArtifactId] = useState<string | null>(null);
+  const callbacks = useRef({ language, onError, onInverse });
+  useLayoutEffect(() => {
+    callbacks.current = { language, onError, onInverse };
+  });
+  const reportPdfError = useCallback((error: unknown) => {
+    const { onError, language } = callbacks.current;
+    onError(displayAppError(error, language, "operationFailed"));
+  }, []);
+  const [loaded, setLoaded] = useState<{
+    artifactId: string;
+    workspaceId: string;
+    projectAsset: boolean;
+    document: pdfjs.PDFDocumentProxy;
+    firstSize: ReturnType<typeof pdfPageSize>;
+    task: pdfjs.PDFDocumentLoadingTask;
+  } | null>(null);
+  const displayed = target === "pdf" && loaded?.workspaceId === workspaceId &&
+    loaded.projectAsset === projectAsset ? loaded : null;
+  const pdf = displayed?.document ?? null;
+  const pages = pdf?.numPages ?? 0;
+  const [navigation, setNavigation] = useState<PdfScrollRequest | null>(null);
   const [resolvedJump, setResolvedJump] = useState<{ jump: PdfJump; point: PdfPoint } | null>(null);
   const [page, setPage] = useState(1);
   const [pageDraft, setPageDraft] = useState("1");
-  const [pages, setPages] = useState(0);
   const [zoom, setZoom] = useState(1);
-  const [zoomMode, setZoomMode] = useState<"custom" | "fitWidth" | "fitPage">(
-    "fitWidth",
-  );
+  const [zoomMode, setZoomMode] = useState<PdfZoomMode>("fitWidth");
   const [renderScale, setRenderScale] = useState(1);
-  const renderScaleRef = useRef(1);
-  const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
-  const [marker, setMarker] = useState<{ x: number; y: number } | null>(null);
+  const visiblePage = useCallback((number: number, scale: number) => {
+    setPage(number);
+    setRenderScale(scale);
+  }, []);
+  const inverseRequest = useRef(0);
+  const lastCompletedPdfSearch = useRef("");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<number[]>([]);
   const [searchProgress, setSearchProgress] = useState<{
@@ -144,181 +163,69 @@ export function Preview({
         : "",
     [target, artifact?.artifactId, htmlPage, query],
   );
-  const currentJump = target === "pdf" && artifact?.artifactId === loadedArtifactId &&
+  const currentJump = displayed && !projectAsset && artifact?.artifactId === displayed.artifactId &&
     (!jump?.artifactId || jump.artifactId === artifact?.artifactId) &&
     (!jump?.workspaceId || jump.workspaceId === workspaceId) ? jump : null;
   const selectedJump = currentJump && resolvedJump?.jump === currentJump && (!currentJump.isCurrent || currentJump.isCurrent()) ? resolvedJump.point : null;
 
-  useEffect(() => {
-    if (target !== "pdf" || !artifact || !scrollHost.current) return;
-    const host = scrollHost.current;
-    const observer = new ResizeObserver(() =>
-      setViewSize({ width: host.clientWidth, height: host.clientHeight }),
-    );
-    observer.observe(host);
-    setViewSize({ width: host.clientWidth, height: host.clientHeight });
-    return () => observer.disconnect();
-  }, [target, artifact?.artifactId]);
+  useLayoutEffect(() => () => { inverseRequest.current += 1; }, [target, workspaceId, artifact?.artifactId, jump]);
 
-  useEffect(
-    () => () => {
-      void activeTask.current?.destroy();
-    },
-    [],
-  );
+  useEffect(() => () => { if (loaded) releasePdfTask(loaded.task); }, [loaded]);
   useEffect(() => {
     if (target !== "pdf" || !artifact) return;
-    let canceled = false;
-    // We render only content and text; the full PDF.js viewer script and PDF actions are never loaded.
-    const task = pdfjs.getDocument({
-      data: decodeBase64(artifact.dataBase64),
-      enableXfa: false,
-      stopAtErrors: true,
-    });
-    void task.promise
-      .then((document) => {
-        if (canceled) return;
-        const previous = activeTask.current;
-        pdf.current = document;
-        activeTask.current = task;
-        setLoadedArtifactId(artifact.artifactId);
-        setPages(document.numPages);
-        setPage(1);
-        setPageDraft("1");
-        setDocumentVersion((version) => version + 1);
-        if (previous && previous !== task) void previous.destroy();
-      })
-      .catch((error) =>
-        onError(displayAppError(error, language, "operationFailed")),
-      );
-    return () => {
-      canceled = true;
-      if (activeTask.current !== task) void task.destroy();
-    };
-  }, [artifact?.artifactId, target, onError]);
-
-  useEffect(() => {
-    const document = pdf.current;
-    if (!currentJump || !document) return;
     let active = true;
-    const current = () => active && (!currentJump.isCurrent || currentJump.isCurrent());
-    void chooseOutlinePdfPoint(document, currentJump.candidates ?? [currentJump], currentJump.title ?? "", current)
-      .then((point) => { if (point && current()) setResolvedJump({ jump: currentJump, point }); });
-    return () => { active = false; };
-  }, [currentJump, documentVersion]);
-
-  useEffect(() => {
-    const pdfDocument = pdf.current;
-    if (
-      target !== "pdf" ||
-      !pdfDocument ||
-      !canvas.current ||
-      !textLayerHost.current
-    )
-      return;
-    let canceled = false;
-    let render: pdfjs.RenderTask | null = null;
-    let textLayer: pdfjs.TextLayer | null = null;
-    void pdfDocument
-      .getPage(page)
-      .then(async (pdfPage) => {
-        if (canceled) return;
-        const natural = pdfPage.getViewport({ scale: 1 });
-        const scale =
-          zoomMode === "fitWidth"
-            ? Math.max(0.3, Math.min(3, (viewSize.width - 40) / natural.width))
-            : zoomMode === "fitPage"
-              ? Math.max(
-                  0.3,
-                  Math.min(
-                    3,
-                    (viewSize.height - 40) / natural.height,
-                    (viewSize.width - 40) / natural.width,
-                  ),
-                )
-              : zoom;
-        const viewport = pdfPage.getViewport({ scale });
-        const display = canvas.current;
-        const textHost = textLayerHost.current;
-        if (!display || !textHost) return;
-        const ratio = Math.min(window.devicePixelRatio || 1, 2);
-        const backing = document.createElement("canvas");
-        backing.width = Math.ceil(viewport.width * ratio);
-        backing.height = Math.ceil(viewport.height * ratio);
-        render = pdfPage.render({
-          canvasContext: backing.getContext("2d")!,
-          viewport: pdfPage.getViewport({ scale: scale * ratio }),
-          canvas: backing,
-        });
-        await render.promise;
-        if (canceled) return;
-        display.width = backing.width;
-        display.height = backing.height;
-        display.style.width = `${viewport.width}px`;
-        display.style.height = `${viewport.height}px`;
-        display.getContext("2d")!.drawImage(backing, 0, 0);
-        textHost.replaceChildren();
-        // PDF.js uses this CSS scale for text geometry; it must match the
-        // displayed canvas viewport, independently of the device pixel ratio.
-        textHost.style.setProperty("--total-scale-factor", String(scale));
-        textHost.style.width = `${viewport.width}px`;
-        textHost.style.height = `${viewport.height}px`;
-        textLayer = new pdfjs.TextLayer({
-          textContentSource: await pdfPage.getTextContent(),
-          container: textHost,
-          viewport,
-        });
-        await textLayer.render();
-        renderScaleRef.current = scale;
-        setRenderScale(scale);
-        if (selectedJump?.page === page && (!currentJump?.isCurrent || currentJump.isCurrent())) {
-          const point = { x: selectedJump.x * scale, y: selectedJump.y * scale };
-          setMarker(point);
-          scrollHost.current?.scrollTo({
-            top: Math.max(0, point.y - 80),
-            left: Math.max(0, point.x - 80),
-            behavior: "instant",
-          });
-        } else setMarker(null);
-        if (query) highlightText(textHost, query);
-      })
-      .catch((error) => {
-        if (!canceled && !(error instanceof pdfjs.RenderingCancelledException))
-          onError(displayAppError(error, language, "operationFailed"));
+    let accepted = false;
+    let task: pdfjs.PDFDocumentLoadingTask | undefined;
+    void (async () => {
+      // Load only document content. The full PDF.js viewer and PDF actions are never loaded.
+      task = pdfjs.getDocument({
+        data: decodeBase64(artifact.dataBase64),
+        enableXfa: false,
+        stopAtErrors: true,
       });
+      const document = await task.promise;
+      if (!active) return;
+      const firstSize = pdfPageSize(await document.getPage(1));
+      if (!active) return;
+      setLoaded({ artifactId: artifact.artifactId, workspaceId, projectAsset, document, firstSize, task });
+      accepted = true;
+    })().catch((error) => {
+      if (active) reportPdfError(error);
+    });
     return () => {
-      canceled = true;
-      render?.cancel();
-      textLayer?.cancel();
+      active = false;
+      if (task && !accepted) releasePdfTask(task);
     };
-  }, [
-    documentVersion,
-    page,
-    zoom,
-    zoomMode,
-    viewSize.width,
-    viewSize.height,
-    target,
-    query,
-    currentJump,
-    selectedJump,
-    onError,
-  ]);
+  }, [artifact?.artifactId, target, workspaceId, projectAsset, reportPdfError]);
 
   useEffect(() => {
-    const document = pdf.current;
-    if (!query || target !== "pdf" || !document) {
+    if (!currentJump || !pdf) return;
+    let active = true;
+    const current = () => active && (currentJump.isCurrent?.() ?? true);
+    void chooseOutlinePdfPoint(pdf, currentJump.candidates ?? [currentJump], currentJump.title ?? "", current)
+      .then((point) => {
+        if (!point || !current() || point.page < 1 || point.page > pdf.numPages) return;
+        setResolvedJump({ jump: currentJump, point });
+        setNavigation({ document: pdf, page: point.page, point, isCurrent: current });
+      });
+    return () => { active = false; };
+  }, [currentJump, pdf]);
+
+  useEffect(() => {
+    if (!query || !pdf) {
+      if (!query || target !== "pdf") lastCompletedPdfSearch.current = "";
       setMatches([]);
       setSearchProgress(null);
       return;
     }
     let canceled = false;
-    setSearchProgress({ scanned: 0, total: document.numPages });
+    setMatches([]);
+    setSearchProgress({ scanned: 0, total: pdf.numPages });
     void (async () => {
       const found: number[] = [];
-      for (let number = 1; number <= document.numPages; number++) {
+      for (let number = 1; number <= pdf.numPages; number++) {
         if (canceled) return;
-        const text = await (await document.getPage(number)).getTextContent();
+        const text = await (await pdf.getPage(number)).getTextContent();
         if (
           text.items
             .map((item) => ("str" in item ? item.str : ""))
@@ -328,55 +235,61 @@ export function Preview({
         )
           found.push(number);
         if (canceled) return;
-        if (number % 16 === 0 || number === document.numPages)
-          setSearchProgress({ scanned: number, total: document.numPages });
+        if (number % 16 === 0 || number === pdf.numPages)
+          setSearchProgress({ scanned: number, total: pdf.numPages });
       }
       setMatches(found);
       setSearchProgress(null);
-      if (found.length) setPage(found[0]);
+      if (found.length && lastCompletedPdfSearch.current !== query)
+        setNavigation({ document: pdf, page: found[0] });
+      lastCompletedPdfSearch.current = query;
     })().catch((error) => {
       if (!canceled) {
         setSearchProgress(null);
-        onError(displayAppError(error, language, "operationFailed"));
+        reportPdfError(error);
       }
     });
     return () => {
       canceled = true;
     };
-  }, [query, documentVersion, target, onError]);
+  }, [query, pdf, target, reportPdfError]);
 
   useEffect(() => setPageDraft(String(page)), [page]);
+  function scrollToPage(number: number) {
+    if (pdf) setNavigation({ document: pdf, page: number });
+  }
   function goToPage() {
     const requested = Number(pageDraft);
     if (!Number.isInteger(requested) || requested < 1 || requested > pages) {
       setPageDraft(String(page));
       return;
     }
-    setPage(requested);
+    scrollToPage(requested);
   }
 
-  useEffect(() => {
-    if (selectedJump && pdf.current && selectedJump.page >= 1 && selectedJump.page <= pdf.current.numPages)
-      setPage(selectedJump.page);
-  }, [selectedJump, documentVersion]);
-  async function inverse(event: React.MouseEvent<HTMLDivElement>) {
-    if (projectAsset) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+  const inverseArtifactId = !projectAsset && artifact?.artifactId === displayed?.artifactId ? displayed?.artifactId : undefined;
+  const inverse = useCallback(async (number: number, x: number, y: number) => {
+    if (!inverseArtifactId) return;
+    const request = ++inverseRequest.current;
     try {
       const point = await api.synctexInverse(
         workspaceId,
-        page,
-        (event.clientX - rect.left) / renderScaleRef.current,
-        (event.clientY - rect.top) / renderScaleRef.current,
+        number,
+        x,
+        y,
+        inverseArtifactId,
       );
-      if (point) onInverse(point.path, point.line, point.column);
+      if (point && request === inverseRequest.current)
+        callbacks.current.onInverse(point.path, point.line, point.column);
     } catch (error) {
+      if (request !== inverseRequest.current || asAppError(error).code === "ARTIFACT_STALE") return;
+      const { onError, language } = callbacks.current;
       onError(displayAppError(error, language, "syncUnavailable"));
     }
-  }
+  }, [workspaceId, inverseArtifactId]);
   function nextMatch() {
     const next = matches.find((number) => number > page) ?? matches[0];
-    if (next) setPage(next);
+    if (next) scrollToPage(next);
   }
 
   if (!artifact)
@@ -419,7 +332,7 @@ export function Preview({
               icon="‹"
               label={t(language, "previousPage")}
               disabled={page <= 1}
-              onClick={() => setPage(page - 1)}
+              onClick={() => scrollToPage(page - 1)}
             />
             <span>
               {t(language, "page")} {page} / {pages}
@@ -444,7 +357,7 @@ export function Preview({
               icon="›"
               label={t(language, "nextPage")}
               disabled={page >= pages}
-              onClick={() => setPage(page + 1)}
+              onClick={() => scrollToPage(page + 1)}
             />
             <TextField
               label={t(language, "find")}
@@ -458,7 +371,7 @@ export function Preview({
             {query && (
               <IconButton
                 icon="⌕"
-                label={t(language, "nextPage")}
+                label={t(language, "pdfNextMatch")}
                 onClick={nextMatch}
               />
             )}
@@ -585,22 +498,22 @@ export function Preview({
         <Notice kind="warning">{t(language, "statusStale")}</Notice>
       )}
       {target === "pdf" ? (
-        <div className="pdf-scroll" ref={scrollHost}>
-          <div
-            className="pdf-page"
-            onDoubleClick={(event) => void inverse(event)}
-          >
-            <canvas ref={canvas} />
-            <div className="textLayer" ref={textLayerHost} />
-            {marker && (
-              <span
-                className="synctex-marker"
-                style={{ left: marker.x, top: marker.y }}
-                aria-label={t(language, "sourceJump")}
-              />
-            )}
-          </div>
-        </div>
+        <PdfPageStack
+          key={workspaceId + (projectAsset ? ":asset" : ":generated")}
+          document={pdf}
+          artifactId={displayed?.artifactId}
+          firstSize={displayed?.firstSize}
+          zoomMode={zoomMode}
+          zoom={zoom}
+          navigation={navigation}
+          point={selectedJump}
+          query={query}
+          label={t(language, "pdf")}
+          markerLabel={t(language, "sourceJump")}
+          onVisiblePage={visiblePage}
+          onError={reportPdfError}
+          onInverse={inverseArtifactId ? inverse : undefined}
+        />
       ) : (
         <iframe
           title={t(language, "html")}
@@ -611,12 +524,4 @@ export function Preview({
       )}
     </div>
   );
-}
-
-function highlightText(host: HTMLElement, query: string) {
-  for (const span of host.querySelectorAll("span"))
-    if (
-      span.textContent?.toLocaleLowerCase().includes(query.toLocaleLowerCase())
-    )
-      span.classList.add("preview-search-hit");
 }

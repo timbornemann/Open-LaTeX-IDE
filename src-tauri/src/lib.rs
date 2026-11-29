@@ -3687,6 +3687,7 @@ struct SyncInverseRequest {
     page: u32,
     x: f64,
     y: f64,
+    expected_artifact_id: Option<String>,
 }
 #[tauri::command]
 async fn synctex_inverse(
@@ -3700,10 +3701,16 @@ async fn synctex_inverse(
     }
     let artifact = state
         .build_coordinator
-        .last_good(&ws.root, latex_services::BuildTarget::Pdf)
-        .ok_or_else(|| AppError::new("ARTIFACT_NOT_FOUND", "PDF"))?;
+        .last_good(&ws.root, latex_services::BuildTarget::Pdf);
+    let expected_artifact_id = request.expected_artifact_id;
+    ensure_synctex_artifact(
+        expected_artifact_id.as_deref(),
+        artifact.as_ref().map(|artifact| artifact.id.as_str()),
+    )?;
+    let artifact = artifact.ok_or_else(|| AppError::new("ARTIFACT_NOT_FOUND", "PDF"))?;
+    let workspace_root = ws.root.clone();
     let distribution = selected_distribution()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let points = latex_services::synctex_inverse(
             &distribution,
             &artifact.path,
@@ -3724,7 +3731,17 @@ async fn synctex_inverse(
         Ok(relative.map(|path| json!({"path":path,"line":point.line,"column":point.column})))
     })
     .await
-    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?;
+    let current_artifact = state
+        .build_coordinator
+        .last_good(&workspace_root, latex_services::BuildTarget::Pdf);
+    ensure_synctex_artifact(
+        expected_artifact_id.as_deref(),
+        current_artifact
+            .as_ref()
+            .map(|artifact| artifact.id.as_str()),
+    )?;
+    result
 }
 
 #[derive(Deserialize)]
@@ -6637,6 +6654,18 @@ mod host_tests {
             "ARTIFACT_STALE"
         );
         assert!(super::ensure_synctex_artifact(None, Some("pdf-2")).is_ok());
+    }
+
+    #[test]
+    fn synctex_inverse_request_accepts_legacy_and_artifact_bound_clicks() {
+        let mut wire = serde_json::json!({"workspaceId":"workspace","page":3,"x":20.0,"y":40.0});
+        let legacy: super::SyncInverseRequest = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(legacy.expected_artifact_id, None);
+
+        wire["expectedArtifactId"] = serde_json::json!("pdf-3");
+        let bound: super::SyncInverseRequest = serde_json::from_value(wire).unwrap();
+        assert_eq!(bound.page, 3);
+        assert_eq!(bound.expected_artifact_id.as_deref(), Some("pdf-3"));
     }
 
     #[test]

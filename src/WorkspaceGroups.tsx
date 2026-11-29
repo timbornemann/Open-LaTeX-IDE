@@ -509,6 +509,7 @@ export function WorkspaceGroups(props: Props) {
                       }
                     >
                       <Preview
+                        key={active.path}
                         target="pdf"
                         artifact={asset.artifact}
                         workspaceId={props.workspaceId}

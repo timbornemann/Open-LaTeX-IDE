@@ -528,16 +528,16 @@ h3 {
   width: 98px;
 }
 .pdf-scroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   flex: 1;
+  min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   background: var(--canvas);
-  padding: 20px;
-  text-align: center;
-}
-.pdf-scroll canvas {
-  background: var(--pdf-page-background);
-  box-shadow: var(--elevation-page);
-  cursor: crosshair;
+  padding: var(--space-4);
 }
 .html-frame {
   flex: 1;
@@ -1055,11 +1055,17 @@ select {
 }
 .pdf-page {
   position: relative;
-  display: inline-block;
+  flex: none;
+  margin-inline: auto;
+  line-height: 0;
   background: var(--pdf-page-background);
+  box-shadow: var(--elevation-page);
 }
 .pdf-page canvas {
   display: block;
+}
+.pdf-page[data-synctex] canvas {
+  cursor: crosshair;
 }
 .preview-search-hit {
   background: var(--search-highlight-overlay);
@@ -1155,11 +1161,6 @@ select {
 }
 .terminal-screen .xterm-viewport {
   overflow-y: auto;
-}
-.pdf-page {
-  position: relative;
-  display: inline-block;
-  line-height: 0;
 }
 .synctex-marker {
   position: absolute;

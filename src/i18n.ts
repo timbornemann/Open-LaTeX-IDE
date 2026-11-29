@@ -401,6 +401,7 @@ const extraEn = {
   after: "After",
   previousPage: "Previous page",
   nextPage: "Next page",
+  pdfNextMatch: "Next PDF search result",
   fitWidth: "Fit width",
   fitPage: "Fit page",
   fixture:
@@ -424,6 +425,7 @@ const extraDe: Record<keyof typeof extraEn, string> = {
   after: "Nachher",
   previousPage: "Vorherige Seite",
   nextPage: "Nächste Seite",
+  pdfNextMatch: "Nächster PDF-Suchtreffer",
   fitWidth: "An Breite anpassen",
   fitPage: "Ganze Seite",
   fixture:

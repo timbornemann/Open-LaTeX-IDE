@@ -135,6 +135,7 @@ The actual file must include every UI and syntax token listed in the two tables 
 - File operations, Zotero insertion, and assistant-generated edits show a preview when they can alter several source locations. Confirmations name the files and the action; cancel leaves files unchanged.
 - Search and indexing stream results. Large folders use virtualized rows; no interaction waits for the entire project scan.
 - PDF and HTML preview toolbars share control placement where functions match, but HTML never suggests SyncTeX. Zoom, search, and active page/section are visible without persistent toolbars covering content.
+- Leave a visible gap between PDF pages in the vertical stack. The toolbar reflects the current page during scrolling. Page controls and search bring their results into view. A forward SyncTeX jump scrolls to the result and marks the point on the destination page.
 - All icons have labels or accessible names. Error and success messages use plain language and include a direct action when possible. DE/EN text is designed for expansion without truncating essential information.
 - Validate the built-in palettes and imported themes to WCAG 2.2 AA contrast criteria, test at 200% UI zoom, and honor reduced motion.
 

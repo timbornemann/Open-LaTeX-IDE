@@ -609,10 +609,16 @@ export const api = {
   ) => call<{ candidates: { page: number; x: number; y: number }[] } | null>("synctex_forward", {
     workspaceId, path, line, column, expectedArtifactId, includeCandidates: true,
   }),
-  synctexInverse: (workspaceId: string, page: number, x: number, y: number) =>
+  synctexInverse: (
+    workspaceId: string,
+    page: number,
+    x: number,
+    y: number,
+    expectedArtifactId?: string,
+  ) =>
     call<{ path: string; line: number; column: number } | null>(
       "synctex_inverse",
-      { workspaceId, page, x, y },
+      { workspaceId, page, x, y, expectedArtifactId },
     ),
   formatDocument: (workspaceId: string, path: string, content: string) =>
     call<{ content: string }>("format_document", {
