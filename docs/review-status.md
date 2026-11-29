@@ -199,6 +199,16 @@ The native executable `src-tauri/target/qa-runtime-oct09-k/debug/open-latex-ide.
 | R17 | Native / frontend | HTML export contains all validated local pages, CSS and images; output is atomic, destination-safe and clearly labelled; PDF export has a PDF filename/filter |
 | R18 | Native / frontend | Creating a project from another open project opens a usable owned window without blocking the UI; duplicate submissions are prevented; invalid names cannot create files |
 
+## 2026-11-29 release automation checkpoint
+
+- Built version `0.1.1` with a disposable updater key as a Windows x64 NSIS installer and an Ubuntu 22.04 x64 AppImage. Both builds emitted signatures bound to `0.1.1`. The Linux bundle contained working TexLab 5.26.0 and LTeX+ 18.7.0 launchers and the bundled Java 21.0.10 runtime.
+- The Windows Tauri updater harness accepted a valid signed download and rejected both modified bytes and a valid artifact relabeled as a newer version. Requests contained only metadata and package GETs. On Linux, a loopback fixture offered `0.1.1` to the real Tauri updater reporting `0.1.0`. It replaced a disposable AppImage destination with the signed package, preserving executable permissions. The replacement launched and stayed open under Xvfb.
+- The release attachment script was exercised with real signatures and a local GitHub API fixture. It attached the two packages before `latest.json`, rejected tampering and tag or version mismatches, and kept existing files intact when resuming a partial upload. Workflow syntax passed `actionlint`.
+- Windows license inventory verification passed after the Woodstox source record was rebuilt from Maven Central and checked against its upstream checksums. Linux JavaScript and Cargo notices passed. The AppImage provenance check recorded 130 deployed Ubuntu packages and AppImage tooling provenance from the tested bundle.
+- The frontend suite passed 213 tests with one skipped. Native tests passed 69 on Windows and 63 on Linux, with three and two ignored respectively. The service suite passed 54 tests on Windows and 23 on Linux. The final cross-platform path fixes also passed their three targeted Windows checks.
+
+The published-release trigger and asset uploads were exercised through fixtures. The first real GitHub release, a signed update between two installed production versions, and the remaining Stage 6 acceptance and redistribution checks still need recorded results. The previous GitHub Windows matrix reported an upstream MiKTeX archive checksum mismatch and a TexLab path rejection for a Windows short name.
+
 ## Release evidence still required
 
 The final report must distinguish implemented behavior, independently verified behavior, and unavailable environments. In particular, do not infer Windows 10 support, MiKTeX behavior, 16-GB performance, installer/update signing, or a complete bundled-license review from the local checks above. No public release is authorized by this review record.

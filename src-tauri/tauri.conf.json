@@ -21,14 +21,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
     "resources": {
-      "../sidecars-cache/prepared/TexLab/texlab.exe": "sidecars/texlab.exe",
-      "../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/": "sidecars/ltex/",
       "../LICENSE": "licenses/LICENSE",
       "../NOTICE": "licenses/NOTICE",
       "../third-party/": "licenses/third-party/"
-    },
-    "windows": { "nsis": { "displayLanguageSelector": false, "languages": ["English", "German"], "installMode": "currentUser" } }
+    }
   }
 }

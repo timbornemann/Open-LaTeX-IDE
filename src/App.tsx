@@ -157,6 +157,9 @@ export function App() {
     totalBytes?: number;
     downloaded?: boolean;
   } | null>(null);
+  const updateInFlight = useRef(false);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string>();
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const report = useCallback((message: string) => setNotice(message), []);
   const model = useWorkspace(settings, report);
@@ -429,16 +432,16 @@ export function App() {
       void api
         .checkUpdate()
         .then((result) => {
-          if (!active) return;
+          if (!active || updateInFlight.current) return;
           setUpdateInfo(result);
           setUpdateStatus((current) =>
-            current === "installing" ? current : "ready",
+            current === "installed" ? current : "ready",
           );
         })
         .catch((error) => {
-          if (!active) return;
+          if (!active || updateInFlight.current) return;
           setUpdateStatus((current) =>
-            current === "installing"
+            current === "installed"
               ? current
               : asAppError(error).code === "UPDATE_NOT_CONFIGURED"
                 ? "unconfigured"
@@ -1541,11 +1544,15 @@ export function App() {
     }
   }
   async function checkUpdate() {
+    if (updateInFlight.current) return;
     setUpdateStatus("checking");
     try {
-      setUpdateInfo(await api.checkUpdate());
+      const result = await api.checkUpdate();
+      if (updateInFlight.current) return;
+      setUpdateInfo(result);
       setUpdateStatus("ready");
     } catch (error) {
+      if (updateInFlight.current) return;
       setUpdateStatus(
         asAppError(error).code === "UPDATE_NOT_CONFIGURED"
           ? "unconfigured"
@@ -1554,12 +1561,20 @@ export function App() {
     }
   }
   async function installUpdate(version: string) {
+    if (transitionInFlight.current || updateInFlight.current) return;
+    updateInFlight.current = true;
     try {
       setUpdateProgress({ downloadedBytes: 0 });
       setUpdateStatus("installing");
       const result = await installWithFinalFlush(version, {
         prepare: api.installUpdate,
-        flush: () => model.flushForClose("save"),
+        flush: async () => {
+          if (!(await modelRef.current.flushForClose("save"))) return false;
+          await flushVisibleSettingsRef.current().catch((error) =>
+            report(displayAppError(error, language)),
+          );
+          return true;
+        },
         complete: api.completeUpdateInstall,
       });
       if (result.blockedByUnsaved) report(t(language, "saveBeforeUpdate"));
@@ -1567,6 +1582,8 @@ export function App() {
     } catch (error) {
       setUpdateStatus("ready");
       report(displayAppError(error, language));
+    } finally {
+      updateInFlight.current = false;
     }
   }
   async function closeActiveFile() {
@@ -1593,6 +1610,7 @@ export function App() {
       report(t(settingsRef.current.language, "operationFailed"));
   }
   const busyActions = transitionInFlight.current || transitionBusy;
+  const availableUpdateVersion = updateInfo?.available ? updateInfo.version : undefined;
   const activeTab = groups.find((group) => group.id === activeGroup)?.tabs.find(
     (tab) => tabKey(tab) === groups.find((group) => group.id === activeGroup)?.active,
   );
@@ -1695,11 +1713,33 @@ export function App() {
             onClick={() => void byId("openProject").onSelect()}
           />
           <IconButton
+            ref={settingsButtonRef}
             icon={<Settings2 size={17} />}
             label={t(language, "settings")}
             onClick={() => setModal("settings")}
           />
         </header>
+        {availableUpdateVersion &&
+          availableUpdateVersion !== dismissedUpdateVersion &&
+          updateStatus !== "installed" && (
+            <Notice>
+              {t(language, "updateAvailable")} {availableUpdateVersion}{" "}
+              <Button
+                disabled={busyActions || updateStatus !== "ready"}
+                onClick={() => void installUpdate(availableUpdateVersion)}
+              >
+                {t(language, "installUpdate")}
+              </Button>
+              <IconButton
+                icon="×"
+                label={t(language, "dismissUpdateNotice")}
+                onClick={() => {
+                  setDismissedUpdateVersion(availableUpdateVersion);
+                  settingsButtonRef.current?.focus();
+                }}
+              />
+            </Notice>
+          )}
         {model.missingRecovery.length > 0 && (
           <Notice kind="warning">
             {t(language, "missingRecoveryNotice")}{" "}

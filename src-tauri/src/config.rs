@@ -981,10 +981,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let resume = temp.path().join("resume.json");
         let recent = temp.path().join("recent.json");
-        fs::write(&recent, br#"["C:\\Recent","C:\\Older"]"#).unwrap();
+        let newest = temp.path().join("Recent");
+        let older = temp.path().join("Older");
+        fs::write(&recent, serde_json::to_vec(&[&newest, &older]).unwrap()).unwrap();
         assert_eq!(
             read_resume_at(&resume, &recent).unwrap(),
-            Some("C:\\Recent".into())
+            Some(newest.to_string_lossy().into_owned())
         );
         write_resume_unlocked(&resume, None).unwrap();
         assert_eq!(read_resume_at(&resume, &recent).unwrap(), None);

@@ -12,7 +12,7 @@ Design principles:
 2. Keep document content local. External update checks request metadata only; TeX package installation uses the user's chosen policy.
 3. Treat the workspace as user data. Preserve original files, make destructive edits reviewable, and retain the last successful preview.
 4. Use bounded, typed backend operations. The webview cannot invoke arbitrary executables or read arbitrary disk paths.
-5. Make the internal architecture portable even though Windows 10/11 x64 is the first release target.
+5. Keep platform-specific behavior behind backend adapters for the Windows and Linux x64 release targets.
 
 ## Runtime shape
 
@@ -214,9 +214,11 @@ Index, glossary, and nomenclature assistants operate on a project snapshot. They
 
 ## Operational and release constraints
 
-The Windows installer targets x64 and bundles TexLab plus the offline grammar runtime, but no TeX distribution. Grammar starts after the editor is usable. Signed updater artifacts are mandatory; installation remains optional. There is no telemetry. Logs and diagnostics are local and redact document text from update-related requests.
+The Windows x64 NSIS installer and Linux x64 AppImage bundle TexLab and the curated offline grammar runtime. TeX is installed separately. Grammar starts after the editor is usable. Before the first release, review licenses and attribution for bundled code and binaries.
 
-Future platform work must implement path, terminal, installer, and toolchain adapters without changing the project schema or frontend domain contract. Before the first release, review licenses and attribution for bundled code and binaries. See the [implementation plan](implementation-plan.md) for test gates.
+A stable GitHub Release published by a maintainer triggers two native builds at the release tag. The tag supplies the package version. After both builds succeed, the workflow attaches the signed packages and corresponding source, then publishes a shared `latest.json` asset containing the Windows and Linux download URLs and updater signatures. The updater checks that manifest through the latest stable GitHub Release URL. Release builds embed the same public key across versions. The corresponding private key stays outside the repository.
+
+Update checks request version metadata only. After explicit consent, the backend downloads and verifies the package and coordinates a final save before installation. The Windows installer performs its normal handoff. On Linux, the updater replaces the running AppImage and restarts the app. Logs and diagnostics are local and omit document text from update requests. See [ADR 0014](adr/0014-release-automation-and-linux.md) and the [implementation plan](implementation-plan.md).
 
 ## Primary references
 

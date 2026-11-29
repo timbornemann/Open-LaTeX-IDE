@@ -60,7 +60,11 @@ jobs:
         run: |
           ./scripts/generate-license-inventory.ps1
           $inventory = Get-Content third-party/inventory.generated.json -Raw | ConvertFrom-Json
-          if ($inventory.javascript.Count -eq 0 -or $inventory.rust.Count -eq 0 -or $inventory.sidecars.Count -ne 2) { throw 'Incomplete license inventory' }
+          if ($inventory.javascript.Count -eq 0 -or $inventory.rust.Count -eq 0) { throw 'Incomplete license inventory' }
+          foreach ($platform in @('windowsX64', 'linuxX64')) {
+            $sidecars = @($inventory.sidecars | Where-Object platform -eq $platform)
+            if ($sidecars.Count -ne 2 -or $sidecars.Where({ -not $_.license -or -not $_.archiveSha256 }).Count -gt 0) { throw "Incomplete sidecar inventory for $platform" }
+          }
           if ($inventory.javascript.Where({ -not $_.license }).Count -gt 0 -or $inventory.rust.Where({ -not $_.license }).Count -gt 0) { throw 'Dependency without recorded license' }
           if (-not (Test-Path third-party/notices/texlab-LICENSE)) { throw 'TexLab GPL text missing' }
       - run: pnpm exec tauri build --debug --no-bundle --ci

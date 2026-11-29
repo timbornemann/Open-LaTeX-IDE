@@ -30,6 +30,12 @@ impl AppError {
     }
 }
 
+impl From<std::io::Error> for AppError {
+    fn from(value: std::io::Error) -> Self {
+        Self::new("IO_ERROR", value.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::AppError;
@@ -37,11 +43,5 @@ mod tests {
     #[test]
     fn unsynchronized_language_document_is_retryable() {
         assert!(AppError::new("LSP_DOCUMENT_NOT_SYNCHRONIZED", "pending document").retryable);
-    }
-}
-
-impl From<std::io::Error> for AppError {
-    fn from(value: std::io::Error) -> Self {
-        Self::new("IO_ERROR", value.to_string())
     }
 }

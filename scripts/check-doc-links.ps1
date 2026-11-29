@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Push-Location $repo
 try {
-  $files = @(rg --files -g '*.md' -g '!sidecars-cache/**' -g '!node_modules/**')
+  $files = @(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.md')
   if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate Markdown files' }
   $errors = New-Object 'System.Collections.Generic.List[string]'
   foreach ($file in $files) {

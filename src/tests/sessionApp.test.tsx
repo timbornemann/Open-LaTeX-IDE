@@ -63,6 +63,56 @@ function prepared(replacesCurrent = true) {
   };
 }
 
+describe("App update notice", () => {
+  it("offers the startup update and downloads only when installation is selected", async () => {
+    settings.autoSave = false;
+    restoredEditorSession();
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    vi.mocked(api.checkUpdate).mockResolvedValue({ available: true, version: "1.2.3" });
+    const prepare = vi.spyOn(api, "installUpdate").mockResolvedValue({
+      installed: false, readyToInstall: true, token: "update-token",
+    });
+    const save = vi.spyOn(api, "saveDocument").mockResolvedValue({
+      path: "main.tex", revision: "updated-document", workspaceRevision: 2,
+    });
+    const complete = vi.spyOn(api, "completeUpdateInstall").mockResolvedValue({ installed: true });
+    render(<App />);
+
+    const editor = await screen.findByRole("textbox", { name: "Editor main.tex" });
+    fireEvent.change(editor, { target: { value: "latest edits" } });
+    expect(await screen.findByText("Update available 1.2.3")).toBeInTheDocument();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Install update" }));
+
+    await waitFor(() => expect(complete).toHaveBeenCalledExactlyOnceWith("update-token", "install"));
+    expect(prepare).toHaveBeenCalledExactlyOnceWith("1.2.3");
+    expect(save).toHaveBeenCalledExactlyOnceWith("first", "main.tex", "latest edits", expect.any(String));
+    expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
+    expect(save.mock.invocationCallOrder[0]).toBeLessThan(complete.mock.invocationCallOrder[0]);
+    expect(vi.mocked(api.setUserSettings).mock.invocationCallOrder[0])
+      .toBeLessThan(complete.mock.invocationCallOrder[0]);
+  });
+
+  it("lets users dismiss the localized notice and install later from Settings", async () => {
+    settings.language = "de";
+    vi.mocked(api.checkUpdate).mockResolvedValue({ available: true, version: "1.2.3" });
+    render(<App />);
+
+    const dismiss = await screen.findByRole("button", { name: "Update-Hinweis schließen" });
+    expect(screen.getByText("Update verfügbar 1.2.3")).toBeInTheDocument();
+    dismiss.focus();
+    fireEvent.click(dismiss);
+    expect(screen.queryByText("Update verfügbar 1.2.3")).not.toBeInTheDocument();
+    const settingsButton = screen.getByRole("button", { name: "Einstellungen" });
+    expect(settingsButton).toHaveFocus();
+    fireEvent.click(settingsButton);
+    const settingsDialog = await screen.findByRole("dialog", { name: "Einstellungen" });
+    expect(within(settingsDialog).getByRole("button", { name: "Update installieren 1.2.3" }))
+      .toBeEnabled();
+  });
+});
+
 describe("App project session flow", () => {
   it("restores source tabs and groups from personal settings", async () => {
     restoredEditorSession();

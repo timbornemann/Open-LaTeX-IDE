@@ -1,6 +1,6 @@
 # Open-LaTeX-IDE
 
-Open-LaTeX-IDE is a local-first desktop workspace for writing, building, and previewing LaTeX projects with an installed TeX distribution. Windows 10/11 x64 is the first release target. Development is in progress; this repository does **not** yet have a completed or approved public release.
+Open-LaTeX-IDE is a local-first desktop workspace for writing, building, and previewing LaTeX projects with an installed TeX distribution. The release targets are Windows 10/11 x64 and Linux x64. The [review status](docs/review-status.md) records the available release evidence.
 
 ## Development
 
@@ -18,7 +18,7 @@ pnpm tauri:dev
 
 `pnpm dev` runs only the Vite frontend. Open `http://127.0.0.1:1420/?fixture=1` for an explicitly marked, in-memory browser fixture used for interface review. The fixture has no real disk, TeX, terminal, Zotero, or update capabilities. Native workflow verification requires `pnpm tauri:dev`.
 
-For a native debug build without an installer, run `pnpm exec tauri build --debug --no-bundle`. You can run host and service tests after both preparation steps with `cargo test --manifest-path src-tauri/Cargo.toml --lib` and `cargo test --manifest-path crates/latex-services/Cargo.toml`. The Windows installer and optional update installation require release signing configuration that is not in this development checkout.
+For a native debug build without an installer, run `pnpm exec tauri build --debug --no-bundle`. You can run host and service tests after both preparation steps with `cargo test --manifest-path src-tauri/Cargo.toml --lib` and `cargo test --manifest-path crates/latex-services/Cargo.toml`.
 
 ## Current writing workflows
 
@@ -30,6 +30,14 @@ For a native debug build without an installer, run `pnpm exec tauri build --debu
 Implementation is still being tested. See the [frontend handoff](docs/frontend-handoff.md), [native handoff](docs/native-handoff.md), [services handoff](docs/services-handoff.md), and [independent review record](docs/review-status.md) for the current limits and evidence. Do not treat a successful local build as a version-1 release gate.
 
 The frontend and native host communicate through the typed commands in [docs/development-contract.md](docs/development-contract.md). The webview has no general filesystem or shell access.
+
+## Publishing a release
+
+Complete the Stage 6 [release acceptance checks](docs/implementation-plan.md) before publishing. Configure the GitHub Actions secrets `OLI_UPDATE_PUBKEY` and `TAURI_SIGNING_PRIVATE_KEY` with a matching Tauri updater key pair. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for a password-protected key. Keep a recoverable backup of the key pair and password outside the repository. Use the same signing identity for future versions so installed apps can verify updates. The repository must allow assets to be attached to published releases.
+
+1. Publish a normal GitHub Release from the intended commit with a new stable tag such as `v0.1.0`. The tag sets the installer and updater version. GitHub's latest stable release is the app's update channel.
+2. Follow the release workflow in **Actions**. After both native builds succeed, it attaches the Windows x64 NSIS installer, the Linux x64 AppImage, their signatures, and the corresponding-source archive to the release you created. It uploads `latest.json` last.
+3. Open the release and check that both packages and `latest.json` are available. After users install a signed release once, later versions signed with the same key can be installed from the app.
 
 ## Documentation
 

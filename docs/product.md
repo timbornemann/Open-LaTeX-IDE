@@ -2,7 +2,7 @@
 
 ## Product and audience
 
-Open-LaTeX-IDE is a local-first desktop editor for students, researchers, and authors who write LaTeX-driven documents. A user should be able to create a project, work across source files and assets, compile with an installed TeX distribution, and inspect the result without leaving the app. The first public version is a complete release for Windows 10/11 x64, not a beta. macOS and Linux are future targets, so project formats and core services must remain portable.
+Open-LaTeX-IDE is a local-first desktop editor for students, researchers, and authors who write LaTeX-driven documents. A user should be able to create a project, work across source files and assets, compile with an installed TeX distribution, and inspect the result without leaving the app. The first public version targets Windows 10/11 x64 and desktop Linux x64. Project formats and core services remain portable for future platforms.
 
 The app manages **one folder per window**. Different projects can have separate windows. Reopening an already open folder focuses its existing window to avoid concurrent edits by two app windows.
 
@@ -49,8 +49,8 @@ The app manages **one folder per window**. Different projects can have separate 
 ### Customize and update
 
 - Offer light, dark, and system appearance with a graphite default accent. Import and export validated token-based UI and syntax themes. Provide DE/EN UI localization.
-- Check periodically for version metadata without transmitting document content or telemetry. Offer signed updates; never force installation.
-- Distribute the finished Windows x64 app through a GitHub Releases installer. The TeX distribution is installed separately; TexLab and the offline grammar component are bundled.
+- Check for version metadata at startup and daily without transmitting document content or telemetry. Offer newer signed packages in the app and install only after confirmation.
+- Distribute a per-user Windows x64 NSIS installer and a Linux x64 AppImage through GitHub Releases. Publishing a stable release starts builds for both platforms and attaches the signed packages and update metadata to that release. Install TeX separately. TexLab and the offline grammar component are bundled.
 
 ## Deliberate version-1 boundaries
 
@@ -72,7 +72,8 @@ The acceptance suite must cover:
 | Zotero closed, disabled, or item key collision | Clear fallback to `.bib` editing and non-destructive import |
 | Invalid theme | Import rejected with reasons; current theme remains intact |
 | Index, glossary, and nomenclature wizard | Proposed diff and build steps are correct; cancel changes nothing |
+| Stable release and update on Windows and Linux | Both packages and the shared update manifest attach to the selected release. A signed older NSIS or AppImage installation offers the new version, preserves pending work, and updates after consent. An altered package is rejected. |
 
 Performance is measured on a mid-range Windows x64 laptop with SSD and 16 GB RAM. The fixture has at least 5,000 project files, 10,000 bibliography entries, and a 1,000-page PDF. The editor should be usable within three seconds of a cold start before lazy grammar startup; typing should remain responsive, tree expansion should not block the UI, and searches should begin yielding results within two seconds. TeX compilation time is reported separately because it depends on the project and installed distribution.
 
-The release gate also includes keyboard-only operation, accessible labels and focus, light/dark contrast checks, DE/EN completeness, updater signature validation, a dependency license audit, and documented Windows installation tests. No public release is labeled complete until the entire version-1 scope passes.
+The release gate also includes keyboard-only operation, accessible labels and focus, light/dark contrast checks, DE/EN completeness, a dependency license audit, and recorded Windows installer and Linux AppImage tests. No public release is labeled complete until the entire version-1 scope passes.

@@ -16,17 +16,29 @@ fn main() {
     let original = b"isolated updater package bytes";
     let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
     let address = listener.local_addr().expect("loopback address");
-    let metadata = serde_json::json!({
-        "version": "0.1.1",
-        "platforms": {"windows-x86_64": {
-            "url": format!("http://{address}/update.bin"),
-            "signature": signature,
-        }}
-    })
-    .to_string();
+    let manifest = |version: &str| {
+        serde_json::json!({
+            "version": version,
+            "platforms": {
+                "windows-x86_64": {
+                    "url": format!("http://{address}/windows-update.bin"),
+                    "signature": signature,
+                },
+                "linux-x86_64": {
+                    "url": format!("http://{address}/linux-update.bin"),
+                    "signature": signature,
+                }
+            }
+        })
+        .to_string()
+    };
+    let signed_version = "0.1.1";
+    let relabeled_version = "0.1.2";
+    let metadata = manifest(signed_version);
+    let relabeled_metadata = manifest(relabeled_version);
     let (requests, received) = mpsc::channel();
     std::thread::spawn(move || {
-        for index in 0..4 {
+        for index in 0..6 {
             let (mut stream, _) = listener.accept().expect("updater request");
             stream
                 .set_read_timeout(Some(Duration::from_secs(15)))
@@ -43,23 +55,33 @@ fn main() {
             let request = String::from_utf8(headers).expect("request headers are UTF-8");
             requests.send(request.clone()).expect("record request");
             let (body, mime): (&[u8], &str) = if request.starts_with("GET /latest.json ") {
-                (metadata.as_bytes(), "application/json")
-            } else if index == 1 {
-                (original, "application/octet-stream")
-            } else {
+                let response = if index == 4 {
+                    &relabeled_metadata
+                } else {
+                    &metadata
+                };
+                (response.as_bytes(), "application/json")
+            } else if index == 3 {
                 (
                     b"tampered updater package bytes",
                     "application/octet-stream",
                 )
+            } else {
+                (original, "application/octet-stream")
             };
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: {mime}\r\nConnection: close\r\n\r\n", body.len()).expect("response headers");
             stream.write_all(body).expect("response body");
         }
     });
     let mut context = tauri::generate_context!();
+    context.package_info_mut().version = "0.1.0".parse().expect("test installed version");
     context.config_mut().plugins.0.insert(
         "updater".into(),
-        serde_json::json!({"pubkey": public_key,"dangerousInsecureTransportProtocol":true}),
+        serde_json::json!({
+            "pubkey": public_key,
+            "requireSignedVersion": true,
+            "dangerousInsecureTransportProtocol": true
+        }),
     );
     tauri::Builder::default()
         .plugin(
@@ -89,28 +111,43 @@ fn main() {
                         .await?
                         .ok_or(Error::Network("missing second test update".into()))?;
                     match update.download(|_, _| {}, || {}).await {
-                        Err(Error::Minisign(_)) => Ok::<(), Error>(()),
+                        Err(Error::Minisign(_)) => {}
+                        Err(error) => return Err(error),
+                        Ok(_) => return Err(Error::Network("tampered artifact accepted".into())),
+                    }
+                    let update = updater
+                        .check()
+                        .await?
+                        .ok_or(Error::Network("missing relabeled test update".into()))?;
+                    match update.download(|_, _| {}, || {}).await {
+                        Err(Error::SignedVersionMismatch { signed, announced })
+                            if signed == signed_version && announced == relabeled_version =>
+                        {
+                            Ok(())
+                        }
                         Err(error) => Err(error),
-                        Ok(_) => Err(Error::Network("tampered artifact accepted".into())),
+                        Ok(_) => Err(Error::Network("relabeled artifact accepted".into())),
                     }
                 }
                 .await;
-                let observed = (0..4)
-                    .map(|_| received.recv_timeout(Duration::from_secs(15)))
-                    .collect::<Vec<_>>();
-                let requests_safe = observed.iter().enumerate().all(|(index, request)| {
-                    request.as_ref().is_ok_and(|request| {
+                let asset_request = if cfg!(target_os = "linux") {
+                    "GET /linux-update.bin "
+                } else {
+                    "GET /windows-update.bin "
+                };
+                let requests_safe = (0..6u32).all(|index| {
+                    received.recv_timeout(Duration::from_secs(15)).is_ok_and(|request| {
                         request.starts_with(if index.is_multiple_of(2) {
                             "GET /latest.json "
                         } else {
-                            "GET /update.bin "
+                            asset_request
                         }) && !request.contains(".tex")
                             && !request.contains("workspace")
                             && !request.contains("PRIVATE_DOCUMENT_SENTINEL")
                     })
                 });
                 if outcome.is_ok() && requests_safe {
-                    println!("REAL_UPDATER_VALID_DOWNLOAD; REAL_UPDATER_SIGNATURE_REJECTED; REQUESTS_CONTENT_FREE");
+                    println!("REAL_UPDATER_VALID_DOWNLOAD; REAL_UPDATER_SIGNATURE_REJECTED; REQUESTS_CONTENT_FREE; REAL_UPDATER_VERSION_MISMATCH_REJECTED");
                     handle.exit(0);
                 } else {
                     eprintln!(

@@ -4660,24 +4660,25 @@
     "component": "com.fasterxml.woodstox:woodstox-core",
     "version": "7.2.0",
     "identitySource": "https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/7.2.0/",
-    "pomSha256": "CDA6451D0231A973352B592FF950E39224BA6BA1A2F35EEAB66511B5C225DFF1",
+    "pomSha256": "24A55F1439060131DFD62943245BFDF79C536AE4372FEF5F9446B8A0121A3945",
     "licensePomSha256": null,
     "declarations": [
       {
-        "name": "Apache License, Version 2.0",
-        "url": "third-party/notices/ltex-jars/woodstox-core-7.2.0/META-INF-LICENSE"
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     ],
     "licenseTextPaths": [
       "third-party/notices/ltex-standard/Apache-2.0.txt"
     ],
     "noticePaths": [
-      "third-party/notices/ltex-jars/woodstox-core-7.2.0/META-INF-LICENSE"
+      "third-party/notices/ltex-jars/woodstox-core-7.2.0/META-INF-LICENSE",
+      "third-party/notices/ltex-maven/lib-woodstox-core-7.2.0.jar/META-INF-LICENSE"
     ],
     "source": {
       "kind": "pinned-maven-source-jar",
       "url": "https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/7.2.0/woodstox-core-7.2.0-sources.jar",
-      "sha256": "099B6052151ACB6A230EA7989A0166A389405BA56AAE075C9518B82B7CCD65CB",
+      "sha256": "6539211375439832D7447AE953FC1AD767CDBB1B312FCBDE01FBBA6445C39270",
       "file": "sidecars-cache/source-bundle/ltex-maven/lib-woodstox-core-7.2.0.jar-sources.jar"
     },
     "unresolved": []

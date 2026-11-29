@@ -19,7 +19,7 @@ try {
           Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $destination $file.Name) -Force
           $notices += ('third-party/notices/npm/' + $safe + '/' + $file.Name)
         }
-        if ($item.name -eq '@napi-rs/canvas-win32-x64-msvc' -and $notices.Count -eq 0) {
+        if ($item.name -like '@napi-rs/canvas-*' -and $notices.Count -eq 0) {
           $parent = Join-Path $repo "node_modules/.pnpm/@napi-rs+canvas@$version/node_modules/@napi-rs/canvas/LICENSE"
           if (-not (Test-Path -LiteralPath $parent -PathType Leaf)) { throw 'Canvas platform binary has no package notice and parent license is unavailable' }
           Copy-Item -LiteralPath $parent -Destination (Join-Path $destination 'LICENSE.from-parent-package') -Force
@@ -58,7 +58,11 @@ try {
   $rust = @($rust | Group-Object -Property { "$($_['name'])@$($_['version'])" } | ForEach-Object { $_.Group[0] })
   $javascript = @($javascript | Group-Object -Property { "$($_['name'])@$($_['version'])" } | ForEach-Object { $_.Group[0] })
   $manifest = Get-Content -LiteralPath 'third-party/sidecars.json' -Raw | ConvertFrom-Json
-  $sidecars = @($manifest.windowsX64 | ForEach-Object { [ordered]@{ name = $_.name; version = $_.version; license = $_.license; source = $_.source; archiveSha256 = $_.sha256 } })
+  $sidecars = @(foreach ($platform in @('windowsX64', 'linuxX64')) {
+    foreach ($item in $manifest.$platform) {
+      [ordered]@{ name = $item.name; version = $item.version; platform = $platform; license = $item.license; source = $item.source; archiveSha256 = $item.sha256 }
+    }
+  })
   $record = [ordered]@{ generatedFrom = @('pnpm-lock.yaml', 'src-tauri/Cargo.lock', 'crates/latex-services/Cargo.lock', 'third-party/sidecars.json'); javascript = $javascript; rust = $rust; sidecars = $sidecars }
   $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
   Write-Output "Recorded $($javascript.Count) JS packages, $($rust.Count) Rust crates, $($sidecars.Count) sidecars in $Output"

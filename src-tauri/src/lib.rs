@@ -430,6 +430,13 @@ fn scan_roots(root: &Path, dir: &Path, candidates: &mut Vec<String>, depth: usiz
     }
 }
 
+#[derive(Default)]
+struct OpenPreconditions<'a> {
+    expected_current: Option<Option<&'a str>>,
+    expected_epoch: Option<u64>,
+    required_target_owner: Option<&'a str>,
+}
+
 fn open_root(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -443,9 +450,7 @@ fn open_root(
         path,
         OpenMode::Current,
         None,
-        None,
-        None,
-        None,
+        OpenPreconditions::default(),
     )
 }
 
@@ -456,9 +461,7 @@ fn open_root_mode(
     path: &Path,
     mode: OpenMode,
     requested_file: Option<&str>,
-    expected_current: Option<Option<&str>>,
-    expected_epoch: Option<u64>,
-    required_target_owner: Option<&str>,
+    preconditions: OpenPreconditions<'_>,
 ) -> AppResult<WorkspaceInfo> {
     // Owner lookup, window creation, and binding must be one process-wide operation.
     let _open_guard = state
@@ -471,20 +474,23 @@ fn open_root_mode(
             "an update is being installed",
         ));
     }
-    if expected_epoch.is_some_and(|epoch| state.manual_open_epoch.load(Ordering::SeqCst) != epoch) {
+    if preconditions
+        .expected_epoch
+        .is_some_and(|epoch| state.manual_open_epoch.load(Ordering::SeqCst) != epoch)
+    {
         return Err(AppError::new(
             "OPEN_STALE",
             "a newer workspace choice was made",
         ));
     }
-    if let Some(expected) = expected_current {
+    if let Some(expected) = preconditions.expected_current {
         let actual = state.workspaces.for_window(window.label())?;
         if actual.as_ref().map(|ws| ws.id.as_str()) != expected {
             return Err(AppError::new("OPEN_STALE", "window workspace changed"));
         }
     }
     let ws = state.workspaces.open(path)?;
-    if let Some(expected_owner) = required_target_owner {
+    if let Some(expected_owner) = preconditions.required_target_owner {
         if state.workspaces.owner(&ws.id)?.as_deref() != Some(expected_owner) {
             return Err(AppError::new("OPEN_STALE", "target owner changed"));
         }
@@ -1087,9 +1093,11 @@ async fn complete_workspace_open(
             &pending.root,
             pending.mode,
             pending.requested_file.as_deref(),
-            Some(pending.current_workspace_id.as_deref()),
-            None,
-            pending.target_owner.as_deref(),
+            OpenPreconditions {
+                expected_current: Some(pending.current_workspace_id.as_deref()),
+                required_target_owner: pending.target_owner.as_deref(),
+                ..Default::default()
+            },
         )
     })
     .await
@@ -1166,9 +1174,11 @@ async fn restore_last_workspace(
             &path,
             OpenMode::Current,
             None,
-            Some(None),
-            Some(epoch),
-            None,
+            OpenPreconditions {
+                expected_current: Some(None),
+                expected_epoch: Some(epoch),
+                ..Default::default()
+            },
         ) {
             Ok(info) => Ok(Some(info)),
             Err(error) if error.code == "OPEN_STALE" => Ok(None),
@@ -1251,9 +1261,10 @@ fn create_workspace_inner(
         &root,
         mode,
         None,
-        Some(request.expected_current_workspace_id.as_deref()),
-        None,
-        None,
+        OpenPreconditions {
+            expected_current: Some(request.expected_current_workspace_id.as_deref()),
+            ..Default::default()
+        },
     )
 }
 
@@ -1366,7 +1377,7 @@ fn get_support_diagnostics(app: AppHandle) -> AppResult<Value> {
     let settings = config::read_user()?;
     let distributions = latex_services::detect_distributions(settings.tex_bin_path.as_deref().map(Path::new)).into_iter().map(|distribution|json!({"kind":distribution.kind,"latexmk":distribution.programs.contains_key("latexmk"),"make4ht":distribution.programs.contains_key("make4ht"),"synctex":distribution.programs.contains_key("synctex")})).collect::<Vec<_>>();
     Ok(
-        json!({"appVersion":app.package_info().version.to_string(),"tauriVersion":tauri::VERSION,"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"distributions":distributions,"texlabAvailable":lsp_sidecar("texlab").is_ok(),"ltexAvailable":lsp_sidecar("ltex").is_ok(),"updateConfigured":option_env!("OLI_UPDATE_PUBKEY").is_some_and(|key|!key.is_empty()),"documentDataIncluded":false}),
+        json!({"appVersion":app.package_info().version.to_string(),"tauriVersion":tauri::VERSION,"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"distributions":distributions,"texlabAvailable":lsp_sidecar(&app, "texlab").is_ok(),"ltexAvailable":lsp_sidecar(&app, "ltex").is_ok(),"updateConfigured":release_updater(&app).is_ok(),"documentDataIncluded":false}),
     )
 }
 
@@ -2662,28 +2673,41 @@ fn line_col_offset(content: &str, line: usize, column: usize) -> usize {
     offset + current.len()
 }
 
-fn lsp_sidecar(server: &str) -> AppResult<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let executable_dir = exe
-        .parent()
-        .ok_or_else(|| AppError::new("LSP_UNAVAILABLE", "executable directory"))?;
+fn lsp_sidecar(app: &AppHandle, server: &str) -> AppResult<PathBuf> {
     let sidecars_cache = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .join("sidecars-cache");
-    let candidates = match server {
-        "texlab" => vec![
-            executable_dir.join("sidecars/texlab.exe"),
-            sidecars_cache.join("prepared/TexLab/texlab.exe"),
-        ],
-        "ltex" => vec![
-            executable_dir.join("sidecars/ltex/bin/ltex-ls-plus.bat"),
-            sidecars_cache.join("curated/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat"),
-        ],
-        _ => return Err(AppError::new("LSP_UNAVAILABLE", "unknown server")),
+    let (resource, cache) = match (std::env::consts::OS, server) {
+        ("windows", "texlab") => ("sidecars/texlab.exe", "prepared/TexLab/texlab.exe"),
+        ("windows", "ltex") => (
+            "sidecars/ltex/bin/ltex-ls-plus.bat",
+            "curated/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat",
+        ),
+        ("linux", "texlab") => ("sidecars/texlab", "linux-x64/prepared/texlab"),
+        ("linux", "ltex") => (
+            "sidecars/ltex/bin/ltex-ls-plus",
+            "linux-x64/prepared/ltex/bin/ltex-ls-plus",
+        ),
+        _ => {
+            return Err(AppError::new(
+                "LSP_UNAVAILABLE",
+                "unsupported language service",
+            ));
+        }
     };
-    candidates
+    // Keep the bundled JDK outside linuxdeploy's native library scan.
+    #[cfg(target_os = "linux")]
+    let resource_dir = app
+        .env()
+        .appdir
+        .map(|directory| PathBuf::from(directory).join("usr/share/open-latex-ide"));
+    #[cfg(not(target_os = "linux"))]
+    let resource_dir = app.path().resource_dir().ok();
+    resource_dir
         .into_iter()
+        .map(|directory| directory.join(resource))
+        .chain(std::iter::once(sidecars_cache.join(cache)))
         .find(|path| path.is_file())
         .ok_or_else(|| AppError::new("LSP_UNAVAILABLE", format!("{server} sidecar missing")))
 }
@@ -2695,14 +2719,14 @@ fn lsp_kind(server: &str) -> AppResult<latex_services::LanguageServer> {
     }
 }
 fn ensure_lsp<'a>(
-    state: &'a AppState,
+    app: &AppHandle,
     ws: &workspace::Workspace,
     server: &str,
     sessions: &'a mut HashMap<(String, String), latex_services::LspSession>,
 ) -> AppResult<&'a mut latex_services::LspSession> {
     let key = (ws.id.clone(), server.to_owned());
     if !sessions.contains_key(&key) {
-        let executable = lsp_sidecar(server)?;
+        let executable = lsp_sidecar(app, server)?;
         let mut session = latex_services::LspSession::new(lsp_kind(server)?, executable, &ws.root)
             .map_err(service_error)?;
         session.start().map_err(service_error)?;
@@ -2713,7 +2737,6 @@ fn ensure_lsp<'a>(
         }
         sessions.insert(key.clone(), session);
     }
-    let _ = state;
     Ok(sessions.get_mut(&key).unwrap())
 }
 fn lsp_relative_uri(ws: &workspace::Workspace, uri: &str) -> Option<String> {
@@ -2872,7 +2895,7 @@ fn lsp_open_document(
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
     for server in ["texlab", "ltex"] {
-        match ensure_lsp(&state, &ws, server, &mut sessions) {
+        match ensure_lsp(window.app_handle(), &ws, server, &mut sessions) {
             Ok(session) => session
                 .did_open(Path::new(&request.path), &language, &text, version)
                 .map_err(service_error)?,
@@ -2976,7 +2999,7 @@ fn lsp_request(
         .lsp_sessions
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
-    let session = ensure_lsp(&state, &ws, &request.server, &mut sessions)?;
+    let session = ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?;
     let events = session.poll().map_err(service_error)?;
     emit_lsp_events(&window, &ws, &request.server, &events);
     if !request.document_versions.is_empty() {
@@ -3125,7 +3148,7 @@ fn lsp_poll(
         .lsp_sessions
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
-    let session = ensure_lsp(&state, &ws, &request.server, &mut sessions)?;
+    let session = ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?;
     let events = session.poll().map_err(service_error)?;
     emit_lsp_events(&window, &ws, &request.server, &events);
     Ok(json!({"events":events,"ready":session.is_ready()}))
@@ -3147,7 +3170,7 @@ fn lsp_set_language(
         .lsp_sessions
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
-    ensure_lsp(&state, &ws, "ltex", &mut sessions)?
+    ensure_lsp(window.app_handle(), &ws, "ltex", &mut sessions)?
         .set_language(&request.language)
         .map_err(service_error)?;
     Ok(json!({"language":request.language}))
@@ -3170,7 +3193,7 @@ fn restart_language_service(
         .lsp_sessions
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
-    ensure_lsp(&state, &ws, &request.server, &mut sessions)?
+    ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?
         .start()
         .map_err(service_error)?;
     let _ = window.emit_to(
@@ -3183,16 +3206,41 @@ fn restart_language_service(
 
 const UPDATE_ENDPOINT: &str =
     "https://github.com/timbornemann/Open-LaTeX-IDE/releases/latest/download/latest.json";
+
+fn release_updater(app: &AppHandle) -> AppResult<tauri_plugin_updater::Updater> {
+    if option_env!("OLI_UPDATE_PUBKEY").is_none_or(str::is_empty) {
+        return Err(AppError::new(
+            "UPDATE_NOT_CONFIGURED",
+            "release public key is not embedded",
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if app.env().appimage.is_none_or(|path| path.is_empty()) {
+        return Err(AppError::new(
+            "UPDATE_NOT_CONFIGURED",
+            "the Linux updater requires a running AppImage",
+        ));
+    }
+    let endpoint = tauri::Url::parse(UPDATE_ENDPOINT)
+        .map_err(|error| AppError::new("UPDATE_NOT_CONFIGURED", error.to_string()))?;
+    app.updater_builder()
+        .endpoints(vec![endpoint])
+        .and_then(|builder| builder.build())
+        .map_err(|error| AppError::new("UPDATE_FAILED", error.to_string()))
+}
+
 fn update_error(error: tauri_plugin_updater::Error) -> AppError {
     let code = if matches!(
         error,
         tauri_plugin_updater::Error::Minisign(_)
             | tauri_plugin_updater::Error::Base64(_)
             | tauri_plugin_updater::Error::SignatureUtf8(_)
+            | tauri_plugin_updater::Error::SignedVersionMismatch { .. }
+            | tauri_plugin_updater::Error::MissingSignedVersion
     ) {
         "UPDATE_SIGNATURE_INVALID"
     } else {
-        "UPDATE_FAILED"
+        "UPDATE_INSTALL_FAILED"
     };
     AppError::new(code, error.to_string())
 }
@@ -3203,12 +3251,6 @@ async fn check_update(
     window: WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
-    if option_env!("OLI_UPDATE_PUBKEY").is_none_or(str::is_empty) {
-        return Err(AppError::new(
-            "UPDATE_NOT_CONFIGURED",
-            "release public key is not embedded",
-        ));
-    }
     let mut cache = state.update_check_cache.lock().await;
     let result = if let Some(cached) = cache
         .as_ref()
@@ -3216,15 +3258,7 @@ async fn check_update(
     {
         cached.result.clone()
     } else {
-        let endpoint = tauri::Url::parse(UPDATE_ENDPOINT)
-            .map_err(|e| AppError::new("UPDATE_NOT_CONFIGURED", e.to_string()))?;
-        let updater = app
-            .updater_builder()
-            .endpoints(vec![endpoint])
-            .map_err(|e| AppError::new("UPDATE_FAILED", e.to_string()))?
-            .build()
-            .map_err(|e| AppError::new("UPDATE_FAILED", e.to_string()))?;
-        let update = updater
+        let update = release_updater(&app)?
             .check()
             .await
             .map_err(|e| AppError::new("UPDATE_FAILED", e.to_string()))?;
@@ -3267,23 +3301,10 @@ async fn install_update(
             "an update is already preparing",
         ));
     }
-    if option_env!("OLI_UPDATE_PUBKEY").is_none_or(str::is_empty) {
-        return Err(AppError::new(
-            "UPDATE_NOT_CONFIGURED",
-            "release public key is not embedded",
-        ));
-    }
+    let updater = release_updater(&app)?;
     if app.webview_windows().len() > 1 {
         return Err(AppError::new("UPDATE_WINDOWS_OPEN", "Close other project windows after saving or preserving recovery before installing the update"));
     }
-    let endpoint = tauri::Url::parse(UPDATE_ENDPOINT)
-        .map_err(|e| AppError::new("UPDATE_NOT_CONFIGURED", e.to_string()))?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![endpoint])
-        .map_err(|e| AppError::new("UPDATE_FAILED", e.to_string()))?
-        .build()
-        .map_err(|e| AppError::new("UPDATE_FAILED", e.to_string()))?;
     let update = updater
         .check()
         .await
@@ -3305,6 +3326,7 @@ async fn install_update(
         .dialog()
         .message(confirmation)
         .title("Open LaTeX IDE")
+        .parent(&window)
         .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
         .blocking_show()
     {
@@ -3423,6 +3445,11 @@ fn complete_update_install(
         .update
         .install(prepared.bytes)
         .map_err(update_error);
+    #[cfg(target_os = "linux")]
+    if result.is_ok() {
+        app.request_restart();
+        return Ok(json!({"installed":true}));
+    }
     state.update_installing.store(false, Ordering::SeqCst);
     result?;
     Ok(json!({"installed":true}))
@@ -3942,7 +3969,7 @@ fn open_terminal(
     let shell = "/bin/sh";
     let mut command = portable_pty::CommandBuilder::new(shell);
     command.cwd(&ws.root);
-    let mut child = pair
+    let child = pair
         .slave
         .spawn_command(command)
         .map_err(|e| AppError::new("TERMINAL_FAILED", e.to_string()))?;
@@ -3954,6 +3981,7 @@ fn open_terminal(
     {
         Ok(job) => job,
         Err(error) => {
+            let mut child = child;
             let _ = child.kill();
             return Err(error);
         }
@@ -5354,9 +5382,7 @@ pub fn run() {
                                 &path,
                                 OpenMode::New,
                                 None,
-                                None,
-                                None,
-                                None,
+                                OpenPreconditions::default(),
                             ) {
                                 eprintln!(
                                     "single-instance open failed: {} {:?}",

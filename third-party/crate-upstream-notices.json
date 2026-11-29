@@ -50,6 +50,38 @@
       "sha256": "2710A622A896BBA67356913D4D0492CAB5465F61B2ECCE6D880AEB483834FB50"
     },
     {
+      "name": "dlopen2",
+      "version": "0.8.2",
+      "sourceCommit": "cc80e4a0a90d499b677fdf7743699b4b3a43a989",
+      "file": "UPSTREAM-LICENSE",
+      "url": "https://raw.githubusercontent.com/OpenByteDev/dlopen2/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE",
+      "sha256": "39FA265207450E77C62E90C5594A06C085B655D8374C7CED4BF7894B6BD95DD2"
+    },
+    {
+      "name": "dlopen2_derive",
+      "version": "0.4.3",
+      "sourceCommit": "cc80e4a0a90d499b677fdf7743699b4b3a43a989",
+      "file": "UPSTREAM-LICENSE",
+      "url": "https://raw.githubusercontent.com/OpenByteDev/dlopen2/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE",
+      "sha256": "39FA265207450E77C62E90C5594A06C085B655D8374C7CED4BF7894B6BD95DD2"
+    },
+    {
+      "name": "libappindicator-sys",
+      "version": "0.9.0",
+      "sourceCommit": "eafd1e3682a1247f595410266091e9684021cb6f",
+      "file": "UPSTREAM-LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/tauri-apps/libappindicator-rs/eafd1e3682a1247f595410266091e9684021cb6f/LICENSE-APACHE",
+      "sha256": "A60EEA817514531668D7E00765731449FE14D059D3249E0BC93B36DE45F759F2"
+    },
+    {
+      "name": "libappindicator-sys",
+      "version": "0.9.0",
+      "sourceCommit": "eafd1e3682a1247f595410266091e9684021cb6f",
+      "file": "UPSTREAM-LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/tauri-apps/libappindicator-rs/eafd1e3682a1247f595410266091e9684021cb6f/LICENSE-MIT",
+      "sha256": "EB227437252B2A7A9C1FC342C93ADE1F3D7CE38CC6DD754F613DB07D53CEFF0B"
+    },
+    {
       "name": "selectors",
       "version": "0.38.0",
       "sourceCommit": "572ecba2d1600e7c3d490586692a209faf703baa",

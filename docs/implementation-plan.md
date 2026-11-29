@@ -2,7 +2,7 @@
 
 ## Delivery rule
 
-The repository begins with documentation only. Development may use internal milestones, but the first **public** release is a complete Windows 10/11 x64 product with every version-1 workflow in [the product specification](product.md). Do not label an incomplete milestone as the first release. Each stage below has an exit gate; later stages may start only when their dependencies are stable enough to support integration.
+Development may use internal milestones. The first **public** release includes the full version-1 workflows in [the product specification](product.md) and verified Windows 10/11 x64 and Linux x64 packages. Do not label an incomplete milestone as the first release. Each stage below has an exit gate, and later stages may start when their dependencies are stable enough to support integration.
 
 The technical contracts are in [architecture.md](architecture.md), visual contracts in [design-system.md](design-system.md), and decisions in [the ADR index](adr/README.md). A change to one contract updates the other affected documents before implementation drifts.
 
@@ -48,9 +48,9 @@ Current completion merges version-guarded TexLab suggestions with built-ins and 
 
 ## Stage 6 — hardening and release
 
-**Deliver:** Performance tuning, accessibility and localization review, release fixtures, installer and updater pipeline, signed updater artifacts, privacy and license audit, user documentation, and support diagnostics that stay local. Publish through GitHub Releases only after the full gate passes.
+**Deliver:** Performance tuning, accessibility and localization review, release fixtures, an automated GitHub Release pipeline for Windows NSIS and Linux AppImage, signed updater artifacts, privacy and license audit, user documentation, and support diagnostics that stay local. Publish through GitHub Releases only after the full gate passes.
 
-**Exit gate:** Every acceptance case in [product.md](product.md) passes on Windows 10/11 x64. Test cold start, typing, tree, search, 1,000-page PDF behavior, and grammar memory/startup on the 16-GB reference machine. Verify installer/uninstaller, first-run TeX detection, update-signature rejection, offline editing, all bundled-component notices, and absence of document text in update requests.
+**Exit gate:** Every acceptance case in [product.md](product.md) passes on Windows 10/11 x64 and all applicable cases pass on a clean Linux x64 desktop. Test cold start, typing, tree, search, 1,000-page PDF behavior, and grammar memory/startup on the 16-GB reference machine. Record the Windows install/uninstall cycle, the Linux AppImage launch, first-run TeX detection, an update between signed versions on each platform, update-signature rejection, offline editing, all bundled-component notices, and absence of document text in update requests.
 
 ## Test strategy
 

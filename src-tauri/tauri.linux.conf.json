@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["appimage"],
+    "icon": ["icons/icon.png"],
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/open-latex-ide/sidecars/texlab": "../sidecars-cache/linux-x64/prepared/texlab",
+          "/usr/share/open-latex-ide/sidecars/ltex": "../sidecars-cache/linux-x64/prepared/ltex"
+        }
+      }
+    }
+  }
+}

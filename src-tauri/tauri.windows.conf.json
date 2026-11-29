@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../sidecars-cache/prepared/TexLab/texlab.exe": "sidecars/texlab.exe",
+      "../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/": "sidecars/ltex/"
+    },
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "languages": ["English", "German"],
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

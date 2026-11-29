@@ -3892,14 +3892,25 @@
     "version": "7.2.0",
     "pomUrl": "https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/7.2.0/woodstox-core-7.2.0.pom",
     "pomFile": "lib-woodstox-core-7.2.0.jar.pom",
-    "pomSha256": "CDA6451D0231A973352B592FF950E39224BA6BA1A2F35EEAB66511B5C225DFF1",
+    "pomSha256": "24A55F1439060131DFD62943245BFDF79C536AE4372FEF5F9446B8A0121A3945",
     "sourceUrl": "https://repo.maven.apache.org/maven2/com/fasterxml/woodstox/woodstox-core/7.2.0/woodstox-core-7.2.0-sources.jar",
     "sourcesFile": "lib-woodstox-core-7.2.0.jar-sources.jar",
-    "sourcesSha256": "099B6052151ACB6A230EA7989A0166A389405BA56AAE075C9518B82B7CCD65CB",
+    "sourcesSha256": "6539211375439832D7447AE953FC1AD767CDBB1B312FCBDE01FBBA6445C39270",
     "licensePomUrl": null,
     "licensePomFile": null,
     "licensePomSha256": null,
-    "licenses": [],
-    "sourceNotices": []
+    "licenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "sourceNotices": [
+      {
+        "archivePath": "META-INF/LICENSE",
+        "recordPath": "third-party/notices/ltex-maven/lib-woodstox-core-7.2.0.jar/META-INF-LICENSE",
+        "sha256": "D2706A35658D83C27D7D5F357F5BA63877FD8694A3F6AEE48B87036A41118C8A"
+      }
+    ]
   }
 ]

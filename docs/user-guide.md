@@ -1,10 +1,10 @@
 # Open LaTeX IDE user guide
 
-Open LaTeX IDE is a local desktop editor for LaTeX projects. This guide describes the implemented workflows while the Windows release is still being tested. See [review status](review-status.md) for the current evidence and open release gates.
+Open LaTeX IDE is a local desktop editor for LaTeX projects. See [review status](review-status.md) for the current evidence and open release gates.
 
 ## Install and first setup
 
-The intended Windows package is a per-user NSIS installer. A public release is not available until the acceptance and license gates pass. Development builds are described in the [README](../README.md).
+When a public release is available, download the NSIS installer for Windows x64 or the AppImage for Linux x64 from [GitHub Releases](https://github.com/timbornemann/Open-LaTeX-IDE/releases). On Windows, run the per-user installer. On Linux, put the AppImage in a user-writable directory, mark it executable with `chmod +x <file>.AppImage`, and launch it. Development builds are described in the [README](../README.md).
 
 Install a TeX distribution separately. The app detects TeX Live, TinyTeX, and MiKTeX tools on your system. If the app does not find one, open **Settings** and select the distribution's executable folder. The folder should contain `latexmk` and your chosen PDF engine (`pdflatex`, `xelatex`, or `lualatex`). HTML output additionally needs `make4ht`; formatting needs `latexindent`; bibliography projects may need BibTeX or Biber. Use **Detect TeX** in settings to inspect the available tools before building. The current MiKTeX release lists Windows 11 as a prerequisite; Windows 10 support has not been verified.
 
@@ -58,7 +58,7 @@ An invalid `.open-latex-ide/project.json` stays on disk. The project opens in a 
 
 Settings offer German and English UI, system/light/dark appearance, editor density and font size, shortcuts, and validated theme import/export. A theme with incomplete tokens or insufficient contrast is rejected, leaving the current theme intact. Local spelling and grammar support German and English; the personal dictionary is stored in user app data.
 
-Optional update checks request release metadata. They do not send document paths or text. Installation requires a signed package and explicit consent. The app asks you to close other project windows and save or preserve pending work before installation; you can defer an update. Until a release signing public key is embedded, update checks report that updates are not configured.
+Signed release builds check for updates at startup and daily. You can also check in **Settings**. Checks send only requests for release metadata. When a newer version is available, choose **Install update** from the app's notice or Settings when ready. The app checks the signature and asks you to close other project windows and handle pending work before installation. On Linux, the app replaces the AppImage in place and restarts. A development build without the release key needs a one-time installation of a signed package before it can receive in-app updates.
 
 ## Local support diagnostics
 

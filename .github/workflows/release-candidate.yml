@@ -2,6 +2,21 @@ name: Windows release candidate artifacts
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      OLI_UPDATE_PUBKEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
   disposable-installer-lifecycle:
@@ -10,6 +25,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 11.21.0
@@ -38,12 +56,11 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: read
-    env:
-      OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 11.21.0
@@ -55,6 +72,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: r-lib/actions/setup-tinytex@v2
+        if: github.event_name == 'workflow_dispatch'
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
@@ -77,17 +95,15 @@ jobs:
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo clippy --locked --manifest-path crates/latex-services/Cargo.toml --all-targets -- -D warnings
       - name: Required external TeX and LSP matrix
+        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           $tex = (Get-Command pdflatex.exe -ErrorAction Stop).Source
           ./scripts/run-service-integration.ps1 -TexBin (Split-Path -Parent $tex) -InstallTinyTexPackages
       - name: Required isolated MiKTeX, LSP, and package-policy matrix
+        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: ./scripts/run-miktex-ci.ps1
-      - name: Verify release signing is configured
-        shell: pwsh
-        run: |
-          if (-not $env:OLI_UPDATE_PUBKEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Updater signing key pair is required for release candidate artifacts' }
       - name: Prepare pinned sidecars and source obligations
         shell: pwsh
         run: |
@@ -102,8 +118,16 @@ jobs:
           if (-not (Test-Path sidecars-cache/source-bundle/source-bundle-record.json)) { throw 'Source bundle record missing' }
           if (-not (Test-Path third-party/notices/texlab-LICENSE)) { throw 'TexLab GPL notice missing' }
           ./scripts/check-license-bundle.ps1
-      - run: pnpm exec tauri build --bundles nsis --ci --config src-tauri/tauri.release.conf.json
+      - name: Build signed Windows installer
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/build-signed-update.ps1 -Bundle nsis -Version $env:RELEASE_VERSION
       - name: Verify signature and prepare review-only update metadata
+        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           $installer = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*.exe' -File)
@@ -120,6 +144,7 @@ jobs:
           $readback = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
           if ($readback.platforms.'windows-x86_64'.signature -ne $signature) { throw 'Update metadata signature mismatch' }
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-nsis-candidate
           path: |
@@ -127,7 +152,19 @@ jobs:
             src-tauri/target/release/bundle/latest.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'release'
+        with:
+          name: windows-nsis-release
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.exe.sig
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v4
         with:
           name: corresponding-source-candidate
           path: sidecars-cache/source-bundle/**
           if-no-files-found: error
+          compression-level: 0
+          overwrite: true

@@ -1114,14 +1114,18 @@
       "version": "0.4.3",
       "license": "MIT",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "notices": []
+      "notices": [
+        "third-party/notices/cargo/dlopen2_derive-0.4.3/UPSTREAM-LICENSE"
+      ]
     },
     {
       "name": "dlopen2",
       "version": "0.8.2",
       "license": "MIT",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "notices": []
+      "notices": [
+        "third-party/notices/cargo/dlopen2-0.8.2/UPSTREAM-LICENSE"
+      ]
     },
     {
       "name": "dom_query",
@@ -2258,7 +2262,10 @@
       "version": "0.9.0",
       "license": "Apache-2.0 OR MIT",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "notices": []
+      "notices": [
+        "third-party/notices/cargo/libappindicator-sys-0.9.0/UPSTREAM-LICENSE-APACHE",
+        "third-party/notices/cargo/libappindicator-sys-0.9.0/UPSTREAM-LICENSE-MIT"
+      ]
     },
     {
       "name": "libappindicator",
@@ -5441,6 +5448,7 @@
     {
       "name": "TexLab",
       "version": "5.26.0",
+      "platform": "windowsX64",
       "license": "GPL-3.0-or-later",
       "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
       "archiveSha256": "CB028D44C3D2B85D36A2ED52D41A0FF43A341B1F04C500C56C4524C4EB72B316"
@@ -5448,9 +5456,26 @@
     {
       "name": "LTeX+ LS",
       "version": "18.7.0",
+      "platform": "windowsX64",
       "license": "MPL-2.0",
       "source": "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0",
       "archiveSha256": "24819298D9FD0130A4375030BCC6A7ADA83D06CED453F524331DE688904323EC"
+    },
+    {
+      "name": "TexLab",
+      "version": "5.26.0",
+      "platform": "linuxX64",
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
+      "archiveSha256": "8697BD5E479D4584B14B7EED5C320C80EC4E1D91EBEFBB6801E6BF38E9971300"
+    },
+    {
+      "name": "LTeX+ LS",
+      "version": "18.7.0",
+      "platform": "linuxX64",
+      "license": "MPL-2.0",
+      "source": "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0",
+      "archiveSha256": "1E16DF6C578DC76FF97D644445D126BA6FBA5C2E8E174178AB86372652FD7612"
     }
   ]
 }

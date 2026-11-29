@@ -414,7 +414,10 @@ export function SettingsView({
           >
             {t(language, "exportTheme")}
           </Button>
-          <Button onClick={() => void onCheckUpdate()}>
+          <Button
+            disabled={updateStatus === "checking" || updateStatus === "installing"}
+            onClick={() => void onCheckUpdate()}
+          >
             {t(language, "update")}
           </Button>
           {workspaceId && (

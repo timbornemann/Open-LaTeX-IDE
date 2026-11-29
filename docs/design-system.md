@@ -103,6 +103,8 @@ The editor's completion list and information panel use `surface`, `surfaceRaised
 
 The missing-package dialog composes Dialog, Button, and Notice. It first reports that the main document is being checked, then lists each exact resolved package ID from the bounded scan in one review with one **Install all** action. During installation it shows the current package number and count, the current ID, bounded output, and Cancel. A failed or canceled batch returns to a review before retry. Unresolved files and unchecked dependencies receive separate explanations; manual instructions appear when installation is unavailable, disallowed, or failed. The dialog keeps focus and state while a backend command is pending.
 
+A background update check offers an available version through a dismissible, localized shell notice. Its install action uses the same confirmation and installation flow as Settings. The notice leaves focus where the user is working. Settings display availability, progress, and installation errors.
+
 ## Themes
 
 Theme files are declarative JSON, not arbitrary CSS. The public theme contract is versioned:

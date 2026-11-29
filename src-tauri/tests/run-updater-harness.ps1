@@ -22,11 +22,15 @@ try {
   $env:OLI_UPDATER_TEST = '1'
   $env:OLI_TEST_PUBKEY = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
   $env:OLI_TEST_SIGNATURE = (Get-Content -LiteralPath "$payload.sig" -Raw).Trim()
-  $env:CARGO_TARGET_DIR = Join-Path $target 'updater-harness-build'
-  & cargo build --locked --manifest-path src-tauri/Cargo.toml --example updater_harness
+  $cargoTarget = if ($env:CARGO_TARGET_DIR) {
+    [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $repo)
+  } else {
+    $target
+  }
+  & cargo build --locked --manifest-path src-tauri/Cargo.toml --target-dir $cargoTarget --example updater_harness
   if ($LASTEXITCODE -ne 0) { throw 'Updater plugin harness build failed' }
 
-  $exe = Join-Path $env:CARGO_TARGET_DIR 'debug/examples/updater_harness.exe'
+  $exe = Join-Path $cargoTarget 'debug/examples/updater_harness.exe'
   $stdout = Join-Path $run 'stdout.txt'
   $stderr = Join-Path $run 'stderr.txt'
   $process = Start-Process -FilePath $exe -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
@@ -35,7 +39,7 @@ try {
     throw 'Real updater plugin harness timed out'
   }
   $output = Get-Content -LiteralPath $stdout -Raw
-  if ($process.ExitCode -ne 0 -or $output -notmatch 'REAL_UPDATER_VALID_DOWNLOAD; REAL_UPDATER_SIGNATURE_REJECTED; REQUESTS_CONTENT_FREE') {
+  if ($process.ExitCode -ne 0 -or $output -notmatch 'REAL_UPDATER_VALID_DOWNLOAD; REAL_UPDATER_SIGNATURE_REJECTED; REQUESTS_CONTENT_FREE; REAL_UPDATER_VERSION_MISMATCH_REJECTED') {
     $errorText = Get-Content -LiteralPath $stderr -Raw
     throw "Real updater plugin harness failed (exit $($process.ExitCode)): $output $errorText"
   }

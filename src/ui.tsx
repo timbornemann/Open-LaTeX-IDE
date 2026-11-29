@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
   type InputHTMLAttributes,
   type TextareaHTMLAttributes,
   type ReactNode,
@@ -47,7 +48,7 @@ export function IconButton({
   icon,
   label,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   icon: ReactNode;
   label: string;
 }) {

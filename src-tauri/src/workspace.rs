@@ -175,14 +175,16 @@ impl Workspace {
                 return Err(AppError::new("EXTERNAL_CHANGE", actual));
             }
         }
-        let metadata = fs::symlink_metadata(&target)?;
-        if metadata.file_type().is_symlink() {
-            if fs::metadata(&target).is_ok_and(|m| m.is_dir()) {
+        let file_type = fs::symlink_metadata(&target)?.file_type();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTypeExt;
+            if file_type.is_symlink_dir() {
                 fs::remove_dir(&target)?;
-            } else {
-                fs::remove_file(&target)?;
+                return Ok(self.changed());
             }
-        } else if metadata.is_dir() {
+        }
+        if file_type.is_dir() {
             fs::remove_dir_all(&target)?;
         } else {
             fs::remove_file(&target)?;
@@ -878,25 +880,26 @@ mod tests {
             "changed"
         );
     }
+    #[cfg(any(unix, windows))]
     #[test]
     fn internal_root_link_deletion_keeps_root() {
         let root = tempfile::tempdir().unwrap();
+        let alias = root.path().join("alias");
         fs::write(root.path().join("keep.txt"), "keep").unwrap();
         #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(root.path(), root.path().join("alias")).is_ok();
+        std::os::unix::fs::symlink(root.path(), &alias).unwrap();
         #[cfg(windows)]
-        let linked = {
-            junction(&root.path().join("alias"), root.path());
-            true
-        };
-        if linked {
-            let ws = Workspaces::default().open(root.path()).unwrap();
-            ws.delete("alias", None).unwrap();
-            assert_eq!(
-                fs::read_to_string(root.path().join("keep.txt")).unwrap(),
-                "keep"
-            );
-        }
+        junction(&alias, root.path());
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        ws.delete("alias", None).unwrap();
+        assert_eq!(
+            alias.symlink_metadata().unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join("keep.txt")).unwrap(),
+            "keep"
+        );
     }
     #[cfg(windows)]
     #[test]

@@ -1,0 +1,147 @@
+name: Build and attach release installers
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-installers-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: release
+        name: Validate release tag and signing configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: python3 scripts/publish-release-assets.py version
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/release-candidate.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets:
+      OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  linux:
+    needs: version
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 desktop-file-utils
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25.6.1
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - run: python3 scripts/prepare-linux-sidecars.py
+      - run: cargo test --locked --manifest-path crates/latex-services/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Verify Linux dependency notices
+        shell: pwsh
+        run: |
+          ./scripts/prepare-crate-notices.ps1
+          ./scripts/generate-license-inventory.ps1
+          ./scripts/check-license-bundle.ps1 -Target x86_64-unknown-linux-gnu
+      - name: Build signed Linux AppImage
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/build-signed-update.ps1 -Bundle appimage -Version $env:RELEASE_VERSION
+      - name: Verify and inventory the packaged AppImage
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          test "${#images[@]}" -eq 1
+          "${images[0]}" --appimage-extract >/dev/null
+          texlab=squashfs-root/usr/share/open-latex-ide/sidecars/texlab
+          test -x "$texlab"
+          "$texlab" --version
+          env -u JAVA_HOME timeout 30 "$(dirname "$texlab")/ltex/bin/ltex-ls-plus" --version
+          python3 scripts/record-linux-bundle-notices.py squashfs-root sidecars-cache/linux-system-sources "${images[0]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage-release
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage.sig
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-system-sources
+          path: sidecars-cache/linux-system-sources/**
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  attach:
+    needs: [windows, linux]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-nsis-release
+          path: release-staging/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-appimage-release
+          path: release-staging/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: corresponding-source-candidate
+          path: release-staging/source
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-system-sources
+          path: release-staging/source/linux-system
+      - name: Install signature verification tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - name: Attach verified packages, sources and updater feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLI_UPDATE_PUBKEY: ${{ secrets.OLI_UPDATE_PUBKEY }}
+        run: python3 scripts/publish-release-assets.py attach release-staging

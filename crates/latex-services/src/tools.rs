@@ -16,12 +16,14 @@ use std::{
 };
 
 fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(crate::build::native_path(Path::new(program.as_ref())));
+    let command = Command::new(crate::build::native_path(Path::new(program.as_ref())));
     #[cfg(windows)]
-    {
+    let command = {
         use std::os::windows::process::CommandExt;
+        let mut command = command;
         command.creation_flags(0x08000000);
-    }
+        command
+    };
     command
 }
 

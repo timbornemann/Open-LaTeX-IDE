@@ -1,9 +1,28 @@
+param([ValidateSet('x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu')][string]$Target = 'x86_64-pc-windows-msvc')
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'PowerShell 7 or newer is required.' }
 $repo = Split-Path -Parent $PSScriptRoot
 Push-Location $repo
 try {
   $inventory = Get-Content -LiteralPath 'third-party/inventory.generated.json' -Raw | ConvertFrom-Json
+  $metadata = & cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --locked --filter-platform $Target | ConvertFrom-Json
+  if ($LASTEXITCODE -ne 0) { throw "Could not resolve Cargo dependencies for $Target" }
+  $reachable = @{}; foreach ($node in $metadata.resolve.nodes) { $reachable[$node.id] = $true }
+  $errors = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($item in $inventory.javascript) {
+    if (-not $item.license -or -not $item.notices.Count) { $errors.Add("Missing JavaScript license/notice: $($item.name)@$($item.version)"); continue }
+    foreach ($notice in $item.notices) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { $errors.Add("Missing notice file: $notice") } }
+  }
+  foreach ($package in $metadata.packages | Where-Object { $_.source -like 'registry+*' -and $reachable.ContainsKey($_.id) }) {
+    $item = $inventory.rust | Where-Object { $_.name -eq $package.name -and $_.version -eq $package.version } | Select-Object -First 1
+    if (-not $item -or -not $item.notices.Count) { $errors.Add("Missing crate notice for $($Target): $($package.name)@$($package.version)"); continue }
+    foreach ($notice in $item.notices) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { $errors.Add("Missing notice file: $notice") } }
+  }
+  if ($Target -eq 'x86_64-unknown-linux-gnu') {
+    if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ -ErrorAction Continue }; throw "Linux dependency notice check failed with $($errors.Count) unresolved items" }
+    Write-Output 'Linux JavaScript and Cargo notices verified'
+    return
+  }
   $jarRecord = Get-Content -LiteralPath 'third-party/ltex-bundled-files.generated.json' -Raw | ConvertFrom-Json
   & (Join-Path $PSScriptRoot 'verify-license-texts.ps1') | Out-Null
   & (Join-Path $PSScriptRoot 'record-ltex-maven-sources.ps1') -Verify | Out-Null
@@ -19,19 +38,6 @@ try {
   $curated = Get-Content -LiteralPath 'third-party/ltex-curated-runtime.json' -Raw | ConvertFrom-Json
   $excludedJars = @($curated.excluded | ForEach-Object path)
   $sourceRecord = if (Test-Path -LiteralPath 'sidecars-cache/source-bundle/source-bundle-record.json' -PathType Leaf) { Get-Content -LiteralPath 'sidecars-cache/source-bundle/source-bundle-record.json' -Raw | ConvertFrom-Json } else { $null }
-  $metadata = & cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
-  if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Windows Cargo dependencies' }
-  $reachable = @{}; foreach ($node in $metadata.resolve.nodes) { $reachable[$node.id] = $true }
-  $errors = New-Object 'System.Collections.Generic.List[string]'
-  foreach ($item in $inventory.javascript) {
-    if (-not $item.license -or -not $item.notices.Count) { $errors.Add("Missing JavaScript license/notice: $($item.name)@$($item.version)"); continue }
-    foreach ($notice in $item.notices) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { $errors.Add("Missing notice file: $notice") } }
-  }
-  foreach ($package in $metadata.packages | Where-Object { $_.source -like 'registry+*' -and $reachable.ContainsKey($_.id) }) {
-    $item = $inventory.rust | Where-Object { $_.name -eq $package.name -and $_.version -eq $package.version } | Select-Object -First 1
-    if (-not $item -or -not $item.notices.Count) { $errors.Add("Missing Windows crate notice: $($package.name)@$($package.version)"); continue }
-    foreach ($notice in $item.notices) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { $errors.Add("Missing notice file: $notice") } }
-  }
   $byPath = @{}; foreach ($jar in $jarRecord | Where-Object type -eq 'jar_binary') { $byPath[$jar.path] = $jar }
   if ($jarAudit.Count -ne $byPath.Count) { $errors.Add("JAR audit count $($jarAudit.Count) does not match runtime $($byPath.Count)") }
   foreach ($audit in $jarAudit | Where-Object { $_.jarPath -notin $excludedJars }) {
