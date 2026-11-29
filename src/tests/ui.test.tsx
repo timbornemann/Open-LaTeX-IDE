@@ -26,6 +26,24 @@ describe("shared interaction primitives", () => {
     expect(input).toHaveValue("research");
   });
 
+  it("keeps the dialog's disclosure reachable and excludes its collapsed fields from focus wrapping", () => {
+    render(
+      <Dialog title="Settings" onClose={() => {}}>
+        <details>
+          <summary>Advanced</summary>
+          <input aria-label="Installation path" />
+        </details>
+      </Dialog>,
+    );
+    const summary = screen.getByText("Advanced");
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(summary).toHaveFocus();
+    fireEvent.keyDown(summary, { key: "Tab" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(summary).toHaveFocus();
+  });
+
   it("switches tabs with arrow keys", () => {
     function Example() {
       const [selected, setSelected] = useState("a");

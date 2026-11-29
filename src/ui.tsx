@@ -152,11 +152,12 @@ function setInert(element: HTMLElement, inert: boolean) {
 function visibleFocusable(dialog: HTMLElement): HTMLElement[] {
   return [
     ...dialog.querySelectorAll<HTMLElement>(
-      'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])',
+      "button, input, select, textarea, a[href], details > summary:first-of-type, [tabindex]",
     ),
   ].filter((candidate) => {
     if (
       candidate.matches(":disabled") ||
+      Number(candidate.getAttribute("tabindex")) < 0 ||
       candidate.getAttribute("aria-disabled") === "true"
     )
       return false;
@@ -168,7 +169,9 @@ function visibleFocusable(dialog: HTMLElement): HTMLElement[] {
       if (
         node.hidden ||
         node.hasAttribute("inert") ||
-        node.getAttribute("aria-hidden") === "true"
+        node.getAttribute("aria-hidden") === "true" ||
+        (node instanceof HTMLDetailsElement && !node.open &&
+          !node.querySelector(":scope > summary")?.contains(candidate))
       )
         return false;
       const style = getComputedStyle(node);
@@ -213,12 +216,14 @@ export function Dialog({
   onClose,
   actions,
   dismissible = true,
+  className,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   actions?: ReactNode;
   dismissible?: boolean;
+  className?: string;
 }) {
   const localized = useLocalized();
   const ref = useRef<HTMLDivElement>(null);
@@ -296,7 +301,7 @@ export function Dialog({
         tabIndex={-1}
         aria-modal="true"
         aria-label={title}
-        className="dialog"
+        className={className ? "dialog " + className : "dialog"}
       >
         <header>
           <h2>{title}</h2>
@@ -311,25 +316,30 @@ export function Dialog({
     document.body,
   );
 }
-export function Tabs({
+export function Tabs<Id extends string>({
   items,
   selected,
   onSelect,
   onClose,
   onDragStart,
   label,
+  orientation = "horizontal",
+  idPrefix,
 }: {
   items: {
-    id: string;
+    id: Id;
     label: string;
     accessibleLabel?: string;
     dirty?: boolean;
+    icon?: ReactNode;
   }[];
-  selected: string;
-  onSelect: (id: string) => void;
-  onClose?: (id: string) => void;
-  onDragStart?: (id: string, event: React.DragEvent<HTMLButtonElement>) => void;
+  selected: Id;
+  onSelect: (id: Id) => void;
+  onClose?: (id: Id) => void;
+  onDragStart?: (id: Id, event: React.DragEvent<HTMLButtonElement>) => void;
   label?: string;
+  orientation?: "horizontal" | "vertical";
+  idPrefix?: string;
 }) {
   const localized = useLocalized();
   return (
@@ -337,13 +347,16 @@ export function Tabs({
       className="tabs"
       role="tablist"
       aria-label={label}
+      aria-orientation={orientation}
       onKeyDown={(event) => {
         if (!items.length) return;
         const index = items.findIndex((item) => item.id === selected);
+        const advance = orientation === "vertical" ? "ArrowDown" : "ArrowRight";
+        const retreat = orientation === "vertical" ? "ArrowUp" : "ArrowLeft";
         const next =
-          event.key === "ArrowRight"
+          event.key === advance
             ? (index + 1) % items.length
-            : event.key === "ArrowLeft"
+            : event.key === retreat
               ? (index - 1 + items.length) % items.length
               : event.key === "Home"
                 ? 0
@@ -362,7 +375,10 @@ export function Tabs({
       {items.map((item) => (
         <div className="tab-wrap" key={item.id}>
           <button
+            type="button"
             role="tab"
+            id={idPrefix ? idPrefix + "-" + item.id : undefined}
+            aria-controls={idPrefix ? idPrefix + "-" + item.id + "-panel" : undefined}
             aria-label={`${item.accessibleLabel ?? item.label}${item.dirty ? ` · ${localized("modified")}` : ""}`}
             title={item.accessibleLabel ?? item.label}
             tabIndex={selected === item.id ? 0 : -1}
@@ -372,6 +388,7 @@ export function Tabs({
             onDragStart={(event) => onDragStart?.(item.id, event)}
             onClick={() => onSelect(item.id)}
           >
+            {item.icon && <span aria-hidden="true" className="tab-icon">{item.icon}</span>}
             {item.label}
             {item.dirty && (
               <span aria-label={localized("modified")} className="dirty-dot">

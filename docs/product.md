@@ -50,6 +50,7 @@ The app manages **one folder per window**. Different projects can have separate 
 
 ### Customize and update
 
+- Open Settings and choose a category for the controls you need. Personal preferences are available from the welcome screen and from a project. Project configuration and trust controls require an open project.
 - Offer light, dark, and system appearance with a graphite default accent. Import and export validated token-based UI and syntax themes. Provide DE/EN UI localization.
 - Check for version metadata at startup and daily without transmitting document content or telemetry. Offer newer signed packages in the app and install only after confirmation.
 - Distribute a per-user Windows x64 NSIS installer and a Linux x64 AppImage through GitHub Releases. Publishing a stable release starts builds for both platforms and attaches the signed packages and update metadata to that release. Install TeX separately. TexLab and the offline grammar component are bundled.

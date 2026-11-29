@@ -14,7 +14,7 @@ The technical contracts are in [architecture.md](architecture.md), visual contra
 
 ## Stage 1 — app shell and shared UI
 
-**Deliver:** Tauri 2/Rust backend, React/TypeScript frontend, strict type checking, typed command bridge, DE/EN localization, settings storage, token engine, theme import/export validation, shared component library, and a component catalog. Add the window shell, rail, splitters, tabs, command palette, status bar, and settings view. The app opens with placeholder content; no TeX build is claimed.
+**Deliver:** Tauri 2/Rust backend, React/TypeScript frontend, strict type checking, typed command bridge, DE/EN localization, settings storage, token engine, theme import/export validation, shared component library, and a component catalog. Add the window shell, rail, splitters, tabs, command palette, status bar, and a settings dialog with category navigation. The app opens with placeholder content; no TeX build is claimed.
 
 **Exit gate:** The shell runs on Windows 10/11 x64; light/dark/system and imported themes switch safely; all shared components show their states and are keyboard-operable; 200% zoom and reduced motion work. An invalid theme keeps the active theme. Build and test commands are documented in README when they first exist.
 
@@ -59,7 +59,7 @@ Current completion merges version-guarded TexLab suggestions with built-ins and 
 | Layer | Examples | First required |
 | --- | --- | --- |
 | Unit | Project-schema validation, path containment, root detection, recipe parsing, build coalescing, theme contrast, citation-key collision | Stages 1–3 |
-| Component | Shared states, focus behavior, panel resizing, DE/EN expansion, theme fallback | Stage 1 |
+| Component | Shared states, focus behavior, panel resizing, settings navigation, DE/EN expansion, theme fallback | Stage 1 |
 | Integration | Atomic save/conflict, MiKTeX/TeX Live adapters, LSP restart, continuous PDF scrolling and SyncTeX mapping across pages, make4ht assets, Zotero local API, assistant transaction | Stages 2–5 |
 | End to end | Create/open/write/build/preview/export; missing package; failed build; untrusted recipe; offline Zotero; signed update | Stages 3–6 |
 | Performance | 5,000-file tree, 10,000-entry bibliography, 1,000-page PDF, cold start and typing on the reference machine | Stages 2–6 |

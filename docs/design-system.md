@@ -83,7 +83,7 @@ The top bar includes an application-themed **File/Datei** menu at its left edge 
 
 The status bar shows only actionable state: main document, TeX engine, build progress/result, SyncTeX availability, cursor position, and document language. Errors link to the Problems panel. The terminal never opens automatically.
 
-The status bar shows the effective PDF engine. Settings offers automatic selection from the main document and explicit built-in choices.
+The status bar shows the effective PDF engine and opens the Project settings page. That page offers automatic selection from the main document and explicit built-in choices.
 
 ## Component contract
 
@@ -98,6 +98,8 @@ Every component documents appearance, keyboard behavior, accessible name, loadin
 Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `disabled`, `busy`, `error`, `empty`, `dirty`, and `stale`. A stale preview shows a visible but quiet marker and retains its last successful content. A dirty tab has a shape marker and accessible label. A busy build reports progress in text as well as animation. Dialogs have predictable initial focus, Escape handling, and focus restoration.
 
 Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
+
+Settings uses the shared dialog and form controls. The category sidebar marks the selected page and stays within reach as the page content scrolls. Use visible page headings and group related controls. Show a timing field only for the preview mode it applies to and keep advanced build-profile controls in a disclosure. Make category selection operable by keyboard and keep both navigation and controls within reach at high zoom. Show a localized empty state on the Project page when no project is open.
 
 Problems uses shared fields, selects, and buttons. Severity has a written label. Each entry wraps its message and shows the reporting tool and available position. A workspace file can be opened from the entry, while a toolchain file is a display location. Search, severity and source filters, and sorting apply to the visible list. The copy actions include the message and its context for one entry or the current list.
 

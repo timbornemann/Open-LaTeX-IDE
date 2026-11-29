@@ -6,7 +6,7 @@ Open LaTeX IDE is a local desktop editor for LaTeX projects. See [review status]
 
 When a public release is available, download the NSIS installer for Windows x64 or the AppImage for Linux x64 from [GitHub Releases](https://github.com/timbornemann/Open-LaTeX-IDE/releases). On Windows, run the per-user installer. On Linux, put the AppImage in a user-writable directory, mark it executable with `chmod +x <file>.AppImage`, and launch it. Development builds are described in the [README](../README.md).
 
-Install a TeX distribution separately. The app detects TeX Live, TinyTeX, and MiKTeX tools on your system. If the app does not find one, open **Settings** and select the distribution's executable folder. The folder should contain `latexmk` and your chosen PDF engine (`pdflatex`, `xelatex`, or `lualatex`). HTML output additionally needs `make4ht`; formatting needs `latexindent`; bibliography projects may need BibTeX or Biber. Use **Detect TeX** in settings to inspect the available tools before building. The current MiKTeX release lists Windows 11 as a prerequisite; Windows 10 support has not been verified.
+Install a TeX distribution separately. The app detects TeX Live, TinyTeX, and MiKTeX tools on your system. If the app does not find one, enter the distribution's executable folder under **Settings → Build & preview → TeX installation path**. The folder should contain `latexmk` and your chosen PDF engine (`pdflatex`, `xelatex`, or `lualatex`). HTML output additionally needs `make4ht`; formatting needs `latexindent`; bibliography projects may need BibTeX or Biber. The current MiKTeX release lists Windows 11 as a prerequisite; Windows 10 support has not been verified.
 
 MiKTeX's `latexmk` also needs a Perl runtime available to the app process. If **Build PDF** reports `MIKTEX_PERL_MISSING`, install Perl (for example, Strawberry Perl) or add the folder containing an existing `perl.exe` to your Windows user or machine `PATH`, then retry. For built-in MiKTeX PDF builds, the app can find a registered Perl directory even when its launcher inherited an older `PATH`; no app restart is needed for that registered change. A temporary, process-only `PATH` change still requires launching the IDE from that updated environment. TeX Live and TinyTeX may include a private Perl runtime for their own tools, but that does not automatically make it available to MiKTeX. Detecting `latexmk.exe` alone does not verify its script engine.
 
@@ -14,7 +14,7 @@ TexLab and LTeX+ are bundled with the planned app package for source completion 
 
 ## Start a project
 
-The app normally restores your last used project. Turn off **Restore last project on startup** in Settings if you prefer the welcome screen. A project folder passed as `--open <folder>` takes priority over restoration. If the saved restoration folder is unavailable, the app shows the welcome screen and explains how to choose another location.
+The app normally restores your last used project. Turn off **Restore last project at startup** under **Settings → General** if you prefer the welcome screen. A project folder passed as `--open <folder>` takes priority over restoration. If the saved restoration folder is unavailable, the app shows the welcome screen and explains how to choose another location.
 
 Use **File/Datei** > **Open project folder** to keep an existing folder as it is, or **New project** to create an empty project or a local article, report, or thesis template. **Open project folder** switches the current window to the chosen project; **Open project folder in new window** keeps this project window open. Each folder has one app window, so opening the same folder again focuses its existing window. **Recent projects** lists up to ten folders. The File menu also offers New file, Open file, Save, Save all, Close file, Close project, Settings, and Close window. You can open it with F10 or Alt+F in English / Alt+D in German, then use arrow keys and Enter; Escape closes it.
 
@@ -30,9 +30,9 @@ Select **Outline/Gliederung** in the activity rail to see the active file's sect
 
 Type a backslash in a LaTeX source file to see command suggestions, including recognized commands from connected project files and unsaved open buffers. Complete an environment name after `\begin{` or `\end{`. Suggestions show a known signature and source file; optional arguments are left out so their defaults apply. After inserting a snippet, use Tab and Shift+Tab to move between fields, or Escape to leave the snippet. Existing arguments are kept. A partial scan is marked in the suggestion details; dynamic includes and complex macro definitions may be missed or may insert only a name. Reference and citation suggestions continue to come from TexLab. Completion does not save or build the project.
 
-Auto-save is on by default. The default preview mode builds after 1.2 seconds without typing. Settings also offer build on save, a timed interval, or manual-only builds. When auto-save is off, unsaved editor text is not compiled silently. Use the PDF or HTML build action to build manually at any time.
+Auto-save is on by default. The default preview mode builds after 1.2 seconds without typing. **Settings → Build & preview** also offers build on save, a timed interval, and manual-only builds. When auto-save is off, unsaved editor text is not compiled silently. Use the PDF or HTML build action to build manually at any time.
 
-Under **Settings → PDF engine**, **Automatic from main document** reads the saved main file's header. For example, put `% !TeX program = lualatex` above `\documentclass` to select LuaLaTeX. The other supported values are `xelatex` and `pdflatex`. The status bar shows the chosen engine. Select a specific engine in Settings to override the directive for the project.
+Under **Settings → Project → PDF engine**, **Automatic from main document** reads the saved main file's header. For example, put `% !TeX program = lualatex` above `\documentclass` to select LuaLaTeX. The other supported values are `xelatex` and `pdflatex`. Select the current engine in the status bar to open the Project settings page. Choose a specific engine in the PDF engine field to override the directive for the project.
 
 Scroll through the PDF pages in one continuous view. The page number follows your reading position. Use the page field or arrow buttons to jump to a page, or use search to jump to a matching page. Zoom, text selection, export, opening in an external viewer, and a Windows print request through the registered PDF application are available. When the same PDF rebuilds, the preview keeps the reading position where possible.
 
@@ -46,13 +46,13 @@ In **Problems**, read the full message, its severity, the reporting tool, and th
 
 ## Trust and missing packages
 
-Opening a project does not grant its scripts permission to run. Custom build profiles, shell escape, executable `.latexmkrc`, project `.mk4`, and discovered `.make4ht` scripts require a review and a content-bound trust decision. Review the displayed recipe and script text before granting trust. Editing an approved recipe changes its fingerprint and prompts again. Revoking project trust removes the recorded approvals for that folder.
+Opening a project does not grant its scripts permission to run. Custom build profiles, shell escape, executable `.latexmkrc`, project `.mk4`, and discovered `.make4ht` scripts require a review and a content-bound trust decision. Review the displayed recipe and script text before granting trust. Editing an approved recipe changes its fingerprint and prompts again. Expand **Custom build profiles** under **Settings → Project** to manage profiles. Use **Revoke trust** on the same page to remove recorded approvals for that folder.
 
-When TeX reports a missing package, the app runs a bounded check of the selected main document and its statically referenced project files, then lists the exact package IDs it can resolve in that pass. The default policy asks once before installing that list with **Install all**. Settings also offer automatic installation with per-package progress, or never install. You can cancel a running batch; a failure stops later packages and returns to a review before retrying. The app starts one new build only after the full batch succeeds. Unchecked dependencies may reveal more missing packages in a later build and prompt another batch. The selected distribution handles downloads and permission requirements. Unresolved files, unsupported installation, the never-install policy, and failures show manual guidance; the last successful preview remains available.
+When TeX reports a missing package, the app runs a bounded check of the selected main document and its statically referenced project files, then lists the exact package IDs it can resolve in that pass. The default policy asks once before installing that list with **Install all**. **Settings → Build & preview → Missing packages** also offers automatic installation with per-package progress, or never install. You can cancel a running batch; a failure stops later packages and returns to a review before retrying. The app starts one new build only after the full batch succeeds. Unchecked dependencies may reveal more missing packages in a later build and prompt another batch. The selected distribution handles downloads and permission requirements. Unresolved files, unsupported installation, the never-install policy, and failures show manual guidance; the last successful preview remains available.
 
 ## Bibliography and research tools
 
-Edit `.bib` files directly and choose a primary bibliography in project settings when useful. The citation browser can query a running Zotero desktop instance through its enabled local API. Zotero must be open and permit local API access. The app reads Zotero items locally; it does not write back to Zotero or require a Zotero cloud account. Preview the proposed BibTeX entry and citation before accepting it. If a key already exists, choose whether to reuse it or enter a new key. If Zotero is unavailable, continue editing the `.bib` file in the project.
+Edit `.bib` files directly and choose a primary bibliography under **Settings → Project** when useful. The citation browser can query a running Zotero desktop instance through its enabled local API. Zotero must be open and permit local API access. The app reads Zotero items locally; it does not write back to Zotero or require a Zotero cloud account. Preview the proposed BibTeX entry and citation before accepting it. If a key already exists, choose whether to reuse it or enter a new key. If Zotero is unavailable, continue editing the `.bib` file in the project.
 
 Index, glossary, and nomenclature assistants propose source and build-recipe edits as a diff. Apply only the edits you want. A proposed `.latexmkrc` change is executable configuration, so a later build still needs a fresh trust review.
 
@@ -62,14 +62,27 @@ Clean open buffers reload when their disk file changes. If you have unsaved chan
 
 An invalid `.open-latex-ide/project.json` stays on disk. The project opens in a repair state with builds disabled; use the repair editor to correct the JSON. The app validates the result before writing and retains unknown fields when supported.
 
-## Themes, language, and updates
+## Settings and updates
 
-Settings offer German and English UI, system/light/dark appearance, editor density and font size, shortcuts, and validated theme import/export. A theme with incomplete tokens or insufficient contrast is rejected, leaving the current theme intact. Local spelling and grammar support German and English; the personal dictionary is stored in user app data.
+Open **Settings** from the top bar or the File menu and choose a page in the sidebar.
 
-Signed release builds check for updates at startup and daily. You can also check in **Settings**. Checks send only requests for release metadata. When a newer version is available, choose **Install update** from the app's notice or Settings when ready. The app checks the signature and asks you to close other project windows and handle pending work before installation. On Linux, the app replaces the AppImage in place and restarts. A development build without the release key needs a one-time installation of a signed package before it can receive in-app updates.
+| Page | Controls |
+| --- | --- |
+| General | Interface language and startup behavior |
+| Appearance | System, light, or dark mode, display density, and theme import/export |
+| Editor | Font size, auto-save, and formatting on save |
+| Build & preview | Preview timing, missing-package policy, and TeX installation path |
+| Project | PDF engine, bibliography, document language, custom build profiles, and trust for the open project |
+| Keyboard shortcuts | Edit, clear, or reset a shortcut |
+| Dictionary | Manage personal words for German and English |
+| Updates | Check for, download, and install signed releases |
 
-## Local support diagnostics
+Theme imports validate their tokens and contrast before activation. The personal dictionary is stored in user app data.
 
-Use **Support diagnostics** in Settings when troubleshooting. The report contains app/tool status and bounded error details, and omits document text. Review it before sharing it. For build problems, check the selected TeX path, whether `latexmk` or `make4ht` is present, and the build log. For grammar or completion problems, use the language-service restart action and inspect its status. For failed package installation, check the distribution's permissions and package policy. A missing Zotero connection does not prevent normal bibliography editing.
+Signed release builds check for updates at startup and daily. You can also check under **Settings → Updates**. Checks send only requests for release metadata. When a newer version is available, choose **Install update** from the app's notice or the Updates page. The app checks the signature and asks you to close other project windows and handle pending work before installation. On Linux, the app replaces the AppImage in place and restarts. A development build without the release key needs a one-time installation of a signed package before it can receive in-app updates.
+
+## Troubleshooting
+
+For build problems, check the build log and the TeX installation path under **Settings → Build & preview**. Verify your distribution has `latexmk` for PDF builds and `make4ht` for HTML builds. For grammar or completion problems, use the language-service restart action and inspect its status. For failed package installation, check the distribution's permissions and the package policy in **Build & preview**. A missing Zotero connection does not prevent normal bibliography editing.
 
 Open a project under a writable local folder. If Windows denies access, the app reports the file operation error; move the project or adjust its permissions rather than running the editor with broad administrator privileges.

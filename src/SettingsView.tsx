@@ -1,25 +1,47 @@
+import { BookOpen, Download, FolderCog, Keyboard, Monitor, PenLine, Settings2, Terminal } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { api, type DictionaryLanguage, type PdfEngine, type PdfEngineResolution, type ProjectConfig, type UserSettings } from "./bridge";
 import { displayAppError } from "./errorMessages";
-import { useEffect, useState } from "react";
-import {
-  api,
-  type DictionaryLanguage,
-  type PdfEngine,
-  type PdfEngineResolution,
-  type ProjectConfig,
-  type UserSettings,
-} from "./bridge";
-import { t } from "./i18n";
-import type { Theme } from "./theme";
-import { Button, Dialog, Notice, Select, TextField, Toggle } from "./ui";
-import { ProfileSettings } from "./ProfileSettings";
+import { t, type Key } from "./i18n";
+import { defaultKeybindings, shortcutFromEvent, type KeybindingAction } from "./keybindings";
 import { pdfEngineLabels, usesAutomaticPdfEngine } from "./pdfEngine";
-import {
-  defaultKeybindings,
-  shortcutFromEvent,
-  type KeybindingAction,
-} from "./keybindings";
+import { ProfileSettings } from "./ProfileSettings";
+import type { Theme } from "./theme";
+import { Button, Dialog, Notice, Select, Tabs, TextField, Toggle } from "./ui";
+
+const sections = [
+  { id: "general", label: "settingsGeneral", icon: Settings2 },
+  { id: "appearance", label: "appearance", icon: Monitor },
+  { id: "editor", label: "settingsEditor", icon: PenLine },
+  { id: "build", label: "settingsBuild", icon: Terminal },
+  { id: "project", label: "settingsProject", icon: FolderCog },
+  { id: "shortcuts", label: "shortcut", icon: Keyboard },
+  { id: "dictionary", label: "settingsDictionary", icon: BookOpen },
+  { id: "updates", label: "settingsUpdates", icon: Download },
+] as const satisfies readonly { id: string; label: Key; icon: typeof Settings2 }[];
+
+export type SettingsPage = (typeof sections)[number]["id"];
+
+const documentLanguages: { value: DictionaryLanguage; label: string }[] = [
+  { value: "en-US", label: "English (US)" },
+  { value: "en-GB", label: "English (UK)" },
+  { value: "de-DE", label: "Deutsch (Deutschland)" },
+  { value: "de-AT", label: "Deutsch (Österreich)" },
+  { value: "de-CH", label: "Deutsch (Schweiz)" },
+];
+const shortcutActions = Object.keys(defaultKeybindings) as KeybindingAction[];
+
+function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="settings-group">
+      <h4>{title}</h4>
+      {children}
+    </section>
+  );
+}
 
 export function SettingsView({
+  initialPage = "general",
   settings,
   theme,
   projectConfig,
@@ -34,247 +56,268 @@ export function SettingsView({
   onSettings,
   onProjectConfig,
   onTheme,
-  report,
 }: {
+  initialPage?: SettingsPage;
   settings: UserSettings;
   theme: Theme;
   projectConfig?: ProjectConfig;
   pdfEngineResolution?: PdfEngineResolution | null;
   workspaceId?: string;
   updateInfo: { available: boolean; version?: string; notes?: string } | null;
-  updateStatus:
-    | "checking"
-    | "ready"
-    | "offline"
-    | "unconfigured"
-    | "installing"
-    | "installed";
-  updateProgress: {
-    downloadedBytes: number;
-    totalBytes?: number;
-    downloaded?: boolean;
-  } | null;
+  updateStatus: "checking" | "ready" | "offline" | "unconfigured" | "installing" | "installed";
+  updateProgress: { downloadedBytes: number; totalBytes?: number; downloaded?: boolean } | null;
   onCheckUpdate: () => Promise<void>;
   onInstallUpdate: (version: string) => Promise<void>;
   onClose: () => void;
   onSettings: (next: UserSettings) => Promise<void>;
   onProjectConfig: (next: ProjectConfig) => Promise<void>;
   onTheme: (theme: Theme) => void;
-  report: (text: string) => void;
 }) {
   const language = settings.language;
+  const text = (key: Key) => t(language, key);
+  const idPrefix = useId();
+  const [page, setPage] = useState<SettingsPage>(initialPage);
+  const [feedback, setFeedback] = useState<Partial<Record<SettingsPage, {
+    kind: "error" | "success";
+    message: string;
+  }>>>({});
   const [idleMs, setIdleMs] = useState(String(settings.previewIdleMs));
-  const [intervalSeconds, setIntervalSeconds] = useState(
-    String(settings.previewIntervalSeconds),
-  );
+  const [intervalSeconds, setIntervalSeconds] = useState(String(settings.previewIntervalSeconds));
   const [texPath, setTexPath] = useState(settings.texBinPath ?? "");
-  const [bibliography, setBibliography] = useState(
-    projectConfig?.bibliographyFile ?? "",
-  );
-  const [dictionaryLanguage, setDictionaryLanguage] =
-    useState<DictionaryLanguage>("en-US");
+  const [bibliography, setBibliography] = useState(projectConfig?.bibliographyFile ?? "");
+  const [dictionaryLanguage, setDictionaryLanguage] = useState<DictionaryLanguage>("en-US");
   const [dictionaryWord, setDictionaryWord] = useState("");
   const [texAvailable, setTexAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => setIdleMs(String(settings.previewIdleMs)), [settings.previewIdleMs]);
+  useEffect(() => setIntervalSeconds(String(settings.previewIntervalSeconds)), [settings.previewIntervalSeconds]);
+  useEffect(() => setTexPath(settings.texBinPath ?? ""), [settings.texBinPath]);
+  useEffect(() => setBibliography(projectConfig?.bibliographyFile ?? ""), [workspaceId, projectConfig?.bibliographyFile]);
   useEffect(() => {
-    void api
-      .detectTex()
-      .then((result) =>
-        setTexAvailable(!!result.selected || result.installations.length > 0),
-      )
-      .catch(() => setTexAvailable(false));
-  }, []);
-  const saveNumber = (
+    if (page !== "build") return;
+    let active = true;
+    void api.detectTex()
+      .then((result) => {
+        if (active) setTexAvailable(!!result.selected || result.installations.length > 0);
+      })
+      .catch(() => { if (active) setTexAvailable(false); });
+    return () => { active = false; };
+  }, [page, settings.texBinPath]);
+
+  function showFeedback(section: SettingsPage, message: string, kind: "error" | "success" = "error") {
+    setFeedback((previous) => ({ ...previous, [section]: { message, kind } }));
+  }
+  function clearFeedback(section: SettingsPage) {
+    setFeedback((previous) => previous[section] ? { ...previous, [section]: undefined } : previous);
+  }
+  function changeSetting<K extends keyof UserSettings>(field: K, value: UserSettings[K]) {
+    if (value !== settings[field]) void onSettings({ ...settings, [field]: value });
+  }
+  function saveTiming(
     value: string,
     min: number,
     max: number,
     field: "previewIdleMs" | "previewIntervalSeconds",
-  ) => {
+    reset: (value: string) => void,
+  ) {
     const parsed = Number(value);
     if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-      report(`${t(language, "error")}: ${min}–${max}`);
-      field === "previewIdleMs"
-        ? setIdleMs(String(settings.previewIdleMs))
-        : setIntervalSeconds(String(settings.previewIntervalSeconds));
+      showFeedback("build", text("settingsTimingRange").replace("{min}", String(min)).replace("{max}", String(max)));
+      reset(String(settings[field]));
       return;
     }
-    void onSettings({ ...settings, [field]: parsed });
-  };
-  const importTheme = async () => {
+    clearFeedback("build");
+    reset(String(parsed));
+    changeSetting(field, parsed);
+  }
+  async function importTheme() {
+    clearFeedback("appearance");
     try {
       const imported = await api.importTheme();
       if (imported) onTheme(imported.theme);
     } catch (error) {
-      report(displayAppError(error, language, "themeInvalid"));
+      showFeedback("appearance", displayAppError(error, language, "themeInvalid"));
     }
-  };
-  const bind = (action: KeybindingAction, value: string) => {
-    const duplicate = !!value && (
-      Object.keys(defaultKeybindings) as KeybindingAction[]
-    ).some(
-      (other) =>
-        other !== action &&
-        (
-          settings.keybindings[other] ?? defaultKeybindings[other]
-        ).toLowerCase() === value.toLowerCase(),
+  }
+  function bind(action: KeybindingAction, value: string) {
+    const duplicate = shortcutActions.some((other) =>
+      other !== action &&
+      (settings.keybindings[other] ?? defaultKeybindings[other]).toLowerCase() === value.toLowerCase(),
     );
     if (duplicate) {
-      report(t(language, "shortcutConflict"));
+      showFeedback("shortcuts", text("shortcutConflict"));
       return;
     }
-    void onSettings({
-      ...settings,
-      keybindings: { ...settings.keybindings, [action]: value },
-    });
-  };
+    clearFeedback("shortcuts");
+    changeSetting("keybindings", { ...settings.keybindings, [action]: value });
+  }
+  async function revokeTrust(id: string) {
+    clearFeedback("project");
+    try {
+      await api.revokeTrust(id);
+      showFeedback("project", text("settingsTrustRevoked"), "success");
+    } catch (error) {
+      showFeedback("project", displayAppError(error, language, "operationFailed"));
+    }
+  }
+
   const dictionary = settings.personalDictionary[dictionaryLanguage] ?? [];
-  const addWord = () => {
-    const word = dictionaryWord.trim();
-    if (!word || word.length > 100 || dictionary.includes(word)) return;
-    void onSettings({
-      ...settings,
-      personalDictionary: {
-        ...settings.personalDictionary,
-        [dictionaryLanguage]: [...dictionary, word],
-      },
-    });
-    setDictionaryWord("");
-  };
-  return (
-    <Dialog title={t(language, "settings")} onClose={onClose}>
-      <div className="settings-grid">
+  const word = dictionaryWord.trim();
+  const canAddWord = word.length > 0 && word.length <= 100 && !dictionary.includes(word);
+  const updateVersion = updateInfo?.available ? updateInfo.version : undefined;
+  const progress = updateProgress?.totalBytes
+    ? Math.min(100, Math.round((updateProgress.downloadedBytes / updateProgress.totalBytes) * 100))
+    : undefined;
+  const updateMessage = {
+    checking: text("loading"),
+    offline: text("updateOffline"),
+    unconfigured: text("updateUnconfigured"),
+    installing: text("updateInstalling") + (progress !== undefined ? " " + progress + "%" : ""),
+    installed: text("updateInstalled"),
+    ready: updateVersion ? text("updateAvailable") + " " + updateVersion : text("noUpdate"),
+  }[updateStatus];
+  const pages: Record<SettingsPage, ReactNode> = {
+    general: (
+      <div className="settings-fields">
         <Select
-          label={t(language, "language")}
+          label={text("language")}
           value={settings.language}
-          options={[
-            { value: "en", label: "English" },
-            { value: "de", label: "Deutsch" },
-          ]}
-          onChange={(value) =>
-            void onSettings({ ...settings, language: value })
-          }
-        />
-        <Select
-          label={t(language, "appearance")}
-          value={settings.appearance}
-          options={(["system", "light", "dark"] as const).map((value) => ({
-            value,
-            label: t(language, value),
-          }))}
-          onChange={(value) =>
-            void onSettings({ ...settings, appearance: value })
-          }
-        />
-        <Select
-          label={t(language, "editorFontSize")}
-          value={String(settings.editorFontSize)}
-          options={Array.from({ length: 14 }, (_, index) => ({
-            value: String(index + 11),
-            label: `${index + 11} px`,
-          }))}
-          onChange={(value) =>
-            void onSettings({ ...settings, editorFontSize: Number(value) })
-          }
-        />
-        <Select
-          label={t(language, "density")}
-          value={settings.density}
-          options={[
-            { value: "comfortable", label: t(language, "comfortable") },
-            { value: "compact", label: t(language, "compact") },
-          ]}
-          onChange={(value) => void onSettings({ ...settings, density: value })}
+          options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]}
+          onChange={(value) => changeSetting("language", value)}
         />
         <Toggle
-          label={t(language, "autoSave")}
-          checked={settings.autoSave}
-          onChange={(value) =>
-            void onSettings({ ...settings, autoSave: value })
-          }
-        />
-        <Toggle
-          label={t(language, "restoreLastWorkspace")}
+          label={text("restoreLastWorkspace")}
           checked={settings.restoreLastWorkspace}
-          onChange={(value) =>
-            void onSettings({ ...settings, restoreLastWorkspace: value })
-          }
+          onChange={(value) => changeSetting("restoreLastWorkspace", value)}
         />
+      </div>
+    ),
+    appearance: (
+      <>
+        <div className="settings-grid">
+          <Select
+            label={text("appearance")}
+            value={settings.appearance}
+            options={(["system", "light", "dark"] as const).map((value) => ({ value, label: text(value) }))}
+            onChange={(value) => changeSetting("appearance", value)}
+          />
+          <Select
+            label={text("density")}
+            value={settings.density}
+            options={[
+              { value: "comfortable", label: text("comfortable") },
+              { value: "compact", label: text("compact") },
+            ]}
+            onChange={(value) => changeSetting("density", value)}
+          />
+        </div>
+        <SettingsGroup title={text("settingsThemes")}>
+          <div className="settings-actions">
+            <Button onClick={() => void importTheme()}>{text("importTheme")}</Button>
+            <Button onClick={() => {
+              clearFeedback("appearance");
+              void api.exportTheme(theme).catch((error) =>
+                showFeedback("appearance", displayAppError(error, language, "operationFailed")),
+              );
+            }}>
+              {text("exportTheme")}
+            </Button>
+          </div>
+        </SettingsGroup>
+      </>
+    ),
+    editor: (
+      <div className="settings-fields">
         <Select
-          label={t(language, "previewMode")}
-          value={settings.previewMode}
-          options={(["idle", "save", "interval", "manual"] as const).map(
-            (value) => ({
-              value,
-              label: t(language, value === "save" ? "onSave" : value),
-            }),
-          )}
-          onChange={(value) =>
-            void onSettings({ ...settings, previewMode: value })
-          }
+          label={text("editorFontSize")}
+          value={String(settings.editorFontSize)}
+          options={Array.from({ length: 14 }, (_, index) => ({ value: String(index + 11), label: (index + 11) + " px" }))}
+          onChange={(value) => changeSetting("editorFontSize", Number(value))}
         />
-        <TextField
-          label={t(language, "previewPauseMs")}
-          type="number"
-          min={300}
-          max={10000}
-          value={idleMs}
-          onChange={(event) => setIdleMs(event.target.value)}
-          onBlur={() => saveNumber(idleMs, 300, 10000, "previewIdleMs")}
-        />
-        <TextField
-          label={t(language, "previewIntervalSeconds")}
-          type="number"
-          min={5}
-          max={3600}
-          value={intervalSeconds}
-          onChange={(event) => setIntervalSeconds(event.target.value)}
-          onBlur={() =>
-            saveNumber(intervalSeconds, 5, 3600, "previewIntervalSeconds")
-          }
-        />
-        <Select
-          label={t(language, "packagePolicy")}
-          value={settings.packageInstallMode}
-          options={[
-            { value: "confirm", label: t(language, "confirmPackages") },
-            { value: "automatic", label: t(language, "automatic") },
-            { value: "never", label: t(language, "never") },
-          ]}
-          onChange={(value) =>
-            void onSettings({ ...settings, packageInstallMode: value })
-          }
-        />
-        <Toggle
-          label={t(language, "formatOnSave")}
-          checked={settings.formatOnSave}
-          onChange={(value) =>
-            void onSettings({ ...settings, formatOnSave: value })
-          }
-        />
-        <TextField
-          label={t(language, "texPath")}
-          value={texPath}
-          onChange={(event) => setTexPath(event.target.value)}
-          onBlur={() =>
-            void onSettings({ ...settings, texBinPath: texPath || null })
-          }
-        />
-        {projectConfig && (
-          <>
+        <Toggle label={text("autoSave")} checked={settings.autoSave} onChange={(value) => changeSetting("autoSave", value)} />
+        <Toggle label={text("formatOnSave")} checked={settings.formatOnSave} onChange={(value) => changeSetting("formatOnSave", value)} />
+      </div>
+    ),
+    build: (
+      <>
+        <SettingsGroup title={text("settingsPreviewTiming")}>
+          <div className="settings-grid">
+            <Select
+              label={text("previewMode")}
+              value={settings.previewMode}
+              options={(["idle", "save", "interval", "manual"] as const).map((value) => ({
+                value,
+                label: text(value === "save" ? "onSave" : value),
+              }))}
+              onChange={(value) => {
+                clearFeedback("build");
+                changeSetting("previewMode", value);
+              }}
+            />
+            {settings.previewMode === "idle" && (
+              <TextField
+                label={text("previewPauseMs")}
+                type="number"
+                min={300}
+                max={10000}
+                value={idleMs}
+                onChange={(event) => setIdleMs(event.target.value)}
+                onBlur={() => saveTiming(idleMs, 300, 10000, "previewIdleMs", setIdleMs)}
+                onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+              />
+            )}
+            {settings.previewMode === "interval" && (
+              <TextField
+                label={text("previewIntervalSeconds")}
+                type="number"
+                min={5}
+                max={3600}
+                value={intervalSeconds}
+                onChange={(event) => setIntervalSeconds(event.target.value)}
+                onBlur={() => saveTiming(intervalSeconds, 5, 3600, "previewIntervalSeconds", setIntervalSeconds)}
+                onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+              />
+            )}
+          </div>
+        </SettingsGroup>
+        <SettingsGroup title={text("settingsTexTools")}>
+          <div className="settings-fields">
+            <Select
+              label={text("packagePolicy")}
+              value={settings.packageInstallMode}
+              options={[
+                { value: "confirm", label: text("confirmPackages") },
+                { value: "automatic", label: text("automatic") },
+                { value: "never", label: text("never") },
+              ]}
+              onChange={(value) => changeSetting("packageInstallMode", value)}
+            />
+            <TextField
+              label={text("texPath")}
+              value={texPath}
+              onChange={(event) => setTexPath(event.target.value)}
+              onBlur={() => changeSetting("texBinPath", texPath || null)}
+              onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            />
+            {texAvailable === false && <Notice kind="warning">{text("setupTexDetail")}</Notice>}
+          </div>
+        </SettingsGroup>
+      </>
+    ),
+    project: projectConfig ? (
+      <>
+        <SettingsGroup title={text("settingsDocument")}>
+          <div className="settings-grid">
             <Select<"auto" | "custom" | PdfEngine>
-              label={t(language, "engine")}
-              value={
-                projectConfig.pdfProfile.kind === "custom"
-                  ? "custom"
-                  : usesAutomaticPdfEngine(projectConfig)
-                    ? "auto"
-                    : projectConfig.pdfProfile.engine
-              }
+              label={text("engine")}
+              value={projectConfig.pdfProfile.kind === "custom" ? "custom"
+                : usesAutomaticPdfEngine(projectConfig) ? "auto" : projectConfig.pdfProfile.engine}
               options={[
                 {
                   value: "auto",
-                  label: pdfEngineResolution && usesAutomaticPdfEngine(projectConfig)
-                    ? `${t(language, "pdfEngineAutomatic")} (${pdfEngineLabels[pdfEngineResolution.engine]})`
-                    : t(language, "pdfEngineAutomatic"),
+                  label: text("pdfEngineAutomatic") +
+                    (pdfEngineResolution && usesAutomaticPdfEngine(projectConfig)
+                      ? " (" + pdfEngineLabels[pdfEngineResolution.engine] + ")" : ""),
                 },
                 { value: "pdflatex", label: pdfEngineLabels.pdflatex },
                 { value: "xelatex", label: pdfEngineLabels.xelatex },
@@ -284,212 +327,189 @@ export function SettingsView({
                   : []),
               ]}
               onChange={(value) => {
-                if (value !== "custom")
-                  void onProjectConfig({
-                    ...projectConfig,
-                    pdfEngineMode: value === "auto" ? "auto" : "manual",
-                    pdfProfile: { kind: "latexmk", engine: value === "auto" ? "pdflatex" : value },
-                  });
+                if (value !== "custom") void onProjectConfig({
+                  ...projectConfig,
+                  pdfEngineMode: value === "auto" ? "auto" : "manual",
+                  pdfProfile: { kind: "latexmk", engine: value === "auto" ? "pdflatex" : value },
+                });
               }}
             />
+            <Select
+              label={text("documentLanguage")}
+              value={projectConfig.documentLanguage}
+              options={[{ value: "auto", label: text("autoDetectLanguage") }, ...documentLanguages]}
+              onChange={(value) => void onProjectConfig({ ...projectConfig, documentLanguage: value })}
+            />
             <TextField
-              label={t(language, "bibliography")}
+              label={text("bibliography")}
               value={bibliography}
               onChange={(event) => setBibliography(event.target.value)}
-              onBlur={() =>
-                void onProjectConfig({
-                  ...projectConfig,
-                  bibliographyFile: bibliography || null,
-                })
-              }
+              onBlur={() => {
+                const bibliographyFile = bibliography || null;
+                if (bibliographyFile !== projectConfig.bibliographyFile)
+                  void onProjectConfig({ ...projectConfig, bibliographyFile });
+              }}
+              onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
             />
-            <Select
-              label={t(language, "documentLanguage")}
-              value={projectConfig.documentLanguage}
-              options={[
-                { value: "auto", label: t(language, "autoDetectLanguage") },
-                { value: "en-US", label: "English (US)" },
-                { value: "en-GB", label: "English (UK)" },
-                { value: "de-DE", label: "Deutsch (Deutschland)" },
-                { value: "de-AT", label: "Deutsch (Österreich)" },
-                { value: "de-CH", label: "Deutsch (Schweiz)" },
-              ]}
-              onChange={(value) =>
-                void onProjectConfig({
-                  ...projectConfig,
-                  documentLanguage: value,
-                })
-              }
-            />
-          </>
+          </div>
+        </SettingsGroup>
+        <details className="settings-disclosure">
+          <summary>{text("customProfiles")}</summary>
+          <ProfileSettings
+            key={workspaceId}
+            config={projectConfig}
+            language={language}
+            onSave={onProjectConfig}
+            report={(message) => showFeedback("project", message)}
+          />
+        </details>
+        {workspaceId && (
+          <SettingsGroup title={text("settingsProjectTrust")}>
+            <div className="settings-actions">
+              <Button onClick={() => void revokeTrust(workspaceId)}>{text("revokeTrust")}</Button>
+            </div>
+          </SettingsGroup>
         )}
-        <fieldset className="settings-shortcuts">
-          <legend>{t(language, "shortcut")}</legend>
-          {(Object.keys(defaultKeybindings) as KeybindingAction[]).map(
-            (action) => (
-              <TextField
-                key={action}
-                label={t(
-                  language,
-                  action === "palette" ? "commandPalette" : action,
-                )}
-                value={
-                  settings.keybindings[action] ?? defaultKeybindings[action]
+      </>
+    ) : <Notice>{text("settingsNoProject")}</Notice>,
+    shortcuts: (
+      <>
+        <p className="settings-description">{text("settingsShortcutsHelp")}</p>
+        <div className="settings-grid settings-shortcut-fields">
+          {shortcutActions.map((action) => (
+            <TextField
+              key={action}
+              label={text(action === "palette" ? "commandPalette" : action)}
+              value={settings.keybindings[action] ?? defaultKeybindings[action]}
+              readOnly
+              onKeyDown={(event) => {
+                if (event.key === "Backspace" || event.key === "Delete") {
+                  event.preventDefault();
+                  clearFeedback("shortcuts");
+                  const next = { ...settings.keybindings };
+                  if (event.key === "Backspace") next[action] = "";
+                  else delete next[action];
+                  changeSetting("keybindings", next);
+                  return;
                 }
-                readOnly
-                onKeyDown={(event) => {
-                  if (event.key === "Tab") return;
-                  if (event.key === "Escape") {
-                    event.currentTarget.blur();
-                    return;
-                  }
-                  if (event.key === "Backspace" || event.key === "Delete") {
-                    event.preventDefault();
-                    const next = { ...settings.keybindings };
-                    if (event.key === "Backspace") next[action] = "";
-                    else delete next[action];
-                    void onSettings({ ...settings, keybindings: next });
-                    return;
-                  }
-                  const value = shortcutFromEvent(event);
-                  if (
-                    value &&
-                    (event.ctrlKey ||
-                      event.metaKey ||
-                      event.altKey ||
-                      /^F(?:[1-9]|1[0-2])$/.test(event.key))
-                  ) {
-                    event.preventDefault();
-                    bind(action, value);
-                  }
-                }}
-              />
-            ),
-          )}
-        </fieldset>
-        <fieldset className="settings-shortcuts">
-          <legend>{t(language, "personalDictionary")}</legend>
-          <Select
-            label={t(language, "documentLanguage")}
-            value={dictionaryLanguage}
-            options={(
-              ["en-US", "en-GB", "de-DE", "de-AT", "de-CH"] as const
-            ).map((value) => ({ value, label: value }))}
-            onChange={setDictionaryLanguage}
-          />
-          <TextField
-            label={t(language, "dictionaryWord")}
-            value={dictionaryWord}
-            onChange={(event) => setDictionaryWord(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                addWord();
-              }
-            }}
-          />
-          <Button onClick={addWord}>{t(language, "addDictionary")}</Button>
+                const value = shortcutFromEvent(event);
+                if (value && (event.ctrlKey || event.metaKey || event.altKey || /^F(?:[1-9]|1[0-2])$/.test(event.key))) {
+                  event.preventDefault();
+                  bind(action, value);
+                }
+              }}
+            />
+          ))}
+        </div>
+      </>
+    ),
+    dictionary: (
+      <>
+        <form className="settings-fields" onSubmit={(event) => {
+          event.preventDefault();
+          if (!canAddWord) return;
+          changeSetting("personalDictionary", {
+            ...settings.personalDictionary,
+            [dictionaryLanguage]: [...dictionary, word],
+          });
+          setDictionaryWord("");
+        }}>
+          <div className="settings-grid">
+            <Select
+              label={text("settingsDictionaryLanguage")}
+              value={dictionaryLanguage}
+              options={documentLanguages}
+              onChange={setDictionaryLanguage}
+            />
+            <TextField
+              label={text("dictionaryWord")}
+              value={dictionaryWord}
+              maxLength={100}
+              onChange={(event) => setDictionaryWord(event.target.value)}
+            />
+          </div>
+          <div className="settings-actions">
+            <Button type="submit" disabled={!canAddWord}>{text("addDictionary")}</Button>
+          </div>
+        </form>
+        {dictionary.length > 0 ? (
           <div className="dictionary-words">
-            {dictionary.map((word) => (
+            {dictionary.map((entry) => (
               <Button
-                key={word}
+                key={entry}
                 kind="quiet"
-                aria-label={`${t(language, "removeWord")} ${word}`}
-                onClick={() =>
-                  void onSettings({
-                    ...settings,
-                    personalDictionary: {
-                      ...settings.personalDictionary,
-                      [dictionaryLanguage]: dictionary.filter(
-                        (item) => item !== word,
-                      ),
-                    },
-                  })
-                }
+                aria-label={text("removeWord") + " " + entry}
+                onClick={() => changeSetting("personalDictionary", {
+                  ...settings.personalDictionary,
+                  [dictionaryLanguage]: dictionary.filter((item) => item !== entry),
+                })}
               >
-                {word} ×
+                {entry} ×
               </Button>
             ))}
           </div>
-        </fieldset>
+        ) : <p className="settings-description">{text("settingsDictionaryEmpty")}</p>}
+      </>
+    ),
+    updates: (
+      <>
+        <Notice kind={updateStatus === "offline" || updateStatus === "unconfigured" ? "warning" : "info"}>
+          {updateMessage}
+        </Notice>
+        {updateStatus === "ready" && updateVersion && updateInfo?.notes && (
+          <p className="settings-release-notes">{updateInfo.notes}</p>
+        )}
         <div className="settings-actions">
-          <Button onClick={() => void importTheme()}>
-            {t(language, "importTheme")}
-          </Button>
-          <Button
-            onClick={() =>
-              void api
-                .exportTheme(theme)
-                .catch((error) =>
-                  report(displayAppError(error, language, "operationFailed")),
-                )
-            }
-          >
-            {t(language, "exportTheme")}
-          </Button>
+          {updateStatus === "ready" && updateVersion && (
+            <Button kind="primary" onClick={() => void onInstallUpdate(updateVersion)}>
+              {text("installUpdate")} {updateVersion}
+            </Button>
+          )}
           <Button
             disabled={updateStatus === "checking" || updateStatus === "installing"}
             onClick={() => void onCheckUpdate()}
           >
-            {t(language, "update")}
+            {text("update")}
           </Button>
-          {workspaceId && (
-            <Button
-              onClick={() =>
-                void api
-                  .revokeTrust(workspaceId)
-                  .then(() => report(t(language, "revokeTrust")))
-                  .catch((error) =>
-                    report(displayAppError(error, language, "operationFailed")),
-                  )
-              }
-            >
-              {t(language, "revokeTrust")}
-            </Button>
-          )}
         </div>
-        <Notice
-          kind={
-            updateStatus === "offline" || updateStatus === "unconfigured"
-              ? "warning"
-              : "info"
-          }
-        >
-          {updateStatus === "unconfigured"
-            ? t(language, "updateUnconfigured")
-            : updateStatus === "offline"
-              ? t(language, "updateOffline")
-              : updateStatus === "checking"
-                ? t(language, "loading")
-                : updateStatus === "installing"
-                  ? `${t(language, "updateInstalling")} ${updateProgress?.totalBytes ? `${Math.round((updateProgress.downloadedBytes / updateProgress.totalBytes) * 100)}%` : ""}`
-                  : updateStatus === "installed"
-                    ? t(language, "updateInstalled")
-                    : updateInfo?.available
-                      ? `${t(language, "updateAvailable")}: ${updateInfo.version} ${updateInfo.notes ?? ""}`
-                      : t(language, "noUpdate")}
-        </Notice>
-        {updateStatus === "ready" &&
-          updateInfo?.available &&
-          updateInfo.version && (
-            <Button
-              kind="primary"
-              onClick={() => void onInstallUpdate(updateInfo.version!)}
+      </>
+    ),
+  };
+
+  return (
+    <Dialog title={text("settings")} onClose={onClose} className="settings-dialog">
+      <div className="settings-layout">
+        <Tabs
+          items={sections.map(({ id, label, icon: Icon }) => ({ id, label: text(label), icon: <Icon size={16} /> }))}
+          selected={page}
+          onSelect={setPage}
+          idPrefix={idPrefix}
+          orientation="vertical"
+          label={text("settingsSections")}
+        />
+        {sections.map(({ id, label }) => {
+          const notice = feedback[id];
+          const tabId = idPrefix + "-" + id;
+          return (
+            <section
+              key={id}
+              id={tabId + "-panel"}
+              className="settings-panel"
+              role="tabpanel"
+              aria-labelledby={tabId}
+              tabIndex={0}
+              hidden={id !== page}
             >
-              {t(language, "installUpdate")} {updateInfo.version}
-            </Button>
-          )}
-        {texAvailable === false && (
-          <Notice kind="warning">{t(language, "setupTexDetail")}</Notice>
-        )}
-        {projectConfig && (
-          <ProfileSettings
-            config={projectConfig}
-            language={language}
-            onSave={onProjectConfig}
-            report={report}
-          />
-        )}
+              <h3>{text(label)}</h3>
+              {notice && (
+                <div className="settings-feedback">
+                  <Notice kind={notice.kind}>{notice.message}</Notice>
+                </div>
+              )}
+              {pages[id]}
+            </section>
+          );
+        })}
       </div>
     </Dialog>
   );

@@ -133,8 +133,52 @@ export function ProfileSettings({
   }
 
   return (
-    <section className="profile-settings">
-      <h3>{t(language, "customProfiles")}</h3>
+    <div className="profile-settings">
+      <h4>{t(language, "settingsActiveProfiles")}</h4>
+      <div className="settings-grid">
+        <Select
+          label={t(language, "useForPdf")}
+          value={
+            config.pdfProfile.kind === "custom" ? config.pdfProfile.id : ""
+          }
+          options={[
+            { value: "", label: t(language, "builtinLatexmk") },
+            ...config.customProfiles
+              .filter((item) => item.target === "pdf")
+              .map((item) => ({ value: item.id, label: item.id })),
+          ]}
+          onChange={(value) =>
+            void onSave({
+              ...config,
+              pdfEngineMode: value ? config.pdfEngineMode : "auto",
+              pdfProfile: value
+                ? { kind: "custom", id: value }
+                : { kind: "latexmk", engine: "pdflatex" },
+            })
+          }
+        />
+        <Select
+          label={t(language, "useForHtml")}
+          value={
+            config.htmlProfile.kind === "custom" ? config.htmlProfile.id : ""
+          }
+          options={[
+            { value: "", label: t(language, "builtinMake4ht") },
+            ...config.customProfiles
+              .filter((item) => item.target === "html")
+              .map((item) => ({ value: item.id, label: item.id })),
+          ]}
+          onChange={(value) =>
+            void onSave({
+              ...config,
+              htmlProfile: value
+                ? { kind: "custom", id: value }
+                : { kind: "make4ht" },
+            })
+          }
+        />
+      </div>
+      <h4 className="settings-profile-editor-heading">{t(language, "settingsProfileEditor")}</h4>
       <div className="inline-search">
         <Select
           label={t(language, "profile")}
@@ -212,49 +256,6 @@ export function ProfileSettings({
           {t(language, "deleteProfile")}
         </Button>
       </div>
-      <div className="settings-grid">
-        <Select
-          label={t(language, "useForPdf")}
-          value={
-            config.pdfProfile.kind === "custom" ? config.pdfProfile.id : ""
-          }
-          options={[
-            { value: "", label: t(language, "builtinLatexmk") },
-            ...config.customProfiles
-              .filter((item) => item.target === "pdf")
-              .map((item) => ({ value: item.id, label: item.id })),
-          ]}
-          onChange={(value) =>
-            void onSave({
-              ...config,
-              pdfEngineMode: value ? config.pdfEngineMode : "auto",
-              pdfProfile: value
-                ? { kind: "custom", id: value }
-                : { kind: "latexmk", engine: "pdflatex" },
-            })
-          }
-        />
-        <Select
-          label={t(language, "useForHtml")}
-          value={
-            config.htmlProfile.kind === "custom" ? config.htmlProfile.id : ""
-          }
-          options={[
-            { value: "", label: t(language, "builtinMake4ht") },
-            ...config.customProfiles
-              .filter((item) => item.target === "html")
-              .map((item) => ({ value: item.id, label: item.id })),
-          ]}
-          onChange={(value) =>
-            void onSave({
-              ...config,
-              htmlProfile: value
-                ? { kind: "custom", id: value }
-                : { kind: "make4ht" },
-            })
-          }
-        />
-      </div>
-    </section>
+    </div>
   );
 }

@@ -47,6 +47,11 @@ async function choosePaletteCommand(name: string) {
   fireEvent.change(screen.getByRole("combobox", { name: "Type a command" }), { target: { value: name } });
   fireEvent.click(screen.getByRole("option", { name }));
 }
+function selectSettingsPage(dialog: HTMLElement, name: string) {
+  const modal = within(dialog);
+  fireEvent.click(modal.getByRole("tab", { name }));
+  return within(modal.getByRole("tabpanel", { name }));
+}
 function restoredEditorSession() {
   settings.workspaceSessions[first.workspaceId] = {
     tabs: ["main.tex"], active: "main.tex", splitTabs: [], splitActive: null,
@@ -108,8 +113,90 @@ describe("App update notice", () => {
     expect(settingsButton).toHaveFocus();
     fireEvent.click(settingsButton);
     const settingsDialog = await screen.findByRole("dialog", { name: "Einstellungen" });
-    expect(within(settingsDialog).getByRole("button", { name: "Update installieren 1.2.3" }))
+    expect(selectSettingsPage(settingsDialog, "Updates").getByRole("button", { name: "Update installieren 1.2.3" }))
       .toBeEnabled();
+  });
+});
+
+describe("App settings navigation", () => {
+  it("opens General first and uses the sidebar to switch sections by keyboard", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const settingsDialog = within(dialog);
+    const tabs = within(settingsDialog.getByRole("tablist"));
+    const general = tabs.getByRole("tab", { name: "General" });
+    const appearance = tabs.getByRole("tab", { name: "Appearance" });
+
+    expect(settingsDialog.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
+    expect(general).toHaveAttribute("aria-selected", "true");
+    expect(general).toHaveFocus();
+    expect(settingsDialog.getByRole("tabpanel", { name: "General" }))
+      .toContainElement(settingsDialog.getByRole("combobox", { name: "Language" }));
+    expect(settingsDialog.queryByRole("combobox", { name: "Appearance" })).toBeNull();
+
+    fireEvent.keyDown(general, { key: "ArrowDown" });
+    expect(appearance).toHaveFocus();
+    expect(appearance).toHaveAttribute("aria-selected", "true");
+    const panel = settingsDialog.getByRole("tabpanel", { name: "Appearance" });
+    expect(appearance).toHaveAttribute("aria-controls", panel.id);
+    expect(settingsDialog.getAllByRole("tabpanel")).toHaveLength(1);
+    expect(settingsDialog.queryByRole("combobox", { name: "Language" })).toBeNull();
+    fireEvent.change(within(panel).getByRole("combobox", { name: "Appearance" }), {
+      target: { value: "dark" },
+    });
+    await waitFor(() => expect(settings.appearance).toBe("dark"));
+
+    fireEvent.keyDown(appearance, { key: "Home" });
+    expect(general).toHaveFocus();
+    expect(general).toHaveAttribute("aria-selected", "true");
+    expect(selectSettingsPage(dialog, "Appearance").getByRole("combobox", { name: "Appearance" }))
+      .toHaveValue("dark");
+  });
+
+  it("keeps build preferences available with no project open", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const build = selectSettingsPage(dialog, "Build & preview");
+    const previewMode = build.getByRole("combobox", { name: "Preview updates" });
+    expect(previewMode).toHaveValue("idle");
+    expect(build.getByRole("spinbutton", { name: "Typing pause (ms)" })).toBeInTheDocument();
+    expect(build.queryByRole("spinbutton", { name: "Preview interval (seconds)" })).toBeNull();
+    expect(build.getByRole("textbox", { name: "TeX installation path" })).toBeInTheDocument();
+    fireEvent.change(previewMode, { target: { value: "interval" } });
+    const interval = await build.findByRole("spinbutton", { name: "Preview interval (seconds)" });
+    expect(build.queryByRole("spinbutton", { name: "Typing pause (ms)" })).toBeNull();
+    fireEvent.change(interval, { target: { value: "17" } });
+    fireEvent.blur(interval);
+    await waitFor(() => expect(settings.previewIntervalSeconds).toBe(17));
+    expect(settings.previewIdleMs).toBe(defaultSettings.previewIdleMs);
+
+    const project = selectSettingsPage(dialog, "Project");
+    expect(project.getByText("Open a project to change its document settings and build profiles."))
+      .toBeInTheDocument();
+    expect(project.queryByRole("combobox", { name: "PDF engine" })).toBeNull();
+    expect(project.queryByRole("button", { name: "Revoke trust" })).toBeNull();
+  });
+
+  it("keeps personal dictionary changes when switching settings pages", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const dictionary = selectSettingsPage(dialog, "Dictionary");
+    const word = dictionary.getByRole("textbox", { name: "Word" });
+
+    fireEvent.change(word, { target: { value: "SyncTeX" } });
+    fireEvent.click(dictionary.getByRole("button", { name: "Add to dictionary" }));
+    expect(await dictionary.findByRole("button", { name: "Remove word SyncTeX" })).toBeInTheDocument();
+    selectSettingsPage(dialog, "General");
+    const reopened = selectSettingsPage(dialog, "Dictionary");
+    fireEvent.click(reopened.getByRole("button", { name: "Remove word SyncTeX" }));
+    await waitFor(() => expect(reopened.queryByRole("button", { name: "Remove word SyncTeX" })).toBeNull());
+    expect(settings.personalDictionary["en-US"]).toEqual([]);
   });
 });
 
@@ -128,7 +215,8 @@ describe("App project session flow", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "LuaLaTeX" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    const engine = within(dialog).getByRole("combobox", { name: "PDF engine" });
+    const project = within(dialog).getByRole("tabpanel", { name: "Project" });
+    const engine = within(project).getByRole("combobox", { name: "PDF engine" });
     expect(engine).toHaveDisplayValue("Automatic from main document (LuaLaTeX)");
 
     fireEvent.change(engine, { target: { value: "pdflatex" } });
@@ -365,7 +453,7 @@ describe("App project session flow", () => {
     await waitFor(() => expect(screen.getAllByText("First").length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    const field = within(dialog).getByRole("textbox", { name: "Close project" });
+    const field = selectSettingsPage(dialog, "Keyboard shortcuts").getByRole("textbox", { name: "Close project" });
     expect(field).toHaveValue("");
     fireEvent.keyDown(field, { key: "x", ctrlKey: true, altKey: true });
     await waitFor(() => expect(settings.keybindings.closeProject).toBe("Ctrl+Alt+X"));

@@ -53,7 +53,7 @@ import {
 } from "./WorkspaceGroups";
 import type { EditorGroup } from "./bridge";
 import { FileTree } from "./FileTree";
-import { SettingsView } from "./SettingsView";
+import { SettingsView, type SettingsPage } from "./SettingsView";
 import { pdfEngineLabels } from "./pdfEngine";
 import { fixtureEnabled } from "./fixture";
 import {
@@ -170,6 +170,11 @@ export function App() {
   const [bottom, setBottom] = useState<Bottom>("problems");
   const [bottomOpen, setBottomOpen] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>("general");
+  function openSettings(page: SettingsPage = "general") {
+    setSettingsPage(page);
+    setModal("settings");
+  }
   const [closeRequested, setCloseRequested] = useState(false);
   const [pendingTabClose, setPendingTabClose] = useState<string | null>(null);
   const tabCloseResolver = useRef<((closed: boolean) => void) | null>(null);
@@ -1649,7 +1654,7 @@ export function App() {
     action("saveAll", "saveAll", Object.values(model.documents).some((doc) => doc.dirty), saveAll, shortcut("saveAll")),
     action("closeFile", "closeFile", !!activeTab, closeActiveFile, shortcut("closeFile")),
     action("closeProject", "closeProject", !!w, closeProject, shortcut("closeProject")),
-    action("settings", "settings", true, () => setModal("settings"), shortcut("settings")),
+    action("settings", "settings", true, () => openSettings(), shortcut("settings")),
     action("closeWindow", "closeWindow", true, () => isTauri() ? getCurrentWindow().close() : window.close(), shortcut("closeWindow")),
     action("palette", "commandPalette", true, () => setModal("palette"), shortcut("palette")),
     action("buildPdf", "buildPdf", !!w, () => model.startBuild("pdf", "manual"), shortcut("buildPdf")),
@@ -1731,7 +1736,7 @@ export function App() {
             ref={settingsButtonRef}
             icon={<Settings2 size={17} />}
             label={t(language, "settings")}
-            onClick={() => setModal("settings")}
+            onClick={() => openSettings()}
           />
         </header>
         {availableUpdateVersion &&
@@ -2248,7 +2253,7 @@ export function App() {
               <Button kind="quiet" onClick={() => setSidebar("explorer")}>
                 {w.projectConfig.mainDocument ?? t(language, "noMain")}
               </Button>
-              <Button kind="quiet" onClick={() => setModal("settings")}>
+              <Button kind="quiet" onClick={() => openSettings("project")}>
                 {w.projectConfig.pdfProfile.kind === "latexmk"
                   ? pdfEngineLabels[pdfEngineResolution?.engine ?? w.projectConfig.pdfProfile.engine]
                   : w.projectConfig.pdfProfile.id}
@@ -2300,6 +2305,7 @@ export function App() {
         )}
         {modal === "settings" && (
           <SettingsView
+            initialPage={settingsPage}
             settings={settings}
             theme={theme}
             projectConfig={w?.projectConfig}
@@ -2314,7 +2320,6 @@ export function App() {
             onSettings={setPreference}
             onProjectConfig={model.updateConfig}
             onTheme={(candidate) => void activateTheme(candidate)}
-            report={report}
           />
         )}
         {modal === "newProject" && (
