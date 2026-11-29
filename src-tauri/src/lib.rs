@@ -4019,10 +4019,7 @@ fn open_terminal(
     std::thread::spawn(move || {
         use std::io::Read;
         let mut buffer = [0u8; 8192];
-        loop {
-            let Ok(count) = reader.read(&mut buffer) else {
-                break;
-            };
+        while let Ok(count) = reader.read(&mut buffer) {
             if count == 0 {
                 break;
             }
