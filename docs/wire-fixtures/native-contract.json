@@ -10,10 +10,12 @@
       "bibliographyFile": null,
       "documentLanguage": "de-DE",
       "pdfProfile": { "kind": "latexmk", "engine": "pdflatex" },
+      "pdfEngineMode": "auto",
       "htmlProfile": { "kind": "make4ht" },
       "customProfiles": [],
       "outputDirectory": null
     },
+    "pdfEngineResolution": { "engine": "lualatex", "source": "directive" },
     "candidates": ["main.tex"],
     "focusedElsewhere": false,
     "windowLabel": "main",
@@ -28,10 +30,12 @@
       "bibliographyFile": null,
       "documentLanguage": "de-DE",
       "pdfProfile": { "kind": "latexmk", "engine": "pdflatex" },
+      "pdfEngineMode": "auto",
       "htmlProfile": { "kind": "make4ht" },
       "customProfiles": [],
       "outputDirectory": null
-    }
+    },
+    "pdfEngineResolution": { "engine": "lualatex", "source": "directive" }
   },
   "userSettings": {
     "settingsRevision": "",
@@ -60,7 +64,8 @@
     "buildId": "build-1",
     "workspaceRevision": 3,
     "target": "pdf",
-    "profileId": "latexmk-pdflatex",
+    "profileId": "latexmk:lualatex",
+    "pdfEngineResolution": { "engine": "lualatex", "source": "directive" },
     "state": "failed",
     "artifactId": null,
     "message": "Undefined control sequence",

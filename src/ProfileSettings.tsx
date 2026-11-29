@@ -93,14 +93,11 @@ export function ProfileSettings({
       config.htmlProfile.kind === "custom" && config.htmlProfile.id === selected
         ? { kind: "custom" as const, id }
         : config.htmlProfile;
+    const resetPdf = profile.target !== "pdf" && pdfProfile.kind === "custom" && pdfProfile.id === id;
     await onSave({
       ...config,
-      pdfProfile:
-        profile.target === "pdf"
-          ? pdfProfile
-          : pdfProfile.kind === "custom" && pdfProfile.id === id
-            ? { kind: "latexmk", engine: "pdflatex" }
-            : pdfProfile,
+      pdfEngineMode: resetPdf ? "auto" : config.pdfEngineMode,
+      pdfProfile: resetPdf ? { kind: "latexmk", engine: "pdflatex" } : pdfProfile,
       htmlProfile:
         profile.target === "html"
           ? htmlProfile
@@ -120,13 +117,12 @@ export function ProfileSettings({
     const customProfiles = config.customProfiles.filter(
       (item) => item.id !== selected,
     );
+    const resetPdf = config.pdfProfile.kind === "custom" && config.pdfProfile.id === selected;
     await onSave({
       ...config,
       customProfiles,
-      pdfProfile:
-        config.pdfProfile.kind === "custom" && config.pdfProfile.id === selected
-          ? { kind: "latexmk", engine: "pdflatex" }
-          : config.pdfProfile,
+      pdfEngineMode: resetPdf ? "auto" : config.pdfEngineMode,
+      pdfProfile: resetPdf ? { kind: "latexmk", engine: "pdflatex" } : config.pdfProfile,
       htmlProfile:
         config.htmlProfile.kind === "custom" &&
         config.htmlProfile.id === selected
@@ -231,6 +227,7 @@ export function ProfileSettings({
           onChange={(value) =>
             void onSave({
               ...config,
+              pdfEngineMode: value ? config.pdfEngineMode : "auto",
               pdfProfile: value
                 ? { kind: "custom", id: value }
                 : { kind: "latexmk", engine: "pdflatex" },

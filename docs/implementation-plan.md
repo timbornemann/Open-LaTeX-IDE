@@ -28,6 +28,8 @@ Project opening in this stage also includes the guarded File menu flow and perso
 
 ## Stage 3 — TeX builds and previews
 
+Resolve the saved main document's PDF engine hint for automatic profiles. Show distinct and complete build findings in Problems with position, source, filters, sorting, and copy actions.
+
 **Deliver:** MiKTeX and TeX Live/TinyTeX detection and override, built-in latexmk profiles, custom-profile trust, package policy adapters, serialized/cancelable builds, logs and diagnostics, PDF.js viewer, SyncTeX forward/inverse navigation, make4ht HTML output, and isolated HTML preview. Add artifact retention and PDF export/print.
 
 **Exit gate:** Test real installations of both distributions with pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and make4ht. All three automatic preview modes and manual build work. A project with several known missing packages presents one exact, deduplicated confirmation, installs sequentially with indexed progress, and rebuilds once; changed sources, cancellation, manager failure, and unresolved dynamic dependencies are handled without expanding that approval. Missing package/tool, canceled build, broken TeX, and stale result preserve the last good artifact. Untrusted recipes and shell escape do not run.

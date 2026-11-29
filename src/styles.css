@@ -586,23 +586,93 @@ h3 {
 .bottom-content > p {
   color: var(--textMuted);
 }
-.problem-row {
-  width: 100%;
+.problems-toolbar,
+.problems-feedback {
   display: flex;
-  gap: 8px;
-  align-items: center;
-  text-align: left;
-  padding: 5px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: end;
 }
-.problem-row:hover {
-  background: var(--surfaceRaised);
+.problems-toolbar {
+  padding: var(--space-1) var(--space-1) var(--space-2);
 }
-.problem-row small {
-  margin-left: auto;
+.problems-toolbar .field {
+  max-width: 100%;
+}
+.problems-toolbar .field:first-child {
+  flex: 1 1 11em;
+}
+.problems-toolbar .field select {
+  width: auto;
+  max-width: 100%;
+}
+.problems-feedback {
+  padding-inline: var(--space-2);
   color: var(--textMuted);
+  font-size: var(--type-metadata);
+}
+.problems-feedback:not(:empty) {
+  padding-block: var(--space-1);
+}
+.problem-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.problem-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+.problem-body {
+  display: grid;
+  justify-content: stretch;
+  gap: var(--space-1);
+  min-width: 0;
+  height: auto;
+  padding: var(--space-2);
+  text-align: left;
+  white-space: normal;
+}
+.problem-row > .icon-button {
+  margin: var(--space-1);
+}
+.problem-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  color: var(--textMuted);
+  font-size: var(--type-metadata);
+  overflow-wrap: anywhere;
+}
+.problem-severity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+.problem-location {
+  font-family: var(--font-mono);
+}
+.problem-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.problems-empty {
+  color: var(--textMuted);
+  padding: var(--space-2);
+}
+.clipboard-selection {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 .severity-error {
   color: var(--error);

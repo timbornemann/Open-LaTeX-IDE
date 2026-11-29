@@ -520,6 +520,17 @@ impl BuildCoordinator {
                 "make4ht"
             },
         );
+        if let Some(directory) = command.get_current_dir() {
+            for file in diagnostics
+                .iter_mut()
+                .filter_map(|diagnostic| diagnostic.file.as_mut())
+            {
+                let path = Path::new(file);
+                if path.is_relative() {
+                    *file = directory.join(path).to_string_lossy().into_owned();
+                }
+            }
+        }
         let missing_helper = if request.target == BuildTarget::Html {
             missing_selected_html_helper(&log, distribution)
         } else {
@@ -1367,66 +1378,188 @@ pub(crate) fn terminate_tree(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 pub fn parse_diagnostics(log: &str, source: &str) -> Vec<Diagnostic> {
-    log.lines()
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            if let Some(body) = trimmed
-                .strip_prefix("[ERROR] ")
-                .or_else(|| trimmed.strip_prefix("[FATAL] "))
-            {
-                if let Some((_, tool_message)) = body.split_once(": ") {
-                    if let Some((file, message)) = tool_message.split_once(" ? ") {
-                        return Some(Diagnostic {
-                            source: source.into(),
-                            file: Some(file.trim().into()),
-                            line: None,
-                            severity: "error".into(),
-                            message: message.trim().into(),
-                        });
-                    }
-                    return Some(Diagnostic {
-                        source: source.into(),
-                        file: None,
-                        line: None,
-                        severity: "error".into(),
-                        message: tool_message.trim().into(),
-                    });
-                }
-            }
-            if let Some((file, number, message)) = parse_file_line_error(trimmed) {
-                return Some(Diagnostic {
-                    source: source.into(),
-                    file: Some(file),
-                    line: Some(number),
-                    severity: if message.contains("Warning:") {
-                        "warning"
-                    } else {
-                        "error"
-                    }
-                    .into(),
-                    message,
-                });
-            }
-            let (severity, message) = if let Some(msg) = trimmed.strip_prefix("! LaTeX Error:") {
-                ("error", msg.trim())
-            } else if trimmed.contains("Warning:") {
-                ("warning", trimmed)
-            } else if trimmed.starts_with("! ") {
-                ("error", trimmed.trim_start_matches("! "))
-            } else {
-                return None;
+    const MAX_CONTINUATIONS: usize = 16;
+    const MAX_MESSAGE_BYTES: usize = 4096;
+
+    let mut lines = log.lines().peekable();
+    let mut diagnostics = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut pass_has_error = false;
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Run number ") || trimmed.starts_with("This is ") {
+            pass_has_error = false;
+        }
+        let Some(mut header) = diagnostic_header(trimmed) else {
+            continue;
+        };
+        let mut preceding = line;
+        if header.message.is_empty() {
+            let Some(next) = lines.next_if(|next| {
+                parse_file_line_error(next.trim()).is_none()
+                    && (diagnostic_continuation(next, false).is_some()
+                        || diagnostic_header(next.trim()).is_some())
+            }) else {
+                continue;
             };
-            Some(Diagnostic {
+            header.message = next.trim().strip_prefix("! ").unwrap_or(next.trim());
+            header.severity = diagnostic_severity(header.message);
+            preceding = next;
+        }
+        let summary = header.message.starts_with("==> Fatal error occurred");
+        if summary && pass_has_error {
+            continue;
+        }
+        if header.severity == "error" && !summary {
+            pass_has_error = true;
+        }
+
+        let mut message = header.message.to_owned();
+        for _ in 0..MAX_CONTINUATIONS {
+            // TeX's max_print_line wraps at the output column, even within a word.
+            let wrapped = matches!(preceding.chars().count(), 79 | 80);
+            let Some(part) = lines
+                .peek()
+                .and_then(|&next| diagnostic_continuation(next, wrapped))
+            else {
+                break;
+            };
+            let next = lines.next().unwrap();
+            if !part.is_empty() {
+                let hard_wrap =
+                    wrapped && part == next && !preceding.ends_with(char::is_whitespace);
+                if !hard_wrap {
+                    message.push(' ');
+                }
+                message.push_str(part);
+            }
+            preceding = next;
+        }
+
+        let location = header
+            .file
+            .map(|file| file.replace('\\', "/").trim_start_matches("./").to_owned());
+        if seen.insert((location, header.line, header.severity, message.clone())) {
+            if message.len() > MAX_MESSAGE_BYTES {
+                message.truncate(message.floor_char_boundary(MAX_MESSAGE_BYTES - '…'.len_utf8()));
+                message.push('…');
+            }
+            diagnostics.push(Diagnostic {
                 source: source.into(),
-                file: None,
-                line: None,
-                severity: severity.into(),
-                message: message.into(),
-            })
-        })
-        .collect()
+                file: header.file.map(str::to_owned),
+                line: header.line,
+                severity: header.severity.into(),
+                message,
+            });
+        }
+    }
+    diagnostics
 }
-fn parse_file_line_error(line: &str) -> Option<(String, u32, String)> {
+
+struct DiagnosticHeader<'a> {
+    file: Option<&'a str>,
+    line: Option<u32>,
+    severity: &'static str,
+    message: &'a str,
+}
+
+fn diagnostic_severity(message: &str) -> &'static str {
+    if message.contains("Warning:") {
+        "warning"
+    } else {
+        "error"
+    }
+}
+
+fn diagnostic_header(line: &str) -> Option<DiagnosticHeader<'_>> {
+    if let Some((file, number, message)) = parse_file_line_error(line) {
+        return Some(DiagnosticHeader {
+            file: Some(file),
+            line: Some(number),
+            severity: diagnostic_severity(message),
+            message,
+        });
+    }
+    let wrapped = line
+        .strip_prefix("[ERROR] ")
+        .or_else(|| line.strip_prefix("[FATAL] "));
+    if let Some(body) = wrapped {
+        let message = body.split_once(": ").map_or(body, |(_, message)| message);
+        let (file, message) = message
+            .split_once(" ? ")
+            .map_or((None, message), |(file, message)| {
+                (Some(file.trim()), message)
+            });
+        return Some(DiagnosticHeader {
+            file,
+            line: None,
+            severity: "error",
+            message: message.trim(),
+        });
+    }
+    let (severity, message) = if let Some(message) = line
+        .strip_prefix("! LaTeX Error:")
+        .or_else(|| line.strip_prefix("! "))
+    {
+        ("error", message.trim())
+    } else if line.contains("Warning:") {
+        ("warning", line)
+    } else if line.starts_with("Fatal Package ") && line.contains(" Error:") {
+        ("error", line)
+    } else {
+        return None;
+    };
+    Some(DiagnosticHeader {
+        file: None,
+        line: None,
+        severity,
+        message,
+    })
+}
+
+fn diagnostic_continuation(line: &str, wrapped: bool) -> Option<&str> {
+    let trimmed = line.trim();
+    if let Some((package, body)) = trimmed
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(')'))
+    {
+        if !package.is_empty()
+            && package
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_@".contains(&c))
+            && (body.is_empty() || body.starts_with(char::is_whitespace))
+        {
+            return Some(body.trim());
+        }
+    }
+    if trimmed.is_empty()
+        || [
+            "(",
+            ")",
+            "l.",
+            "...",
+            "Type <",
+            "See the ",
+            "For immediate help",
+            "Latexmk:",
+            "Transcript written",
+            "Output written",
+            "Run number ",
+            "This is ",
+            "==> ",
+            "---",
+            "***",
+        ]
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+        || diagnostic_header(trimmed).is_some()
+    {
+        return None;
+    }
+    (wrapped || line.starts_with(char::is_whitespace)).then_some(trimmed)
+}
+
+fn parse_file_line_error(line: &str) -> Option<(&str, u32, &str)> {
     for (at, _) in line.match_indices(':') {
         let tail = &line[at + 1..];
         let Some((number, message)) = tail.split_once(':') else {
@@ -1435,13 +1568,15 @@ fn parse_file_line_error(line: &str) -> Option<(String, u32, String)> {
         let Ok(number) = number.parse::<u32>() else {
             continue;
         };
-        let file = line[..at].trim();
-        if file.ends_with(".tex")
-            || file.ends_with(".sty")
-            || file.ends_with(".cls")
-            || file.ends_with(".bib")
-        {
-            return Some((file.into(), number, message.trim().into()));
+        let file = line[..at].trim().trim_matches('"');
+        if file.rsplit_once('.').is_some_and(|(_, extension)| {
+            [
+                "tex", "ltx", "sty", "cls", "bib", "def", "ldf", "cfg", "clo",
+            ]
+            .iter()
+            .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+        }) {
+            return Some((file, number, message.trim()));
         }
     }
     None

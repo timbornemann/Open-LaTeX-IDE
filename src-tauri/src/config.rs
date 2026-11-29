@@ -2,11 +2,13 @@ use crate::{
     error::{AppError, AppResult},
     workspace::{atomic_write, read_bounded, Workspace, MAX_DOCUMENT_BYTES},
 };
+use latex_services::PdfEngine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
     collections::HashMap,
     fs,
+    io::Read,
     path::PathBuf,
     sync::{Mutex, OnceLock},
 };
@@ -14,6 +16,96 @@ use std::{
 static USER_SETTINGS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static TRUST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static RESUME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+const PDF_ENGINE_HEADER_BYTES: usize = 64 * 1024;
+const PDF_ENGINE_HEADER_LINES: usize = 64;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PdfEngineMode {
+    Auto,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PdfEngineSource {
+    Directive,
+    Project,
+    Default,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct PdfEngineResolution {
+    pub engine: PdfEngine,
+    pub source: PdfEngineSource,
+}
+
+pub fn pdf_engine_name(engine: PdfEngine) -> &'static str {
+    match engine {
+        PdfEngine::Pdflatex => "pdflatex",
+        PdfEngine::Xelatex => "xelatex",
+        PdfEngine::Lualatex => "lualatex",
+    }
+}
+
+fn parse_pdf_engine(name: &str) -> Option<PdfEngine> {
+    [PdfEngine::Pdflatex, PdfEngine::Xelatex, PdfEngine::Lualatex]
+        .into_iter()
+        .find(|engine| name == pdf_engine_name(*engine))
+}
+
+fn tex_program_directive(source: &str) -> Option<PdfEngine> {
+    for line in source
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .take(PDF_ENGINE_HEADER_LINES)
+    {
+        let line = line.trim_start();
+        if line.is_empty() {
+            continue;
+        }
+        let Some(comment) = line.strip_prefix('%') else {
+            break;
+        };
+        let Some((key, value)) = comment.split_once('=') else {
+            continue;
+        };
+        let mut words = key.split_ascii_whitespace();
+        if words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("!tex"))
+            && words
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case("program"))
+            && words.next().is_none()
+        {
+            if let Some(engine) = parse_pdf_engine(&value.trim().to_ascii_lowercase()) {
+                return Some(engine);
+            }
+        }
+    }
+    None
+}
+
+fn read_tex_program_directive(ws: &Workspace, relative: &str) -> Option<PdfEngine> {
+    let path = ws.resolve(relative).ok()?;
+    if !path.is_file() {
+        return None;
+    }
+    let mut header = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take((PDF_ENGINE_HEADER_BYTES + 1) as u64)
+        .read_to_end(&mut header)
+        .ok()?;
+    if header.len() > PDF_ENGINE_HEADER_BYTES {
+        let last_line = header[..PDF_ENGINE_HEADER_BYTES]
+            .iter()
+            .rposition(|byte| *byte == b'\n')?;
+        header.truncate(last_line + 1);
+    }
+    tex_program_directive(&String::from_utf8_lossy(&header))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +127,8 @@ pub struct ProjectConfig {
     pub bibliography_file: Option<String>,
     pub document_language: String,
     pub pdf_profile: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdf_engine_mode: Option<PdfEngineMode>,
     pub html_profile: Value,
     pub custom_profiles: Vec<CustomProfile>,
     pub output_directory: Option<String>,
@@ -50,6 +144,7 @@ impl Default for ProjectConfig {
             bibliography_file: None,
             document_language: "auto".into(),
             pdf_profile: serde_json::json!({"kind":"latexmk","engine":"pdflatex"}),
+            pdf_engine_mode: Some(PdfEngineMode::Auto),
             html_profile: serde_json::json!({"kind":"make4ht"}),
             custom_profiles: vec![],
             output_directory: None,
@@ -59,6 +154,43 @@ impl Default for ProjectConfig {
 }
 
 impl ProjectConfig {
+    pub fn configured_pdf_engine(&self) -> Option<PdfEngine> {
+        if self.pdf_profile.get("kind")?.as_str()? != "latexmk" {
+            return None;
+        }
+        parse_pdf_engine(self.pdf_profile.get("engine")?.as_str()?)
+    }
+
+    pub fn resolve_pdf_engine(&self, ws: &Workspace) -> Option<PdfEngineResolution> {
+        let engine = self.configured_pdf_engine()?;
+        let automatic = match self.pdf_engine_mode {
+            Some(PdfEngineMode::Auto) => true,
+            Some(PdfEngineMode::Manual) => false,
+            // Older projects persisted the generated pdfLaTeX default as a profile.
+            None => engine == PdfEngine::Pdflatex,
+        };
+        if !automatic {
+            return Some(PdfEngineResolution {
+                engine,
+                source: PdfEngineSource::Project,
+            });
+        }
+        if let Some(engine) = self
+            .main_document
+            .as_deref()
+            .and_then(|path| read_tex_program_directive(ws, path))
+        {
+            return Some(PdfEngineResolution {
+                engine,
+                source: PdfEngineSource::Directive,
+            });
+        }
+        Some(PdfEngineResolution {
+            engine,
+            source: PdfEngineSource::Default,
+        })
+    }
+
     pub fn validate(&self, ws: &Workspace) -> AppResult<()> {
         if self.schema_version != 1 {
             return Err(AppError::new("CONFIG_INVALID", "unsupported schemaVersion"));
@@ -83,13 +215,7 @@ impl ProjectConfig {
             .and_then(Value::as_str)
             .unwrap_or("");
         if !match pdf_kind {
-            "latexmk" => ["pdflatex", "xelatex", "lualatex"].contains(
-                &self
-                    .pdf_profile
-                    .get("engine")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-            ),
+            "latexmk" => self.configured_pdf_engine().is_some(),
             "custom" => self.pdf_profile.get("id").and_then(Value::as_str).is_some(),
             _ => false,
         } {
@@ -975,6 +1101,90 @@ pub fn clear_recovery(ws: &Workspace, path: &str) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tex_program_directive_requires_a_supported_program_in_the_header() {
+        assert_eq!(
+            tex_program_directive("\u{feff}\r\n %!tEx PROGRAM = LuaLaTeX\r\n% !TeX program = xelatex\r\n\\documentclass{article}"),
+            Some(PdfEngine::Lualatex)
+        );
+        assert_eq!(
+            tex_program_directive("% !TeX program = unknown\n% !TeX program = xelatex\n"),
+            Some(PdfEngine::Xelatex)
+        );
+        for source in [
+            "% !TeX program = lualatex --shell-escape\n",
+            "% example: !TeX program = pdflatex\n",
+            "\\documentclass{article}\n% !TeX program = lualatex\n",
+        ] {
+            assert_eq!(tex_program_directive(source), None);
+        }
+        let beyond_header = format!("{}% !TeX program = lualatex\n", "% heading\n".repeat(64));
+        assert_eq!(tex_program_directive(&beyond_header), None);
+    }
+
+    #[test]
+    fn pdf_engine_resolution_preserves_legacy_and_explicit_choices() {
+        let temp = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(temp.path()).unwrap();
+        let main = temp.path().join("main.tex");
+        fs::write(&main, "% !TeX program = lualatex\n").unwrap();
+        let mut project = ProjectConfig {
+            main_document: Some("main.tex".into()),
+            pdf_engine_mode: None,
+            ..Default::default()
+        };
+        let legacy = serde_json::to_vec(&project).unwrap();
+        let path = project_path(&ws).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &legacy).unwrap();
+        let loaded = get_project(&ws).unwrap();
+        assert_eq!(loaded.pdf_engine_mode, None);
+        assert_eq!(
+            loaded.resolve_pdf_engine(&ws),
+            Some(PdfEngineResolution {
+                engine: PdfEngine::Lualatex,
+                source: PdfEngineSource::Directive
+            })
+        );
+        assert_eq!(fs::read(path).unwrap(), legacy);
+
+        project.pdf_profile["engine"] = serde_json::json!("xelatex");
+        assert_eq!(
+            project.resolve_pdf_engine(&ws),
+            Some(PdfEngineResolution {
+                engine: PdfEngine::Xelatex,
+                source: PdfEngineSource::Project
+            })
+        );
+        project.pdf_profile["engine"] = serde_json::json!("pdflatex");
+        project.pdf_engine_mode = Some(PdfEngineMode::Manual);
+        assert_eq!(
+            project.resolve_pdf_engine(&ws),
+            Some(PdfEngineResolution {
+                engine: PdfEngine::Pdflatex,
+                source: PdfEngineSource::Project
+            })
+        );
+        project.pdf_engine_mode = Some(PdfEngineMode::Auto);
+        fs::write(
+            &main,
+            format!(
+                "%{}\n% !TeX program = lualatex\n",
+                " ".repeat(PDF_ENGINE_HEADER_BYTES)
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            project.resolve_pdf_engine(&ws),
+            Some(PdfEngineResolution {
+                engine: PdfEngine::Pdflatex,
+                source: PdfEngineSource::Default
+            })
+        );
+        project.pdf_profile = serde_json::json!({"kind":"custom","id":"thesis"});
+        assert_eq!(project.resolve_pdf_engine(&ws), None);
+    }
 
     #[test]
     fn resume_migrates_once_and_explicit_empty_does_not_fall_back() {

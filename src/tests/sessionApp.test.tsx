@@ -114,6 +114,33 @@ describe("App update notice", () => {
 });
 
 describe("App project session flow", () => {
+  it("shows the detected PDF engine and keeps an explicit pdfLaTeX override", async () => {
+    vi.mocked(api.currentWorkspace).mockResolvedValue({
+      ...first,
+      pdfEngineResolution: { engine: "lualatex", source: "directive" },
+    });
+    const configure = vi.spyOn(api, "setProjectConfig").mockImplementation(async (_, config) => ({
+      workspaceRevision: 2,
+      projectConfig: config,
+      pdfEngineResolution: { engine: "pdflatex", source: "project" },
+    }));
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "LuaLaTeX" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const engine = within(dialog).getByRole("combobox", { name: "PDF engine" });
+    expect(engine).toHaveDisplayValue("Automatic from main document (LuaLaTeX)");
+
+    fireEvent.change(engine, { target: { value: "pdflatex" } });
+    await waitFor(() => expect(engine).toHaveDisplayValue("pdfLaTeX"));
+    expect(configure).toHaveBeenCalledExactlyOnceWith("first", {
+      ...first.projectConfig,
+      pdfEngineMode: "manual",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "pdfLaTeX" })).toBeInTheDocument();
+  });
+
   it("restores source tabs and groups from personal settings", async () => {
     restoredEditorSession();
     vi.mocked(api.restoreLastWorkspace).mockResolvedValue(first);

@@ -4,6 +4,7 @@ import {
   api,
   type DictionaryLanguage,
   type PdfEngine,
+  type PdfEngineResolution,
   type ProjectConfig,
   type UserSettings,
 } from "./bridge";
@@ -11,6 +12,7 @@ import { t } from "./i18n";
 import type { Theme } from "./theme";
 import { Button, Dialog, Notice, Select, TextField, Toggle } from "./ui";
 import { ProfileSettings } from "./ProfileSettings";
+import { pdfEngineLabels, usesAutomaticPdfEngine } from "./pdfEngine";
 import {
   defaultKeybindings,
   shortcutFromEvent,
@@ -21,6 +23,7 @@ export function SettingsView({
   settings,
   theme,
   projectConfig,
+  pdfEngineResolution,
   workspaceId,
   updateInfo,
   updateStatus,
@@ -36,6 +39,7 @@ export function SettingsView({
   settings: UserSettings;
   theme: Theme;
   projectConfig?: ProjectConfig;
+  pdfEngineResolution?: PdfEngineResolution | null;
   workspaceId?: string;
   updateInfo: { available: boolean; version?: string; notes?: string } | null;
   updateStatus:
@@ -256,26 +260,35 @@ export function SettingsView({
         />
         {projectConfig && (
           <>
-            <Select
+            <Select<"auto" | "custom" | PdfEngine>
               label={t(language, "engine")}
               value={
-                projectConfig.pdfProfile.kind === "latexmk"
-                  ? projectConfig.pdfProfile.engine
-                  : "custom"
+                projectConfig.pdfProfile.kind === "custom"
+                  ? "custom"
+                  : usesAutomaticPdfEngine(projectConfig)
+                    ? "auto"
+                    : projectConfig.pdfProfile.engine
               }
               options={[
-                { value: "pdflatex", label: "pdfLaTeX" },
-                { value: "xelatex", label: "XeLaTeX" },
-                { value: "lualatex", label: "LuaLaTeX" },
+                {
+                  value: "auto",
+                  label: pdfEngineResolution && usesAutomaticPdfEngine(projectConfig)
+                    ? `${t(language, "pdfEngineAutomatic")} (${pdfEngineLabels[pdfEngineResolution.engine]})`
+                    : t(language, "pdfEngineAutomatic"),
+                },
+                { value: "pdflatex", label: pdfEngineLabels.pdflatex },
+                { value: "xelatex", label: pdfEngineLabels.xelatex },
+                { value: "lualatex", label: pdfEngineLabels.lualatex },
                 ...(projectConfig.pdfProfile.kind === "custom"
-                  ? [{ value: "custom", label: projectConfig.pdfProfile.id }]
+                  ? [{ value: "custom" as const, label: projectConfig.pdfProfile.id }]
                   : []),
               ]}
               onChange={(value) => {
                 if (value !== "custom")
                   void onProjectConfig({
                     ...projectConfig,
-                    pdfProfile: { kind: "latexmk", engine: value as PdfEngine },
+                    pdfEngineMode: value === "auto" ? "auto" : "manual",
+                    pdfProfile: { kind: "latexmk", engine: value === "auto" ? "pdflatex" : value },
                   });
               }}
             />

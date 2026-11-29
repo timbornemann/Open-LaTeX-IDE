@@ -341,6 +341,8 @@ struct WorkspaceInfo {
     root_path: String,
     workspace_revision: u64,
     project_config: config::ProjectConfig,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pdf_engine_resolution: Option<config::PdfEngineResolution>,
     project_config_error: Option<Value>,
     candidates: Vec<String>,
     focused_elsewhere: bool,
@@ -382,6 +384,7 @@ fn info(
             .into_owned(),
         root_path: ws.root.to_string_lossy().into_owned(),
         workspace_revision: ws.revision(),
+        pdf_engine_resolution: project_config.resolve_pdf_engine(ws),
         project_config,
         project_config_error,
         candidates,
@@ -1392,11 +1395,49 @@ struct BuildWireRequest {
     workspace_revision: u64,
 }
 
+struct PreparedServiceBuild {
+    request: latex_services::BuildRequest,
+    profile_id: String,
+    pdf_engine_resolution: Option<config::PdfEngineResolution>,
+}
+
+fn with_pdf_engine_resolution(
+    mut payload: Value,
+    resolution: Option<config::PdfEngineResolution>,
+) -> Value {
+    if let Some(resolution) = resolution {
+        payload["pdfEngineResolution"] = json!(resolution);
+    }
+    payload
+}
+
+fn resolve_pdf_build_engine(
+    ws: &workspace::Workspace,
+    project: &config::ProjectConfig,
+    wire: &BuildWireRequest,
+) -> AppResult<config::PdfEngineResolution> {
+    if wire.target != "pdf"
+        || !project.configured_pdf_engine().is_some_and(|engine| {
+            wire.profile_id.strip_prefix("latexmk:") == Some(config::pdf_engine_name(engine))
+        })
+        || project.main_document.as_deref() != Some(wire.main_document.as_str())
+    {
+        return Err(AppError::new(
+            "STALE_BUILD",
+            "The selected main document or PDF profile changed",
+        ));
+    }
+    project
+        .resolve_pdf_engine(ws)
+        .ok_or_else(|| AppError::new("BUILD_FAILED", "PDF engine not configured"))
+}
+
 fn service_build_request(
     ws: &workspace::Workspace,
     wire: &BuildWireRequest,
-) -> AppResult<latex_services::BuildRequest> {
-    if wire.workspace_revision != ws.revision() {
+) -> AppResult<PreparedServiceBuild> {
+    let revision = ws.revision();
+    if wire.workspace_revision != revision {
         return Err(AppError::new("STALE_BUILD", "Workspace revision changed"));
     }
     ws.resolve(&wire.main_document)?;
@@ -1409,28 +1450,27 @@ fn service_build_request(
         "html" => latex_services::BuildTarget::Html,
         _ => return Err(AppError::new("BUILD_FAILED", "invalid target")),
     };
-    let profile = match wire.profile_id.as_str() {
-        "latexmk:pdflatex" => latex_services::BuildProfile::Latexmk {
-            engine: latex_services::PdfEngine::Pdflatex,
-            shell_escape: false,
-            use_project_rc: ws.root.join(".latexmkrc").is_file(),
-        },
-        "latexmk:xelatex" => latex_services::BuildProfile::Latexmk {
-            engine: latex_services::PdfEngine::Xelatex,
-            shell_escape: false,
-            use_project_rc: ws.root.join(".latexmkrc").is_file(),
-        },
-        "latexmk:lualatex" => latex_services::BuildProfile::Latexmk {
-            engine: latex_services::PdfEngine::Lualatex,
-            shell_escape: false,
-            use_project_rc: ws.root.join(".latexmkrc").is_file(),
-        },
-        "make4ht" => latex_services::BuildProfile::Make4ht {
-            use_project_mk4: ws
-                .root
-                .join(Path::new(&wire.main_document).with_extension("mk4"))
-                .is_file(),
-        },
+    let (profile, pdf_engine_resolution) = match wire.profile_id.as_str() {
+        "latexmk:pdflatex" | "latexmk:xelatex" | "latexmk:lualatex" => {
+            let resolution = resolve_pdf_build_engine(ws, &project, wire)?;
+            (
+                latex_services::BuildProfile::Latexmk {
+                    engine: resolution.engine,
+                    shell_escape: false,
+                    use_project_rc: ws.root.join(".latexmkrc").is_file(),
+                },
+                Some(resolution),
+            )
+        }
+        "make4ht" => (
+            latex_services::BuildProfile::Make4ht {
+                use_project_mk4: ws
+                    .root
+                    .join(Path::new(&wire.main_document).with_extension("mk4"))
+                    .is_file(),
+            },
+            None,
+        ),
         id => {
             let custom = project
                 .custom_profiles
@@ -1438,13 +1478,16 @@ fn service_build_request(
                 .find(|p| p.id == id && p.target == wire.target)
                 .ok_or_else(|| AppError::new("BUILD_FAILED", "profile not found"))?;
             let executable = PathBuf::from(&custom.executable);
-            latex_services::BuildProfile::Custom {
-                executable,
-                args: custom.args.clone(),
-                working_directory: PathBuf::from(&custom.working_directory),
-                environment: custom.environment.clone(),
-                output_path: PathBuf::from(&custom.output_path),
-            }
+            (
+                latex_services::BuildProfile::Custom {
+                    executable,
+                    args: custom.args.clone(),
+                    working_directory: PathBuf::from(&custom.working_directory),
+                    environment: custom.environment.clone(),
+                    output_path: PathBuf::from(&custom.output_path),
+                },
+                None,
+            )
         }
     };
     let settings = config::read_user()?;
@@ -1458,7 +1501,7 @@ fn service_build_request(
         main_document: PathBuf::from(&wire.main_document),
         target,
         profile,
-        revision: ws.revision(),
+        revision,
         package_mode,
         trusted_fingerprint: None,
         output_directory: project.output_directory.map(PathBuf::from),
@@ -1468,7 +1511,18 @@ fn service_build_request(
             request.trusted_fingerprint = Some(fingerprint);
         }
     }
-    Ok(request)
+    if ws.revision() != revision {
+        return Err(AppError::new("STALE_BUILD", "Workspace revision changed"));
+    }
+    let profile_id = pdf_engine_resolution.map_or_else(
+        || wire.profile_id.clone(),
+        |resolution| format!("latexmk:{}", config::pdf_engine_name(resolution.engine)),
+    );
+    Ok(PreparedServiceBuild {
+        request,
+        profile_id,
+        pdf_engine_resolution,
+    })
 }
 
 #[tauri::command]
@@ -1478,7 +1532,11 @@ fn get_build_trust_fingerprint(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let build = service_build_request(&ws, &request)?;
+    let PreparedServiceBuild {
+        request: build,
+        profile_id,
+        pdf_engine_resolution,
+    } = service_build_request(&ws, &request)?;
     let fingerprint = latex_services::trust_fingerprint(&build).map_err(service_error)?;
     if let Some(ref fingerprint) = fingerprint {
         state
@@ -1489,7 +1547,7 @@ fn get_build_trust_fingerprint(
     }
     let mut review_text = format!(
         "Profile: {}\nTarget: {}\nMain document: {}\n",
-        request.profile_id, request.target, request.main_document
+        profile_id, request.target, request.main_document
     );
     if let latex_services::BuildProfile::Custom {
         executable,
@@ -1518,33 +1576,25 @@ fn get_build_trust_fingerprint(
             ));
         }
     }
-    Ok(
-        json!({"recipeFingerprint":fingerprint,"trusted":fingerprint.as_deref().is_some_and(|f| config::project_trusted(&ws,f).unwrap_or(false)),"reviewText":review_text}),
-    )
+    Ok(with_pdf_engine_resolution(
+        json!({"recipeFingerprint":fingerprint,"trusted":fingerprint.as_deref().is_some_and(|f| config::project_trusted(&ws,f).unwrap_or(false)),"reviewText":review_text,"profileId":profile_id}),
+        pdf_engine_resolution,
+    ))
 }
 
-fn wire_diagnostic(
-    diagnostic: &latex_services::Diagnostic,
-    workspace_root: &Path,
-    main_document: &str,
-) -> Value {
-    let file = diagnostic.file.as_deref().unwrap_or(main_document);
-    let path = Path::new(file);
-    let candidate = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        workspace_root.join(file.replace('\\', "/"))
-    };
-    let uri = candidate
-        .canonicalize()
-        .ok()
-        .and_then(|absolute| {
-            absolute
-                .strip_prefix(workspace_root)
-                .ok()
-                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
-        })
-        .unwrap_or_else(|| main_document.to_owned());
+fn wire_diagnostic(diagnostic: &latex_services::Diagnostic, workspace_root: &Path) -> Value {
+    let file = diagnostic.file.as_deref();
+    let uri = file.and_then(|file| {
+        let path = Path::new(file);
+        let candidate = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            workspace_root.join(file.replace('\\', "/"))
+        };
+        let absolute = candidate.canonicalize().ok()?;
+        let relative = absolute.strip_prefix(workspace_root).ok()?;
+        (!relative.as_os_str().is_empty()).then(|| relative.to_string_lossy().replace('\\', "/"))
+    });
     let source = match diagnostic.source.as_str() {
         "texlab" => "texlab",
         "ltex" => "ltex",
@@ -1556,8 +1606,19 @@ fn wire_diagnostic(
         "warning" | "warn" => "warning",
         _ => "information",
     };
-    let range = diagnostic.line.map(|line|json!({"startLine":line.saturating_sub(1),"startColumn":0,"endLine":line.saturating_sub(1),"endColumn":1}));
-    json!({"source":source,"uri":uri,"range":range,"severity":severity,"message":diagnostic.message})
+    let line = diagnostic.line.filter(|line| *line > 0);
+    let range = uri
+        .as_ref()
+        .and(line)
+        .map(|line| json!({"startLine":line - 1,"startColumn":0,"endLine":line - 1,"endColumn":1}));
+    let mut value = json!({"source":source,"uri":uri,"range":range,"severity":severity,"message":diagnostic.message});
+    if let Some(file) = file.filter(|_| uri.is_none()) {
+        value["externalLocation"] = match line {
+            Some(line) => json!({"path":file,"line":line}),
+            None => json!({"path":file}),
+        };
+    }
+    value
 }
 
 const MAX_STORED_BUILD_LOG_BYTES: usize = 1024 * 1024;
@@ -1638,7 +1699,7 @@ fn finished_build_payload(
     workspace_root: &Path,
     main_document: &str,
 ) -> Value {
-    let mut payload = json!({"workspaceId":workspace_id,"buildId":build_id,"workspaceRevision":result.revision,"mainDocument":main_document,"target":target,"profileId":profile_id,"state":format!("{:?}",result.state).to_lowercase(),"artifactId":result.artifact.as_ref().map(|a|a.id.clone()),"message":result.error,"missingPackage":latex_services::missing_package(&result.log),"log":result.log,"diagnostics":result.diagnostics.iter().map(|diagnostic|wire_diagnostic(diagnostic,workspace_root,main_document)).collect::<Vec<_>>() });
+    let mut payload = json!({"workspaceId":workspace_id,"buildId":build_id,"workspaceRevision":result.revision,"mainDocument":main_document,"target":target,"profileId":profile_id,"state":format!("{:?}",result.state).to_lowercase(),"artifactId":result.artifact.as_ref().map(|a|a.id.clone()),"message":result.error,"missingPackage":latex_services::missing_package(&result.log),"log":result.log,"diagnostics":result.diagnostics.iter().map(|diagnostic|wire_diagnostic(diagnostic,workspace_root)).collect::<Vec<_>>() });
     if let Some(code) = result.error_code {
         payload["errorCode"] = json!(code);
     }
@@ -1653,7 +1714,11 @@ fn start_build(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let mut build = service_build_request(&ws, &request)?;
+    let PreparedServiceBuild {
+        request: mut build,
+        profile_id,
+        pdf_engine_resolution,
+    } = service_build_request(&ws, &request)?;
     if build.trusted_fingerprint.is_none() {
         match &mut build.profile {
             latex_services::BuildProfile::Latexmk { use_project_rc, .. } => *use_project_rc = false,
@@ -1671,7 +1736,14 @@ fn start_build(
     let distribution = selected_distribution()?;
     let build_id = uuid::Uuid::new_v4().to_string();
     let revision = build.revision;
-    let event = json!({"workspaceId":ws.id,"buildId":build_id,"workspaceRevision":revision,"mainDocument":request.main_document,"target":request.target,"profileId":request.profile_id,"state":"queued","log":"","logSequence":0,"diagnostics":[]});
+    let event = with_pdf_engine_resolution(
+        json!({"workspaceId":ws.id,"buildId":build_id,"workspaceRevision":revision,"mainDocument":request.main_document,"target":request.target,"profileId":profile_id,"state":"queued","log":"","logSequence":0,"diagnostics":[]}),
+        pdf_engine_resolution,
+    );
+    let response = with_pdf_engine_resolution(
+        json!({"buildId":build_id,"state":"queued","profileId":profile_id}),
+        pdf_engine_resolution,
+    );
     state
         .builds
         .lock()
@@ -1686,7 +1758,6 @@ fn start_build(
     let coordinator = state.build_coordinator.clone();
     let window_label = window.label().to_owned();
     let workspace_id = ws.id.clone();
-    let profile_id = request.profile_id.clone();
     let main_document = request.main_document.clone();
     let workspace_root = ws.root.clone();
     let target = request.target.clone();
@@ -1748,7 +1819,7 @@ fn start_build(
                 }
             },
         );
-        let mut finished = match result {
+        let finished = match result {
             Ok(result) => finished_build_payload(
                 result,
                 &workspace_id,
@@ -1762,6 +1833,7 @@ fn start_build(
                 json!({"workspaceId":workspace_id,"buildId":id_for_task,"workspaceRevision":revision,"mainDocument":main_document,"target":target,"profileId":profile_id,"state":"failed","errorCode":error.code,"message":error.detail,"log":"","diagnostics":[]})
             }
         };
+        let mut finished = with_pdf_engine_resolution(finished, pdf_engine_resolution);
         if let Some(log) = finished
             .get("log")
             .and_then(Value::as_str)
@@ -1801,7 +1873,7 @@ fn start_build(
             );
         }
     });
-    Ok(json!({"buildId":build_id,"state":"queued"}))
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -5005,7 +5077,20 @@ fn get_project_config(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    Ok(json!({"workspaceRevision":ws.revision(),"projectConfig":config::get_project(&ws)?}))
+    let project_config = config::get_project(&ws)?;
+    Ok(project_config_payload(&ws, ws.revision(), project_config))
+}
+
+fn project_config_payload(
+    ws: &workspace::Workspace,
+    revision: u64,
+    project_config: config::ProjectConfig,
+) -> Value {
+    let resolution = project_config.resolve_pdf_engine(ws);
+    with_pdf_engine_resolution(
+        json!({"workspaceRevision":revision,"projectConfig":project_config}),
+        resolution,
+    )
 }
 #[tauri::command]
 fn read_project_config_source(
@@ -5068,7 +5153,7 @@ fn repair_project_config(
     };
     state.build_coordinator.invalidate(&ws.root, revision);
     let _ = window.emit_to(tauri::EventTarget::webview_window(window.label()), "treeChanged", json!({"workspaceId":ws.id,"workspaceRevision":revision,"paths":[".open-latex-ide/project.json"]}));
-    Ok(json!({"workspaceRevision":revision,"projectConfig":proposed}))
+    Ok(project_config_payload(&ws, revision, proposed))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5102,7 +5187,7 @@ fn set_project_config(
     };
     let revision = ws.external_changed();
     state.build_coordinator.invalidate(&ws.root, revision);
-    Ok(json!({"workspaceRevision":revision,"projectConfig":project_config}))
+    Ok(project_config_payload(&ws, revision, project_config))
 }
 #[tauri::command]
 fn get_user_settings() -> AppResult<config::UserSettings> {
@@ -5162,7 +5247,7 @@ async fn grant_project_trust(
         return Err(AppError::new("PROJECT_UNTRUSTED", "wrong workspace"));
     }
     let current = service_build_request(&ws, &pending)?;
-    let actual = latex_services::trust_fingerprint(&current).map_err(service_error)?;
+    let actual = latex_services::trust_fingerprint(&current.request).map_err(service_error)?;
     if actual.as_deref() != Some(&request.recipe_fingerprint) {
         return Err(AppError::new(
             "PROJECT_UNTRUSTED",
@@ -6827,12 +6912,19 @@ mod host_tests {
         let project: super::config::ProjectConfig =
             serde_json::from_value(fixture["workspace"]["projectConfig"].clone()).unwrap();
         assert_eq!(project.main_document.as_deref(), Some("main.tex"));
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("main.tex"), "% !TeX program = lualatex\n").unwrap();
+        let ws = super::workspace::Workspaces::default()
+            .open(root.path())
+            .unwrap();
         assert_eq!(
-            serde_json::json!({"workspaceRevision":fixture["workspace"]["workspaceRevision"],"projectConfig":project}),
+            super::project_config_payload(
+                &ws,
+                fixture["workspace"]["workspaceRevision"].as_u64().unwrap(),
+                project
+            ),
             fixture["projectConfigResponse"]
         );
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("main.tex"), "x").unwrap();
         let diagnostic = latex_services::Diagnostic {
             source: "latexmk".into(),
             file: Some("main.tex".into()),
@@ -6841,11 +6933,84 @@ mod host_tests {
             message: "Undefined control sequence".into(),
         };
         assert_eq!(
-            super::wire_diagnostic(&diagnostic, root.path(), "main.tex"),
+            super::wire_diagnostic(&diagnostic, &root.path().canonicalize().unwrap()),
             fixture["buildFinished"]["diagnostics"][0]
         );
         assert!(fixture["lspResponse"]["result"]["path"].is_string());
         assert_eq!(fixture["artifact"]["dataBase64"], "");
+    }
+
+    #[test]
+    fn external_build_diagnostics_keep_their_line_without_an_editor_range() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let installation = tempfile::tempdir().unwrap();
+        let file = installation.path().join("fontspec.sty");
+        std::fs::write(&file, "").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let diagnostic = latex_services::Diagnostic {
+            source: "latexmk".into(),
+            file: Some(path.clone()),
+            line: Some(100),
+            severity: "error".into(),
+            message: "Use LuaLaTeX or XeLaTeX".into(),
+        };
+        let wire = super::wire_diagnostic(&diagnostic, &root);
+        assert!(wire["uri"].is_null());
+        assert!(wire["range"].is_null());
+        assert_eq!(
+            wire["externalLocation"],
+            serde_json::json!({"path": path, "line": 100})
+        );
+    }
+
+    #[test]
+    fn automatic_pdf_engine_requires_the_configured_request_and_main_document() {
+        use super::{config, resolve_pdf_build_engine, workspace::Workspaces, BuildWireRequest};
+        use latex_services::PdfEngine;
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("main.tex"), "% !TeX program = lualatex\n").unwrap();
+        std::fs::write(
+            root.path().join("chapter.tex"),
+            "% !TeX program = xelatex\n",
+        )
+        .unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        let project = config::ProjectConfig {
+            main_document: Some("main.tex".into()),
+            ..Default::default()
+        };
+        let mut wire = BuildWireRequest {
+            workspace_id: ws.id.clone(),
+            main_document: "main.tex".into(),
+            target: "pdf".into(),
+            profile_id: "latexmk:pdflatex".into(),
+            reason: "manual".into(),
+            workspace_revision: ws.revision(),
+        };
+        assert_eq!(
+            resolve_pdf_build_engine(&ws, &project, &wire).unwrap(),
+            config::PdfEngineResolution {
+                engine: PdfEngine::Lualatex,
+                source: config::PdfEngineSource::Directive
+            }
+        );
+        wire.profile_id = "latexmk:lualatex".into();
+        assert_eq!(
+            resolve_pdf_build_engine(&ws, &project, &wire)
+                .unwrap_err()
+                .code,
+            "STALE_BUILD"
+        );
+        wire.profile_id = "latexmk:pdflatex".into();
+        wire.main_document = "chapter.tex".into();
+        assert_eq!(
+            resolve_pdf_build_engine(&ws, &project, &wire)
+                .unwrap_err()
+                .code,
+            "STALE_BUILD"
+        );
     }
 
     #[test]

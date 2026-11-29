@@ -83,6 +83,8 @@ The top bar includes an application-themed **File/Datei** menu at its left edge 
 
 The status bar shows only actionable state: main document, TeX engine, build progress/result, SyncTeX availability, cursor position, and document language. Errors link to the Problems panel. The terminal never opens automatically.
 
+The status bar shows the effective PDF engine. Settings offers automatic selection from the main document and explicit built-in choices.
+
 ## Component contract
 
 Every component documents appearance, keyboard behavior, accessible name, loading/empty/error states, and theme tokens. The shared library begins with:
@@ -96,6 +98,8 @@ Every component documents appearance, keyboard behavior, accessible name, loadin
 Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `disabled`, `busy`, `error`, `empty`, `dirty`, and `stale`. A stale preview shows a visible but quiet marker and retains its last successful content. A dirty tab has a shape marker and accessible label. A busy build reports progress in text as well as animation. Dialogs have predictable initial focus, Escape handling, and focus restoration.
 
 Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
+
+Problems uses shared fields, selects, and buttons. Severity has a written label. Each entry wraps its message and shows the reporting tool and available position. A workspace file can be opened from the entry, while a toolchain file is a display location. Search, severity and source filters, and sorting apply to the visible list. The copy actions include the message and its context for one entry or the current list.
 
 The outline uses the shared tree row to show the active document's recognized hierarchy. If there are no recognized section headings, titled list entries may form the hierarchy instead of generic list-item labels. Rows navigate to source and, when available, its PDF position; the source group remains active while the PDF is shown beside it. Disclosure controls expand or collapse children. Arrow keys, Home, and End move within the tree; Enter or Space navigates. Loading, updating, empty, unavailable, error, and partial-result states are localized. During a same-document refresh, the existing tree remains visible and retains focus and expansion state; a different document never displays the previous file's symbols.
 

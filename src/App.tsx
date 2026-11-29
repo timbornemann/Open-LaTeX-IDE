@@ -13,7 +13,6 @@ import { isTauri } from "@tauri-apps/api/core";
 import {
   BookOpen,
   Braces,
-  CircleAlert,
   Command,
   FilePlus2,
   FolderOpen,
@@ -39,7 +38,7 @@ import {
   type UserSettings,
   type PreparedWorkspaceOpen,
 } from "./bridge";
-import { diagnosticSeverityLabel, t, type Key, type Language } from "./i18n";
+import { t, type Key, type Language } from "./i18n";
 import { graphite, validateTheme, applyTheme, type Theme } from "./theme";
 import { useWorkspace } from "./model";
 import {
@@ -55,6 +54,7 @@ import {
 import type { EditorGroup } from "./bridge";
 import { FileTree } from "./FileTree";
 import { SettingsView } from "./SettingsView";
+import { pdfEngineLabels } from "./pdfEngine";
 import { fixtureEnabled } from "./fixture";
 import {
   Button,
@@ -86,6 +86,7 @@ import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette } from "./CommandPalette";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { PackageInstallDialog } from "./PackageInstallDialog";
+import { ProblemsView } from "./ProblemsView";
 import { FileMenu, type FileMenuAction } from "./FileMenu";
 
 type Sidebar = "explorer" | "search" | "outline";
@@ -267,6 +268,11 @@ export function App() {
   const openingTerminal = useRef(false);
   const language = settings.language;
   const w = model.workspace;
+  const pdfBuild = model.builds.pdf;
+  const pdfEngineResolution =
+    (pdfBuild?.workspaceRevision === w?.workspaceRevision
+      ? pdfBuild?.pdfEngineResolution
+      : undefined) ?? w?.pdfEngineResolution;
   useEffect(() => {
     if (modal === "zotero") {
       setZoteroItems([]);
@@ -2146,37 +2152,21 @@ export function App() {
                   </div>
                   {bottomOpen && (
                     <div className="bottom-content">
-                      {bottom === "problems" &&
-                        (model.diagnostics.length ? (
-                          model.diagnostics.map((problem, index) => (
-                            <button
-                              className="problem-row"
-                              key={index}
-                              onClick={() => {
-                                void openSource(problem.uri);
-                                if (problem.range)
-                                  setNavigation({
-                                    path: problem.uri,
-                                    line: problem.range.startLine + 1,
-                                    column: problem.range.startColumn + 1,
-                                    id: Date.now(),
-                                  });
-                              }}
-                            >
-                              <CircleAlert size={15} />
-                              <span className={`severity-${problem.severity}`}>
-                                {diagnosticSeverityLabel(
-                                  language,
-                                  problem.severity,
-                                )}
-                              </span>
-                              <span>{problem.message}</span>
-                              <small>{problem.uri}</small>
-                            </button>
-                          ))
-                        ) : (
-                          <p>{t(language, "diagnosticsEmpty")}</p>
-                        ))}
+                      <div hidden={bottom !== "problems"}>
+                        <ProblemsView
+                          key={w.workspaceId}
+                          language={language}
+                          diagnostics={model.diagnostics}
+                          onNavigate={({ uri, range }) => {
+                            if (!uri) return;
+                            if (!range) {
+                              void openSource(uri);
+                              return;
+                            }
+                            void navigateSource(uri, range.startLine + 1, range.startColumn + 1);
+                          }}
+                        />
+                      </div>
                       {bottom === "log" && (
                         <>
                           {model.builds[rightTab]?.errorCode && (
@@ -2251,7 +2241,7 @@ export function App() {
               </Button>
               <Button kind="quiet" onClick={() => setModal("settings")}>
                 {w.projectConfig.pdfProfile.kind === "latexmk"
-                  ? w.projectConfig.pdfProfile.engine
+                  ? pdfEngineLabels[pdfEngineResolution?.engine ?? w.projectConfig.pdfProfile.engine]
                   : w.projectConfig.pdfProfile.id}
               </Button>
               <span>
@@ -2304,6 +2294,7 @@ export function App() {
             settings={settings}
             theme={theme}
             projectConfig={w?.projectConfig}
+            pdfEngineResolution={pdfEngineResolution}
             workspaceId={w?.workspaceId}
             updateInfo={updateInfo}
             updateStatus={updateStatus}

@@ -41,6 +41,31 @@ describe("native diagnostic boundary", () => {
     expect(result.diagnostics[0].range?.startLine).toBe(2);
   });
 
+  it("keeps external and build-wide messages without creating editor locations", () => {
+    const externalLocation = { path: "C:/TeX/texmf/fontspec.sty", line: 100 };
+    const external = {
+      source: "latexmk",
+      uri: null,
+      externalLocation,
+      severity: "error",
+      message: "The fontspec package requires either XeTeX or LuaTeX.\nChange the typesetting engine.",
+    };
+    const summary = {
+      source: "latexmk",
+      uri: null,
+      severity: "error",
+      message: "No PDF was produced.",
+    };
+    const result = normalizeBuildDiagnostics([
+      external,
+      summary,
+      { ...external, uri: "main.tex" },
+      { ...external, externalLocation: { ...externalLocation, line: 0 } },
+    ]);
+    expect(result.rejected).toBe(2);
+    expect(result.diagnostics).toEqual([external, summary]);
+  });
+
   it("converts raw LSP diagnostics and rejects unsafe paths", () => {
     const raw = [
       {

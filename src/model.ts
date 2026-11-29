@@ -21,6 +21,7 @@ import {
 } from "./diagnostics";
 import { t } from "./i18n";
 import { displayAppError, displayErrorCode } from "./errorMessages";
+import { usesAutomaticPdfEngine } from "./pdfEngine";
 
 export type OpenDocument = DocumentData & {
   dirty: boolean;
@@ -1126,7 +1127,8 @@ export function useWorkspace(
           buildId: result.buildId,
           workspaceRevision: request.workspaceRevision,
           target,
-          profileId,
+          profileId: result.profileId ?? profileId,
+          pdfEngineResolution: result.pdfEngineResolution,
           state: result.state,
         };
         const latest =
@@ -1500,16 +1502,21 @@ export function useWorkspace(
         )
           return;
         workspaceRef.current = {
-          ...w,
+          ...workspaceRef.current!,
           projectConfig: result.projectConfig,
-          workspaceRevision: result.workspaceRevision,
+          pdfEngineResolution: result.pdfEngineResolution,
+          workspaceRevision: Math.max(
+            workspaceRef.current!.workspaceRevision,
+            result.workspaceRevision,
+          ),
         };
         setWorkspace((old) =>
           old?.workspaceId === w.workspaceId
             ? {
                 ...old,
                 projectConfig: result.projectConfig,
-                workspaceRevision: result.workspaceRevision,
+                pdfEngineResolution: result.pdfEngineResolution,
+                workspaceRevision: Math.max(old.workspaceRevision, result.workspaceRevision),
               }
             : old,
         );
@@ -1525,31 +1532,23 @@ export function useWorkspace(
     if (!w) return;
     const epoch = sessionEpoch.current;
     const result = await api.getProjectConfig(w.workspaceId);
+    const current = workspaceRef.current;
     if (
       sessionEpoch.current !== epoch ||
-      workspaceRef.current?.workspaceId !== w.workspaceId
+      current?.workspaceId !== w.workspaceId ||
+      result.workspaceRevision < current.workspaceRevision
     )
       return;
-    workspaceRef.current = {
-      ...workspaceRef.current!,
+    const configUpdate = {
       projectConfig: result.projectConfig,
+      pdfEngineResolution: result.pdfEngineResolution,
       projectConfigError: undefined,
-      workspaceRevision: Math.max(
-        workspaceRef.current!.workspaceRevision,
-        result.workspaceRevision,
-      ),
+      workspaceRevision: result.workspaceRevision,
     };
+    workspaceRef.current = { ...current, ...configUpdate };
     setWorkspace((old) =>
-      old?.workspaceId === w.workspaceId
-        ? {
-            ...old,
-            projectConfig: result.projectConfig,
-            projectConfigError: undefined,
-            workspaceRevision: Math.max(
-              old.workspaceRevision,
-              result.workspaceRevision,
-            ),
-          }
+      old?.workspaceId === w.workspaceId && old.workspaceRevision <= result.workspaceRevision
+        ? { ...old, ...configUpdate }
         : old,
     );
   }, []);
@@ -1825,14 +1824,26 @@ export function useWorkspace(
         }
         const parsed = normalizeBuildDiagnostics(result.diagnostics);
         if (parsed.rejected)
-          report(
-            `${parsed.rejected} invalid build diagnostic(s) were omitted.`,
-          );
+          report(t(settings.language, "invalidBuildDiagnostics"));
+        const buildDiagnostics = parsed.diagnostics;
+        if (
+          result.state === "failed" &&
+          !buildDiagnostics.some((diagnostic) => diagnostic.severity === "error")
+        ) {
+          const detail = (result.message ?? event.message)?.trim();
+          const message = errorCode
+            ? [displayErrorCode(errorCode, settings.language), detail].filter(Boolean).join("\n")
+            : detail || t(settings.language, "buildFailed");
+          buildDiagnostics.push({
+            source: event.target === "pdf" ? "latexmk" : "make4ht",
+            uri: null,
+            severity: "error",
+            message,
+          });
+        }
         setDiagnostics((old) => [
-          ...old.filter(
-            (item) => item.source !== "latexmk" && item.source !== "make4ht",
-          ),
-          ...parsed.diagnostics,
+          ...old.filter((item) => item.buildTarget !== event.target),
+          ...buildDiagnostics.map((item) => ({ ...item, buildTarget: event.target })),
         ]);
         if (result.missingPackage && errorCode !== "PACKAGE_POLICY_UNSAFE") {
           try {
@@ -1910,7 +1921,12 @@ export function useWorkspace(
         texlabGeneration.current += 1;
         setTexlabEpoch((old) => old + 1);
       }),
-      onNative<{ workspaceId: string; workspaceRevision: number; changeKind?: string }>(
+      onNative<{
+        workspaceId: string;
+        workspaceRevision: number;
+        changeKind?: string;
+        paths?: string[];
+      }>(
         "treeChanged",
         (event) => {
           if (event.workspaceId === workspaceRef.current?.workspaceId) {
@@ -1941,6 +1957,13 @@ export function useWorkspace(
                 : old,
             );
             void refreshTree();
+            const config = workspaceRef.current.projectConfig;
+            if (
+              config.mainDocument &&
+              event.paths?.includes(config.mainDocument) &&
+              usesAutomaticPdfEngine(config)
+            )
+              void refreshConfig().catch(() => {});
           }
         },
       ),
@@ -2115,9 +2138,7 @@ export function useWorkspace(
             event.diagnostics,
           );
           if (parsed.rejected)
-            report(
-              `${parsed.rejected} invalid language diagnostic(s) were omitted.`,
-            );
+            report(t(settings.language, "invalidLanguageDiagnostics"));
           setDiagnostics((old) => [
             ...old.filter(
               (item) =>
@@ -2135,6 +2156,7 @@ export function useWorkspace(
   }, [
     workspace?.workspaceId,
     refreshTree,
+    refreshConfig,
     refreshArtifact,
     markArtifactStale,
     report,

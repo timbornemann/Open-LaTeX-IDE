@@ -7,6 +7,10 @@ import { fixtureCall, fixtureEnabled } from "./fixture";
 export type BuildTarget = "pdf" | "html";
 export type BuildReason = "idle" | "save" | "interval" | "manual";
 export type PdfEngine = "pdflatex" | "xelatex" | "lualatex";
+export type PdfEngineResolution = {
+  engine: PdfEngine;
+  source: "directive" | "project" | "default";
+};
 export type TreeEntry = {
   path: string;
   name: string;
@@ -29,6 +33,7 @@ export type ProjectConfig = {
   mainDocument: string | null;
   bibliographyFile: string | null;
   documentLanguage: string;
+  pdfEngineMode?: "auto" | "manual";
   pdfProfile:
     | { kind: "latexmk"; engine: PdfEngine }
     | { kind: "custom"; id: string };
@@ -43,6 +48,11 @@ export type ProjectConfig = {
     outputPath: string;
   }[];
   outputDirectory: string | null;
+};
+type ProjectConfigSnapshot = {
+  workspaceRevision: number;
+  projectConfig: ProjectConfig;
+  pdfEngineResolution?: PdfEngineResolution | null;
 };
 export type LayoutSettings = {
   sidebarWidth: number;
@@ -133,6 +143,7 @@ export type Workspace = {
   rootPath: string;
   workspaceRevision: number;
   projectConfig: ProjectConfig;
+  pdfEngineResolution?: PdfEngineResolution | null;
   projectConfigError?: { code: string; detail: string };
   candidates: string[];
   focusedElsewhere?: boolean;
@@ -156,7 +167,9 @@ export type DocumentData = {
 };
 export type Diagnostic = {
   source: "texlab" | "ltex" | "latexmk" | "make4ht";
-  uri: string;
+  uri: string | null;
+  externalLocation?: { path: string; line?: number };
+  buildTarget?: BuildTarget;
   range?: {
     startLine: number;
     startColumn: number;
@@ -173,6 +186,7 @@ export type BuildEvent = {
   workspaceRevision: number;
   target: BuildTarget;
   profileId: string;
+  pdfEngineResolution?: PdfEngineResolution | null;
   state:
     | "queued"
     | "running"
@@ -395,12 +409,12 @@ export const api = {
   clearRecovery: (workspaceId: string, path: string) =>
     call("clear_recovery", { workspaceId, path }),
   setProjectConfig: (workspaceId: string, config: ProjectConfig) =>
-    call<{ workspaceRevision: number; projectConfig: ProjectConfig }>(
+    call<ProjectConfigSnapshot>(
       "set_project_config",
       { workspaceId, config },
     ),
   getProjectConfig: (workspaceId: string) =>
-    call<{ workspaceRevision: number; projectConfig: ProjectConfig }>(
+    call<ProjectConfigSnapshot>(
       "get_project_config",
       { workspaceId },
     ),
@@ -413,7 +427,7 @@ export const api = {
     content: string,
     expectedRevision: string,
   ) =>
-    call<{ workspaceRevision: number; projectConfig: ProjectConfig }>(
+    call<ProjectConfigSnapshot>(
       "repair_project_config",
       { workspaceId, content, expectedRevision },
     ),
@@ -436,6 +450,8 @@ export const api = {
       recipeFingerprint: string | null;
       trusted: boolean;
       reviewText?: string;
+      profileId?: string;
+      pdfEngineResolution?: PdfEngineResolution | null;
     }>("get_build_trust_fingerprint", request),
   importTheme: () => call<{ theme: Theme } | null>("import_theme"),
   listThemes: () =>
@@ -463,7 +479,12 @@ export const api = {
     reason: BuildReason;
     workspaceRevision: number;
   }) =>
-    call<{ buildId: string; state: "queued" | "running" }>(
+    call<{
+      buildId: string;
+      state: "queued" | "running";
+      profileId?: string;
+      pdfEngineResolution?: PdfEngineResolution | null;
+    }>(
       "start_build",
       request,
     ),

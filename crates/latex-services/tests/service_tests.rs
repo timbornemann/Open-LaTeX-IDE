@@ -233,6 +233,45 @@ fn custom_request(workspace: &Path, executable: PathBuf, args: Vec<String>) -> B
 }
 
 #[test]
+fn build_diagnostics_resolve_relative_files_from_the_process_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("nested");
+    fs::create_dir(&nested).unwrap();
+    fs::write(dir.path().join("main.tex"), "").unwrap();
+    fs::write(nested.join("main.tex"), "").unwrap();
+    #[cfg(windows)]
+    let (runner, prefix) = ("powershell.exe", vec!["-NoProfile", "-Command"]);
+    #[cfg(not(windows))]
+    let (runner, prefix) = ("/bin/sh", vec!["-c"]);
+    let args = prefix
+        .into_iter()
+        .chain(["echo './main.tex:17: Undefined control sequence'; exit 1"])
+        .map(str::to_owned)
+        .collect();
+    let mut request = custom_request(dir.path(), runner.into(), args);
+    if let BuildProfile::Custom {
+        working_directory, ..
+    } = &mut request.profile
+    {
+        *working_directory = "nested".into();
+    }
+    request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
+
+    let result = BuildCoordinator::new()
+        .build(request, &fake_distribution())
+        .unwrap();
+    let diagnostic = &result.diagnostics[0];
+    assert_eq!(result.state, BuildState::Failed);
+    assert_eq!(diagnostic.line, Some(17));
+    assert_eq!(
+        Path::new(diagnostic.file.as_deref().unwrap())
+            .canonicalize()
+            .unwrap(),
+        nested.join("main.tex").canonicalize().unwrap()
+    );
+}
+
+#[test]
 fn trust_changes_when_script_changes() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "\\documentclass{article}").unwrap();
@@ -340,6 +379,70 @@ fn parsing_missing_package_and_diagnostics() {
         "tikz.sty"
     )
     .is_none());
+}
+
+#[test]
+fn tex_diagnostics_join_package_context_and_deduplicate_engine_passes() {
+    let fontspec = r#"C:\TeX\fontspec.sty:100:
+ Fatal Package fontspec Error: The fontspec package requires either XeTeX or
+(fontspec)                      LuaTeX.
+(fontspec)
+(fontspec)                      You must change your typesetting engine to,
+(fontspec)                      e.g., "xelatex" or "lualatex" instead of
+(fontspec)                      "latex" or "pdflatex".
+
+Type <return> to continue.
+l.100 \msg_fatal:nn {fontspec} {cannot-use-pdftex}
+C:\TeX\fontspec.sty:100:
+  ==> Fatal error occurred, no output PDF file produced!"#;
+    let warning = "Package hyperref Warning: Token not allowed in a PDF string:\n\
+                   (hyperref)                removing a command on input line 27.";
+    let log = format!(
+        "Run number 1 of rule 'pdflatex'\n./chapter.tex:27: {warning}\n{fontspec}\n\
+         Run number 2 of rule 'pdflatex'\nchapter.tex:27: {warning}\n{fontspec}\n\
+         other.tex:27: {warning}\nchapter.tex:28: {warning}"
+    );
+    let diagnostics = parse_diagnostics(&log, "latexmk");
+    assert_eq!(diagnostics.len(), 4);
+    let package_error = &diagnostics[1];
+    assert_eq!(package_error.source, "latexmk");
+    assert_eq!(package_error.file.as_deref(), Some(r"C:\TeX\fontspec.sty"));
+    assert_eq!(package_error.line, Some(100));
+    assert_eq!(package_error.severity, "error");
+    assert_eq!(
+        package_error.message,
+        "Fatal Package fontspec Error: The fontspec package requires either XeTeX or LuaTeX. You must change your typesetting engine to, e.g., \"xelatex\" or \"lualatex\" instead of \"latex\" or \"pdflatex\"."
+    );
+    assert_eq!(diagnostics[0].file.as_deref(), Some("./chapter.tex"));
+    assert_eq!(diagnostics[0].line, Some(27));
+    assert_eq!(diagnostics[0].severity, "warning");
+    assert_eq!(
+        diagnostics[0].message,
+        "Package hyperref Warning: Token not allowed in a PDF string: removing a command on input line 27."
+    );
+    assert_eq!(diagnostics[2].file.as_deref(), Some("other.tex"));
+    assert_eq!(diagnostics[3].line, Some(28));
+}
+
+#[test]
+fn tex_diagnostics_handle_output_wraps_and_unexplained_fatal_summaries() {
+    let tail = r"\babel.sty:4459: Pa";
+    let directory = "a".repeat(79 - r"C:\".len() - tail.len());
+    let log = format!(
+        "C:\\{directory}{tail}\nckage babel Error: Unknown option 'ngerman'.\n\
+         Run number 2 of rule 'pdflatex'\nempty.tex:87:\n\n\
+         main.tex:42: ==> Fatal error occurred, no output PDF file produced!"
+    );
+    assert_eq!(missing_package(&log), Some("ngerman.ldf".into()));
+    let diagnostics = parse_diagnostics(&log, "latexmk");
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0].line, Some(4459));
+    assert_eq!(
+        diagnostics[0].message,
+        "Package babel Error: Unknown option 'ngerman'."
+    );
+    assert_eq!(diagnostics[1].file.as_deref(), Some("main.tex"));
+    assert_eq!(diagnostics[1].line, Some(42));
 }
 
 #[test]

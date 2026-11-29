@@ -29,6 +29,22 @@ function severity(value: unknown): Diagnostic['severity'] | null {
   return null;
 }
 
+function externalLocation(value: unknown): Diagnostic['externalLocation'] | null {
+  if (value == null) return undefined;
+  const location = record(value);
+  if (
+    !location ||
+    typeof location.path !== 'string' ||
+    !location.path.trim() ||
+    location.path.length > 4096 ||
+    /[\r\n\0]/.test(location.path) ||
+    (location.line != null && (!nonNegative(location.line) || location.line === 0))
+  ) return null;
+  return location.line == null
+    ? { path: location.path }
+    : { path: location.path, line: location.line as number };
+}
+
 export function normalizeBuildDiagnostics(raw: unknown): Result {
   if (!Array.isArray(raw)) return { diagnostics: [], rejected: 1 };
   const diagnostics: Diagnostic[] = [];
@@ -37,8 +53,27 @@ export function normalizeBuildDiagnostics(raw: unknown): Result {
     const value = record(item);
     const range = flatRange(value?.range);
     const level = severity(value?.severity);
-    if (!value || !sourceNames.has(String(value.source)) || !validPath(value.uri) || typeof value.message !== 'string' || !level || range === null) { rejected++; continue; }
-    diagnostics.push({ source: value.source as Diagnostic['source'], uri: value.uri, range, severity: level, message: value.message });
+    const outside = externalLocation(value?.externalLocation);
+    if (
+      !value ||
+      !sourceNames.has(String(value.source)) ||
+      (value.uri !== null && !validPath(value.uri)) ||
+      typeof value.message !== 'string' ||
+      !value.message.trim() ||
+      !level ||
+      range === null ||
+      outside === null ||
+      (value.uri === null && range) ||
+      (value.uri !== null && outside)
+    ) { rejected++; continue; }
+    diagnostics.push({
+      source: value.source as Diagnostic['source'],
+      uri: value.uri,
+      range,
+      severity: level,
+      message: value.message,
+      ...(outside && { externalLocation: outside }),
+    });
   }
   return { diagnostics, rejected };
 }

@@ -32,9 +32,13 @@ Type a backslash in a LaTeX source file to see command suggestions, including re
 
 Auto-save is on by default. The default preview mode builds after 1.2 seconds without typing. Settings also offer build on save, a timed interval, or manual-only builds. When auto-save is off, unsaved editor text is not compiled silently. Use the PDF or HTML build action to build manually at any time.
 
+Under **Settings → PDF engine**, **Automatic from main document** reads the saved main file's header. For example, put `% !TeX program = lualatex` above `\documentclass` to select LuaLaTeX. The other supported values are `xelatex` and `pdflatex`. The status bar shows the chosen engine. Select a specific engine in Settings to override the directive for the project.
+
 The PDF preview supports pages, zoom, search, text selection, export, opening in an external viewer, and a Windows print request through the registered PDF application. PDF builds include SyncTeX when the selected TeX tools support it: use source-to-PDF and PDF-to-source navigation to move between a source location and its rendered page. HTML builds use `make4ht` and appear in an isolated preview with local assets, navigation, and search. HTML does not offer SyncTeX. **Export PDF** saves a `.pdf`; **Export HTML bundle** saves a `.zip` containing the HTML plus its local CSS, images, fonts, and linked pages. Extract the ZIP before opening its HTML file elsewhere. The export does not replace an existing file. PDF and HTML keep independent last-good results when a later build fails; inspect the Problems panel and build log for the failure.
 
 The **Format** command uses the installed `latexindent`. It does not rewrite every file automatically; format-on-save is opt-in. The app can open a project terminal on explicit request. Terminal commands are your own local commands, so review them as you would in a normal terminal.
+
+In **Problems**, read the full message, its severity, the reporting tool, and the available file position. Jump to a project file from its location. Use the search box, severity and source filters, and sort selector to find relevant findings. Copy an individual problem or choose **Copy displayed problems** to copy the current list. The build log shows the raw tool output.
 
 ## Trust and missing packages
 

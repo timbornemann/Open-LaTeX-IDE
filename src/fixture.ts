@@ -1,6 +1,7 @@
 /* Development-only browser fixture. Never used by a packaged Tauri build. */
 import type { ProjectConfig, UserSettings, Workspace } from "./bridge";
 import { graphite, type Theme } from "./theme";
+import { usesAutomaticPdfEngine } from "./pdfEngine";
 
 export const fixtureEnabled =
   import.meta.env.DEV &&
@@ -10,6 +11,7 @@ const projectConfig: ProjectConfig = {
   mainDocument: "main.tex",
   bibliographyFile: "references.bib",
   documentLanguage: "auto",
+  pdfEngineMode: "auto",
   pdfProfile: { kind: "latexmk", engine: "pdflatex" },
   htmlProfile: { kind: "make4ht" },
   customProfiles: [],
@@ -21,6 +23,7 @@ const workspace: Workspace = {
   rootPath: "Browser fixture (no disk access)",
   workspaceRevision: 1,
   projectConfig,
+  pdfEngineResolution: { engine: "pdflatex", source: "default" },
   candidates: ["main.tex"],
 };
 const files: Record<string, string> = {
@@ -237,12 +240,28 @@ export async function fixtureCall<T>(
     case "clear_recovery":
       result = { cleared: true };
       break;
-    case "set_project_config":
+    case "set_project_config": {
       workspace.projectConfig = r.config as ProjectConfig;
+      const profile = workspace.projectConfig.pdfProfile;
+      workspace.pdfEngineResolution = profile.kind === "latexmk"
+        ? {
+            engine: profile.engine,
+            source: usesAutomaticPdfEngine(workspace.projectConfig) ? "default" : "project",
+          }
+        : null;
       revision++;
       result = {
         workspaceRevision: revision,
         projectConfig: workspace.projectConfig,
+        pdfEngineResolution: workspace.pdfEngineResolution,
+      };
+      break;
+    }
+    case "get_project_config":
+      result = {
+        workspaceRevision: revision,
+        projectConfig: workspace.projectConfig,
+        pdfEngineResolution: workspace.pdfEngineResolution,
       };
       break;
     case "get_artifact":
