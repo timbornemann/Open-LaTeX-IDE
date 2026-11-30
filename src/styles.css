@@ -645,6 +645,61 @@ h3 {
 .preview-toolbar input {
   width: 98px;
 }
+.preview:has(> .pdf-preview-body) {
+  container: pdf-preview / inline-size;
+}
+.pdf-preview-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.pdf-preview-body > .pdf-scroll {
+  min-width: 0;
+}
+.pdf-outline-panel {
+  display: flex;
+  flex: 0 0 min(14rem, 44%);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-end: 1px solid var(--border);
+  background: var(--surface);
+  --tree-indent-limit: 45%;
+}
+.pdf-outline-panel[hidden] {
+  display: none;
+}
+.pdf-outline-heading {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--type-metadata);
+}
+.pdf-outline-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+.pdf-outline-scroll > .notice {
+  margin: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.pdf-outline-panel .tree-label {
+  min-width: 0;
+  text-align: start;
+  outline-offset: calc(-1 * var(--focus-width));
+}
+@container pdf-preview (max-width: 22rem) {
+  .pdf-preview-body {
+    flex-direction: column;
+  }
+  .pdf-outline-panel {
+    flex: 0 0 auto;
+    max-height: min(45%, 12rem);
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
 .pdf-scroll {
   position: relative;
   display: flex;

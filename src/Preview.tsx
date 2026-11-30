@@ -1,5 +1,6 @@
 import { displayAppError } from "./errorMessages";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ListTree } from "lucide-react";
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "./pdfTextLayer.css";
@@ -12,6 +13,8 @@ import type { Key, Language } from "./i18n";
 import { t } from "./i18n";
 import { sanitizeHtmlPage, searchHtmlPages } from "./htmlPreview";
 import { PdfPageStack, pdfPageSize, type PdfScrollRequest, type PdfZoomMode } from "./PdfPageStack";
+import { PdfOutlinePanel } from "./PdfOutlinePanel";
+import { loadPdfBookmarks, resolvePdfBookmark, type PdfBookmark, type PdfBookmarkResult } from "./pdfBookmarks";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -96,6 +99,8 @@ export function Preview({
   language,
   jump,
   projectAsset = false,
+  outlineOpen: controlledOutlineOpen,
+  onOutlineOpenChange,
   onError,
   beginInverse,
   onInverse,
@@ -107,6 +112,8 @@ export function Preview({
   language: Language;
   jump?: PdfJump | null;
   projectAsset?: boolean;
+  outlineOpen?: boolean;
+  onOutlineOpenChange?: (open: boolean) => void;
   onError: (text: string) => void;
   beginInverse?: () => () => boolean;
   onInverse: (path: string, line: number, column: number, isCurrent: () => boolean) => void;
@@ -135,6 +142,13 @@ export function Preview({
   useLayoutEffect(() => () => { currentPdf.current += 1; }, [artifact?.artifactId, target, workspaceId, projectAsset, blockPdfReplacement]);
   const pdf = displayed?.document ?? null;
   const pages = pdf?.numPages ?? 0;
+  const outlineId = useId();
+  const [localOutlineOpen, setLocalOutlineOpen] = useState(false);
+  const outlineOpen = controlledOutlineOpen ?? localOutlineOpen;
+  const [bookmarkResult, setBookmarkResult] = useState<{ document: pdfjs.PDFDocumentProxy; result: PdfBookmarkResult | null } | null>(null);
+  const [selectedBookmark, setSelectedBookmark] = useState<{ document: pdfjs.PDFDocumentProxy; id: string } | null>(null);
+  const displayedBookmarks = bookmarkResult?.document === pdf ? bookmarkResult : null;
+  const navigationIntent = useRef(0);
   const [navigation, setNavigation] = useState<PdfScrollRequest | null>(null);
   const [resolvedJump, setResolvedJump] = useState<{ jump: PdfJump; point: PdfPoint } | null>(null);
   const [page, setPage] = useState(1);
@@ -187,6 +201,7 @@ export function Preview({
   const selectedJump = currentJump && resolvedJump?.jump === currentJump && (!currentJump.isCurrent || currentJump.isCurrent()) ? resolvedJump.point : null;
 
   useLayoutEffect(() => () => { inverseRequest.current += 1; }, [target, workspaceId, artifact?.artifactId, jump]);
+  useLayoutEffect(() => () => { navigationIntent.current += 1; }, [pdf, target, workspaceId, projectAsset]);
 
   useEffect(() => () => { if (loaded) releasePdfTask(loaded.task); }, [loaded]);
   useEffect(() => {
@@ -220,9 +235,21 @@ export function Preview({
   }, [artifact?.artifactId, target, workspaceId, projectAsset, blockPdfReplacement, reportPdfError]);
 
   useEffect(() => {
+    if (!outlineOpen || !pdf || displayedBookmarks) return;
+    let active = true;
+    void loadPdfBookmarks(pdf).then((result) => {
+      if (active) setBookmarkResult({ document: pdf, result });
+    }).catch(() => {
+      if (active) setBookmarkResult({ document: pdf, result: null });
+    });
+    return () => { active = false; };
+  }, [outlineOpen, pdf, displayedBookmarks]);
+
+  useEffect(() => {
     if (!currentJump || !pdf) return;
     let active = true;
-    const current = () => active && (currentJump.isCurrent?.() ?? true);
+    const intent = ++navigationIntent.current;
+    const current = () => active && intent === navigationIntent.current && (currentJump.isCurrent?.() ?? true);
     void chooseOutlinePdfPoint(pdf, currentJump.candidates ?? [currentJump], currentJump.title ?? "", current)
       .then((point) => {
         if (!point || !current() || point.page < 1 || point.page > pdf.numPages) return;
@@ -240,6 +267,7 @@ export function Preview({
       return;
     }
     let canceled = false;
+    const intent = navigationIntent.current;
     setMatches([]);
     setSearchProgress({ scanned: 0, total: pdf.numPages });
     void (async () => {
@@ -261,7 +289,7 @@ export function Preview({
       }
       setMatches(found);
       setSearchProgress(null);
-      if (found.length && lastCompletedPdfSearch.current !== query)
+      if (found.length && lastCompletedPdfSearch.current !== query && intent === navigationIntent.current)
         setNavigation({ document: pdf, page: found[0] });
       lastCompletedPdfSearch.current = query;
     })().catch((error) => {
@@ -277,7 +305,23 @@ export function Preview({
 
   useEffect(() => setPageDraft(String(page)), [page]);
   function scrollToPage(number: number) {
-    if (pdf) setNavigation({ document: pdf, page: number });
+    if (!pdf) return;
+    navigationIntent.current += 1;
+    setNavigation({ document: pdf, page: number });
+  }
+  async function selectBookmark(bookmark: PdfBookmark) {
+    if (!pdf || !bookmark.destination) return;
+    const intent = ++navigationIntent.current;
+    const isCurrent = () => intent === navigationIntent.current;
+    const location = await resolvePdfBookmark(pdf, bookmark.destination);
+    if (!isCurrent()) return;
+    if (!location) {
+      const { language, onError } = callbacks.current;
+      onError(t(language, "pdfOutlineDestinationUnavailable"));
+      return;
+    }
+    setSelectedBookmark({ document: pdf, id: bookmark.id });
+    setNavigation({ document: pdf, ...location, isCurrent });
   }
   function goToPage() {
     const requested = Number(pageDraft);
@@ -333,11 +377,20 @@ export function Preview({
     </div>
   );
   const statusLine = status || (!projectAsset ? t(language, "previewCurrent") : undefined);
+  const outlineState = displayedBookmarks?.result ? "ready"
+    : displayedBookmarks || (!pdf && failedPdf) ? "error" : "loading";
   return (
     <div className="preview">
       <div className="preview-toolbar">
         {target === "pdf" && (
           <>
+            <IconButton
+              icon={<ListTree size={16} />}
+              label={t(language, outlineOpen ? "hidePdfOutline" : "showPdfOutline")}
+              aria-expanded={outlineOpen}
+              aria-controls={outlineId}
+              onClick={() => (onOutlineOpenChange ?? setLocalOutlineOpen)(!outlineOpen)}
+            />
             <IconButton
               icon="−"
               label={t(language, "zoomOut")}
@@ -535,22 +588,33 @@ export function Preview({
       )}
       {statusLine && <div className="preview-status" role="status" title={statusLine}>{statusLine}</div>}
       {target === "pdf" ? (
-        <PdfPageStack
-          key={workspaceId + (projectAsset ? ":asset" : ":generated")}
-          document={pdf}
-          artifactId={displayed?.artifactId}
-          firstSize={displayed?.firstSize}
-          zoomMode={zoomMode}
-          zoom={zoom}
-          navigation={navigation}
-          point={selectedJump}
-          query={query}
-          label={t(language, "pdf")}
-          markerLabel={t(language, "sourceJump")}
-          onVisiblePage={visiblePage}
-          onError={reportPdfError}
-          onInverse={inverseArtifactId ? inverse : undefined}
-        />
+        <div className="pdf-preview-body" key={workspaceId + (projectAsset ? ":asset" : ":generated")}>
+          <PdfOutlinePanel
+            id={outlineId}
+            language={language}
+            hidden={!outlineOpen}
+            nodes={displayedBookmarks?.result?.nodes ?? []}
+            partial={displayedBookmarks?.result?.partial ?? false}
+            state={outlineState}
+            selectedId={selectedBookmark?.document === pdf ? selectedBookmark.id : undefined}
+            onSelect={(bookmark) => void selectBookmark(bookmark)}
+          />
+          <PdfPageStack
+            document={pdf}
+            artifactId={displayed?.artifactId}
+            firstSize={displayed?.firstSize}
+            zoomMode={zoomMode}
+            zoom={zoom}
+            navigation={navigation}
+            point={selectedJump}
+            query={query}
+            label={t(language, "pdf")}
+            markerLabel={t(language, "sourceJump")}
+            onVisiblePage={visiblePage}
+            onError={reportPdfError}
+            onInverse={inverseArtifactId ? inverse : undefined}
+          />
+        </div>
       ) : (
         <iframe
           title={t(language, "html")}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type DragEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type DragEvent } from "react";
 import { Ellipsis, FileCode2, FileText, Play, Split, Square, X } from "lucide-react";
 import type {
   Artifact,
@@ -29,6 +29,8 @@ const Preview = lazy(() =>
 );
 const basename = (path: string) => path.split("/").pop() ?? path;
 const tabDragType = "application/x-open-latex-tab";
+const outlineTabId = (workspaceId: string, groupId: string, tab: GroupTab) =>
+  JSON.stringify([workspaceId, groupId, tabKey(tab)]);
 
 function previewIcon(kind: BuildTarget) {
   return kind === "pdf" ? <FileText size={16} /> : <FileCode2 size={16} />;
@@ -169,6 +171,16 @@ export function WorkspaceGroups(props: Props) {
   const { groups, activeGroup, groupSizes, onLayout } = props;
   const [context, setContext] = useState<{ workspaceId: string; groupId: string; key: string; anchor: MenuAnchor } | null>(null);
   const [toolbarMenu, setToolbarMenu] = useState<{ workspaceId: string; groupId: string; anchor: MenuAnchor } | null>(null);
+  const [openPdfOutlines, setOpenPdfOutlines] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    setOpenPdfOutlines((previous) => {
+      if (!previous.size) return previous;
+      const retained = new Set(groups.flatMap((group) => group.tabs
+        .map((tab) => outlineTabId(props.workspaceId, group.id, tab))
+        .filter((id) => previous.has(id))));
+      return retained.size === previous.size ? previous : retained;
+    });
+  }, [groups, props.workspaceId]);
   const menuGroup = context?.workspaceId === props.workspaceId
     ? groups.find((group) => group.id === context.groupId)
     : undefined;
@@ -312,6 +324,18 @@ export function WorkspaceGroups(props: Props) {
             active?.kind === "asset" && active.path
               ? props.assetPreviews[active.path]
               : undefined;
+          const outlineId = active && (target === "pdf" || asset?.mimeType === "application/pdf")
+            ? outlineTabId(props.workspaceId, group.id, active)
+            : null;
+          const outlineProps = outlineId ? {
+            outlineOpen: openPdfOutlines.has(outlineId),
+            onOutlineOpenChange: (open: boolean) => setOpenPdfOutlines((previous) => {
+              const next = new Set(previous);
+              if (open) next.add(outlineId);
+              else next.delete(outlineId);
+              return next;
+            }),
+          } : {};
           const build = target ? props.builds[target] : undefined;
           const toolbarActions: MenuAction[] = [];
           if (target) {
@@ -507,6 +531,7 @@ export function WorkspaceGroups(props: Props) {
                         workspaceId={props.workspaceId}
                         language={props.language}
                         projectAsset
+                        {...outlineProps}
                         onError={props.onError}
                         onInverse={() => {}}
                       />
@@ -535,6 +560,7 @@ export function WorkspaceGroups(props: Props) {
                     workspaceId={props.workspaceId}
                     language={props.language}
                     jump={props.jump}
+                    {...outlineProps}
                     onError={props.onError}
                     beginInverse={props.beginInverse}
                     onInverse={(path, line, column, isCurrent) => props.onInverse(path, line, column, group.id, isCurrent)}

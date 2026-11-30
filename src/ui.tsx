@@ -636,7 +636,7 @@ export function TreeRow({
       className={`tree-row ${selected ? "selected" : ""}`}
       onClick={onClick}
       style={{
-        paddingInlineStart: `calc(var(--space-2) + ${depth} * var(--space-4))`,
+        paddingInlineStart: `calc(var(--space-2) + min(${depth} * var(--space-4), var(--tree-indent-limit, 100%)))`,
       }}
     >
       <span

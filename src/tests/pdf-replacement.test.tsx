@@ -37,7 +37,11 @@ const document = (name: string, numPages = 1) => ({
   getPage: vi.fn(async (_number: number) => ({
     getViewport: ({ scale }: { scale: number }) => {
       mocks.viewport(scale);
-      return { width: 100 * scale, height: 100 * scale, convertToViewportPoint: (x: number, y: number) => [x, y] };
+      return {
+        width: 100 * scale, height: 100 * scale,
+        convertToPdfPoint: (x: number, y: number) => [x / scale, y / scale],
+        convertToViewportPoint: (x: number, y: number) => [x, y],
+      };
     },
     render: () => {
       mocks.rendered(name);
@@ -55,6 +59,16 @@ const artifact = (id: string): Artifact => ({
   buildId: id,
   workspaceRevision: 1,
 });
+type BookmarkInput = {
+  title: string;
+  dest: string | (number | { num: number; gen: number } | { name: string } | null)[] | null;
+  items: BookmarkInput[];
+};
+const bookmark = (title: string, dest: BookmarkInput["dest"], items: BookmarkInput[] = []): BookmarkInput => ({ title, dest, items });
+const preview = (id: string, projectAsset = false) => (
+  <Preview target="pdf" artifact={artifact(id)} workspaceId="w" language="en" projectAsset={projectAsset} onError={vi.fn()} onInverse={vi.fn()} />
+);
+
 let notifyResize: (() => void) | undefined;
 
 beforeEach(() => {
@@ -79,6 +93,116 @@ beforeEach(() => {
     value: vi.fn(() => ({ drawImage: vi.fn() })),
   });
   Element.prototype.scrollTo = vi.fn();
+});
+
+describe("PDF bookmarks", () => {
+  it("opens the outline inside the PDF, expands nested entries and scrolls to named and explicit destinations", async () => {
+    const pageRef = { num: 23, gen: 0 };
+    const pdf = {
+      ...document("bookmarks", 3),
+      getOutline: vi.fn(async () => [
+        bookmark("First chapter", "chapter.1", [bookmark("Nested section", [2, { name: "XYZ" }, 20, 72, null])]),
+        { ...bookmark("External action", null), url: "https://example.test/" },
+      ]),
+      getDestination: vi.fn(async () => [pageRef, { name: "Fit" }]),
+      getPageIndex: vi.fn(async () => 1),
+    };
+    mocks.tasks.push({ promise: Promise.resolve(pdf), destroy: vi.fn() });
+    const { container } = render(preview("bookmarks"));
+    const scroll = container.querySelector<HTMLElement>(".pdf-scroll")!;
+    Object.defineProperties(scroll, {
+      clientWidth: { configurable: true, value: 132 },
+      clientHeight: { configurable: true, value: 120 },
+    });
+    await act(async () => notifyResize?.());
+    expect(await screen.findByText("Page 1 / 3")).toBeInTheDocument();
+    for (const [index, sheet] of Array.from(scroll.querySelectorAll<HTMLElement>("[data-page-number]")).entries()) {
+      Object.defineProperties(sheet, {
+        offsetTop: { configurable: true, value: 16 + index * 120 },
+        offsetHeight: { configurable: true, value: 100 },
+      });
+    }
+    const toggle = screen.getByRole("button", { name: "Show PDF outline" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("tree", { name: "PDF outline" })).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const chapter = await screen.findByRole("treeitem", { name: "First chapter" });
+    expect(screen.getByRole("region", { name: "PDF outline" })).toHaveAttribute("id", toggle.getAttribute("aria-controls"));
+    expect(pdf.getDestination).not.toHaveBeenCalled();
+    expect(screen.queryByRole("treeitem", { name: "External action" })).not.toBeInTheDocument();
+
+    if (chapter.getAttribute("aria-expanded") === "true") {
+      chapter.focus();
+      fireEvent.keyDown(chapter, { key: "ArrowLeft" });
+    }
+    expect(screen.queryByRole("treeitem", { name: "Nested section" })).not.toBeInTheDocument();
+    chapter.focus();
+    fireEvent.keyDown(chapter, { key: "ArrowRight" });
+    const nested = screen.getByRole("treeitem", { name: "Nested section" });
+    expect(nested).toHaveAttribute("aria-level", "2");
+
+    fireEvent.keyDown(chapter, { key: "Enter" });
+    expect(await screen.findByText("Page 2 / 3")).toBeInTheDocument();
+    expect(pdf.getDestination).toHaveBeenCalledWith("chapter.1");
+    expect(pdf.getPageIndex).toHaveBeenCalledWith(pageRef);
+    expect(scroll.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 120 }));
+
+    fireEvent.click(nested);
+    expect(await screen.findByText("Page 3 / 3")).toBeInTheDocument();
+    const [destination] = vi.mocked(scroll.scrollTo).mock.lastCall!;
+    expect((destination as ScrollToOptions).top).toBeGreaterThan(256);
+    expect((destination as ScrollToOptions).top).toBeLessThan(356);
+    expect(container.querySelector(".synctex-marker")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hide PDF outline" }));
+    expect(scroll).toBe(container.querySelector(".pdf-scroll"));
+    expect(screen.queryByRole("region", { name: "PDF outline" })).not.toBeInTheDocument();
+    expect(screen.getByText("Page 3 / 3")).toBeInTheDocument();
+  });
+
+  it("shows an empty outline for an ordinary PDF asset without bookmarks", async () => {
+    const pdf = { ...document("asset"), getOutline: vi.fn(async () => null) };
+    mocks.tasks.push({ promise: Promise.resolve(pdf), destroy: vi.fn() });
+    render(preview("asset", true));
+    expect(await screen.findByText("Page 1 / 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show PDF outline" }));
+    expect(await screen.findByText("This PDF has no internal bookmarks.")).toBeInTheDocument();
+    expect(screen.queryByRole("tree", { name: "PDF outline" })).not.toBeInTheDocument();
+  });
+
+  it("uses the displayed PDF's outline while a replacement loads and drops its pending destination when replaced", async () => {
+    let finishDestination!: (value: [number, { name: string }]) => void;
+    const first = {
+      ...document("previous", 3),
+      getOutline: vi.fn(async () => [bookmark("Previous bookmark", "delayed")]),
+      getDestination: vi.fn(() => new Promise<[number, { name: string }]>((resolve) => { finishDestination = resolve; })),
+    };
+    const second = {
+      ...document("replacement", 3),
+      getOutline: vi.fn(async () => [bookmark("Replacement bookmark", [1, { name: "Fit" }])]),
+    };
+    let finishReplacement!: (value: typeof second) => void;
+    mocks.tasks.push(
+      { promise: Promise.resolve(first), destroy: vi.fn() },
+      { promise: new Promise<typeof second>((resolve) => { finishReplacement = resolve; }), destroy: vi.fn() },
+    );
+    const { container, rerender } = render(preview("previous"));
+    expect(await screen.findByText("Page 1 / 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show PDF outline" }));
+    const old = await screen.findByRole("treeitem", { name: "Previous bookmark" });
+    rerender(preview("replacement"));
+    expect(old).toBeInTheDocument();
+    fireEvent.click(old);
+    await waitFor(() => expect(first.getDestination).toHaveBeenCalledWith("delayed"));
+    await act(async () => finishReplacement(second));
+    expect(await screen.findByRole("treeitem", { name: "Replacement bookmark" })).toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "Previous bookmark" })).not.toBeInTheDocument();
+    const scroll = container.querySelector<HTMLElement>(".pdf-scroll")!;
+    vi.mocked(scroll.scrollTo).mockClear();
+    await act(async () => finishDestination([2, { name: "Fit" }]));
+    expect(screen.getByText("Page 1 / 3")).toBeInTheDocument();
+    expect(scroll.scrollTo).not.toHaveBeenCalled();
+  });
 });
 
 describe("PDF replacement", () => {

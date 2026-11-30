@@ -6,12 +6,61 @@ import type { EditorGroup, GroupTab } from "../bridge";
 vi.mock("../Editor", () => ({
   Editor: ({ path }: { path: string }) => <button>{`Editor ${path}`}</button>,
 }));
-vi.mock("../Preview", () => ({ Preview: () => <div>Preview content</div> }));
+vi.mock("../Preview", () => ({
+  Preview: ({ target, outlineOpen, onOutlineOpenChange }: { target: string; outlineOpen?: boolean; onOutlineOpenChange?: (open: boolean) => void }) => (
+    <div>Preview content{target === "pdf" && <button aria-pressed={outlineOpen} onClick={() => onOutlineOpenChange?.(!outlineOpen)}>Toggle outline</button>}</div>
+  ),
+}));
 import { WorkspaceGroups, moveTab, tabKey } from "../WorkspaceGroups";
 
 const source = { kind: "source" as const, path: "main.tex" };
 
 describe("editor group interactions", () => {
+  it("keeps the outline open only for the PDF tab it belongs to when switching tabs", async () => {
+    const pdf = { kind: "pdf" } as const;
+    const html = { kind: "html" } as const;
+    const groupView = (active: "pdf" | "html") => <WorkspaceGroups
+      workspaceId="one"
+      language="en"
+      groups={[{ id: "left", tabs: [pdf, html], active }, { id: "right", tabs: [pdf], active: "pdf" }]}
+      activeGroup="left"
+      groupSizes={[50, 50]}
+      onLayout={() => {}}
+      documents={{}}
+      diagnostics={[]}
+      artifacts={{}}
+      builds={{}}
+      assetPreviews={{}}
+      assetErrors={{}}
+      onRetryAsset={() => {}}
+      jump={null}
+      navigation={null}
+      onSourceSelect={() => {}}
+      onCloseTabs={() => {}}
+      onSourceChange={() => {}}
+      onSourceSave={() => {}}
+      onCursor={() => {}}
+      onForward={() => {}}
+      onDefinition={() => {}}
+      onInverse={() => {}}
+      onTargetSelect={() => {}}
+      onBuild={() => {}}
+      onCancelBuild={() => {}}
+      onError={() => {}}
+    />;
+    const view = render(groupView("pdf"));
+    const pane = (index: number) => within(view.container.querySelectorAll<HTMLElement>(".workspace-group")[index]);
+    const toggle = { name: "Toggle outline" };
+    fireEvent.click(await pane(0).findByRole("button", toggle));
+    expect(pane(0).getByRole("button", toggle)).toHaveAttribute("aria-pressed", "true");
+    expect(pane(1).getByRole("button", toggle)).toHaveAttribute("aria-pressed", "false");
+    view.rerender(groupView("html"));
+    expect(pane(0).queryByRole("button", toggle)).toBeNull();
+    view.rerender(groupView("pdf"));
+    expect(await pane(0).findByRole("button", toggle)).toHaveAttribute("aria-pressed", "true");
+    expect(pane(1).getByRole("button", toggle)).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("keeps two asset tabs independent and moves only the selected asset", () => {
     const first = { kind: "asset" as const, path: "figures/one.png" };
     const second = { kind: "asset" as const, path: "figures/two.png" };

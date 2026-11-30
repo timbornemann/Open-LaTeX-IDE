@@ -9,6 +9,7 @@ export type PdfScrollRequest = {
   document: pdfjs.PDFDocumentProxy;
   page: number;
   point?: PdfPoint;
+  position?: { x?: number; y: number };
   isCurrent?: () => boolean;
 };
 
@@ -242,7 +243,7 @@ export function PdfPageStack({
     });
   }, [document]);
 
-  const pointPage = navigation?.document === document ? navigation.point?.page : undefined;
+  const pointPage = navigation?.document === document && (navigation.point || navigation.position) ? navigation.page : undefined;
   const needsDestinationSize = pointPage !== undefined && layout[pointPage - 1]?.measured === false;
   useEffect(() => {
     if (!document || pointPage === undefined || !needsDestinationSize) return;
@@ -299,9 +300,11 @@ export function PdfPageStack({
     ) {
       const { page, point } = navigation;
       const node = pageNode(host, page)!;
-      const x = node.offsetLeft + (point?.x ?? 0) * layout[page - 1].scale;
-      const y = node.offsetTop + (point?.y ?? 0) * layout[page - 1].scale;
-      const left = point && (x < host.scrollLeft || x > host.scrollLeft + host.clientWidth)
+      const position = point ?? navigation.position;
+      const scale = layout[page - 1].scale;
+      const x = position?.x === undefined ? undefined : node.offsetLeft + position.x * scale;
+      const y = node.offsetTop + (position?.y ?? 0) * scale;
+      const left = x !== undefined && (x < host.scrollLeft || x > host.scrollLeft + host.clientWidth)
         ? Math.max(0, x - host.clientWidth / 2)
         : host.scrollLeft;
       const inset = point ? Math.min(80, host.clientHeight / 4) : pageNode(host, 1)!.offsetTop;
