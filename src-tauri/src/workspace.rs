@@ -620,7 +620,7 @@ pub(crate) fn is_copy_staging_path(path: &Path) -> bool {
     })
 }
 
-fn regular_entry(metadata: &fs::Metadata) -> bool {
+pub(crate) fn regular_entry(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

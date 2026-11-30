@@ -28,6 +28,34 @@ export type ReviewedChange = {
   after: string;
   expectedRevision: string;
 };
+export type ZoteroBibliographyTargets = {
+  paths: string[];
+  configuredPath: string | null;
+  partial: boolean;
+};
+export type ZoteroCitationCommand = "cite" | "parencite" | "textcite" | "autocite";
+export type ZoteroPreviewInput = {
+  workspaceId: string;
+  itemKey: string;
+  bibliographyPath: string;
+  createBibliography?: boolean;
+  citation?: {
+    path: string;
+    revision: string;
+    line?: number;
+    column?: number;
+    command?: ZoteroCitationCommand;
+  };
+  onCollision?: "reuse" | "newKey";
+  newKey?: string;
+};
+export type ZoteroPreviewResult = {
+  changes: ReviewedChange[];
+  citationKey?: string;
+  bibtex?: string;
+  citationText?: string;
+  collision?: { existingKey: string; suggestedKey: string };
+};
 export type ProjectConfig = {
   schemaVersion: 1;
   mainDocument: string | null;
@@ -164,6 +192,32 @@ export type DocumentData = {
   content: string;
   revision: string;
   workspaceRevision: number;
+};
+export type ZoteroSort = "recent" | "title" | "creator" | "year";
+export type ZoteroSearchOptions = {
+  start?: number;
+  limit?: number;
+  collectionKey?: string;
+  itemType?: string;
+  sort?: ZoteroSort;
+};
+export type ZoteroItem = {
+  key: string;
+  title: string;
+  creators: string;
+  date: string;
+  year: string;
+  itemType: string;
+  publication: string;
+  doi: string;
+  abstract: string;
+};
+export type ZoteroPage = { items: ZoteroItem[]; total: number; nextStart: number | null };
+export type ZoteroCollection = { key: string; name: string; parentKey: string | null };
+export type ZoteroCollectionPage = {
+  collections: ZoteroCollection[];
+  total: number;
+  nextStart: number | null;
 };
 export type Diagnostic = {
   source: "texlab" | "ltex" | "latexmk" | "make4ht";
@@ -695,10 +749,14 @@ export const api = {
     call<{ symbols: ProjectCompletionSymbol[]; partial: boolean; activeVersion: number }>("project_completion_symbols", {
       workspaceId: snapshot.workspaceId, activePath: snapshot.activePath, buffers: snapshot.buffers, excludedPaths: snapshot.excludedPaths, partial: snapshot.partial,
     }),
-  zoteroSearch: (query: string) =>
-    call<{
-      items: { key: string; title: string; creators: string; year: string }[];
-    }>("zotero_search", { query }),
+  zoteroSearch: (query: string, options?: ZoteroSearchOptions) =>
+    call<ZoteroPage>("zotero_search", { ...options, query }),
+  zoteroCollections: (start = 0) =>
+    call<ZoteroCollectionPage>("zotero_collections", { start }),
+  zoteroBibliographies: (workspaceId: string) =>
+    call<ZoteroBibliographyTargets>("zotero_bibliographies", { workspaceId }),
+  zoteroPreviewImport: (request: ZoteroPreviewInput) =>
+    call<ZoteroPreviewResult>("zotero_preview_import", request),
   zoteroPreview: (
     workspaceId: string,
     itemKey: string,
@@ -710,11 +768,7 @@ export const api = {
     onCollision?: "reuse" | "newKey",
     newKey?: string,
   ) =>
-    call<{
-      changes: ReviewedChange[];
-      citationKey?: string;
-      collision?: { existingKey: string; suggestedKey: string };
-    }>("zotero_preview_import", {
+    call<ZoteroPreviewResult>("zotero_preview_import", {
       workspaceId,
       itemKey,
       bibliographyPath,

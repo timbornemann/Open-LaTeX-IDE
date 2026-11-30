@@ -46,7 +46,8 @@ The app manages **one folder per window**. Different projects can have separate 
 ### Research tools
 
 - Edit `.bib` files, suggest keys, and compile with BibTeX or Biber. A project can designate its primary bibliography file.
-- Search the running Zotero desktop app through its enabled local API. Select an item, preview its BibTeX/BibLaTeX export, resolve key collisions, append to a chosen `.bib` file, and insert its citation. Existing project bibliography remains usable when Zotero is unavailable. The IDE never writes to Zotero or uses a Zotero cloud account.
+- Browse the personal library of a running Zotero desktop app through its enabled local API. Search, filter by collection or document type, and sort the paged results. Show bibliographic sources and their available details.
+- Preview BibTeX and citation text, resolve key collisions, and import into an existing or explicitly created project `.bib` file. Optionally insert the citation at the captured position of a saved LaTeX source. Existing project bibliography remains usable when Zotero is unavailable. The IDE never writes to Zotero or uses a Zotero cloud account.
 - Provide index, glossary, and nomenclature assistants that explain required packages, create entries and print commands, configure build steps, and preview all source edits as a diff before applying them. Apply accepted multi-file edits transactionally.
 
 ### Customize and update
@@ -73,7 +74,7 @@ The acceptance suite must cover:
 | Broken TeX source or canceled build | Diagnostics and log are visible; last good PDF/HTML remains |
 | External edit while buffer is dirty | Conflict is shown without overwriting either version |
 | Untrusted project with custom command | Command and shell escape cannot run before trust is granted |
-| Zotero closed, disabled, or item key collision | Clear fallback to `.bib` editing and non-destructive import |
+| Zotero browsing and citation import | Search and filter sources without attachments. Import into an existing or new `.bib`, with or without a citation, after reviewing the edits. Handle duplicate keys, disabled or unreachable Zotero, and stale source or bibliography files. |
 | Invalid theme | Import rejected with reasons; current theme remains intact |
 | Index, glossary, and nomenclature wizard | Proposed diff and build steps are correct; cancel changes nothing |
 | Stable release and update on Windows and Linux | Both packages and the shared update manifest attach to the selected release. A signed older NSIS or AppImage installation offers the new version, preserves pending work, and updates after consent. Windows stops bundled language services before the installer replaces their files, and a locked runtime stops installation before overwrites. An altered package is rejected. |

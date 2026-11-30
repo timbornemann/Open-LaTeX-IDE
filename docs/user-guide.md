@@ -58,7 +58,11 @@ When TeX reports a missing package, the app runs a bounded check of the selected
 
 ## Bibliography and research tools
 
-Edit `.bib` files directly and choose a primary bibliography under **Settings → Project** when useful. The citation browser can query a running Zotero desktop instance through its enabled local API. Zotero must be open and permit local API access. The app reads Zotero items locally; it does not write back to Zotero or require a Zotero cloud account. Preview the proposed BibTeX entry and citation before accepting it. If a key already exists, choose whether to reuse it or enter a new key. If Zotero is unavailable, continue editing the `.bib` file in the project.
+Open **Zotero** from the activity rail. With Zotero running and local access enabled, search your personal library by title, author, or year, or filter it by collection and document type. Select a result to see its available publication details, DOI, and abstract. Results contain sources such as articles or books.
+
+Select a project `.bib` file or enter a new relative path that ends in `.bib`. Use **Preview import** to inspect the BibTeX entry, copy the citation, or review changes before applying them. If a key already exists, choose to reuse it or provide another. To insert a citation in the same operation, place the cursor in a LaTeX file before opening Zotero and enable **Insert citation in source**. Save the source if the dialog prompts you. A new bibliography file is created when you confirm the preview. Include it in your LaTeX document before building the bibliography. You can choose a primary bibliography under **Settings → Project**.
+
+If the connection is unavailable, open Zotero and enable access for other applications under **Settings → Advanced**. Retry in the citation browser. Direct `.bib` editing remains available.
 
 Index, glossary, and nomenclature assistants propose source and build-recipe edits as a diff. Apply only the edits you want. A proposed `.latexmkrc` change is executable configuration, so a later build still needs a fresh trust review.
 

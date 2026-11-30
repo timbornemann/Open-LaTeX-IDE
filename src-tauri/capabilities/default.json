@@ -69,6 +69,8 @@
     "allow-install-package",
     "allow-cancel-package-install",
     "allow-zotero-search",
+    "allow-zotero-collections",
+    "allow-zotero-bibliographies",
     "allow-zotero-preview-import",
     "allow-assistant-preview",
     "allow-synctex-forward",

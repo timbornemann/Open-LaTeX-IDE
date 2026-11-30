@@ -32,7 +32,12 @@ describe("Zotero connection loss", () => {
     const { api } = await import("../bridge");
     vi.spyOn(api, "zoteroSearch")
       .mockResolvedValueOnce({
-        items: [{ key: "A", title: "First", creators: "Writer", year: "2024" }],
+        items: [{
+          key: "A", title: "First", creators: "Writer", year: "2024", date: "2024",
+          itemType: "journalArticle", publication: "", doi: "", abstract: "",
+        }],
+        total: 1,
+        nextStart: null,
       })
       .mockRejectedValueOnce({
         code: "ZOTERO_UNAVAILABLE",
@@ -54,13 +59,8 @@ describe("Zotero connection loss", () => {
     await waitFor(() => expect(document.documentElement.style.zoom).toBe("1"));
     fireEvent.click(screen.getByRole("button", { name: "Zotero" }));
     const dialog = screen.getByRole("dialog", { name: "Zotero" });
-    fireEvent.change(
-      within(dialog).getByRole("textbox", { name: "Search Zotero" }),
-      { target: { value: "article" } },
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));
     await waitFor(() =>
-      expect(within(dialog).getByText("First")).toBeInTheDocument(),
+      expect(within(dialog).getByRole("button", { name: /First/ })).toBeInTheDocument(),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: /First/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));
@@ -72,7 +72,7 @@ describe("Zotero connection loss", () => {
     expect(within(dialog).queryByText("First")).not.toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", {
-        name: "Import and insert citation",
+        name: "Preview import",
       }),
     ).toBeDisabled();
     expect(screen.queryByText("connection timed out")).not.toBeInTheDocument();

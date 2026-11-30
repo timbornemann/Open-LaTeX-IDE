@@ -68,6 +68,8 @@ fn main() {
         "install_package",
         "cancel_package_install",
         "zotero_search",
+        "zotero_collections",
+        "zotero_bibliographies",
         "zotero_preview_import",
         "assistant_preview",
         "synctex_forward",

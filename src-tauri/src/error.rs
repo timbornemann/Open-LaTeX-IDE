@@ -22,6 +22,7 @@ impl AppError {
                 "EXTERNAL_CHANGE"
                     | "BUILD_FAILED"
                     | "ZOTERO_UNAVAILABLE"
+                    | "ZOTERO_API_DISABLED"
                     | "LSP_DOCUMENT_NOT_SYNCHRONIZED"
                     | "UPDATE_RESOURCES_BUSY"
                     | "COMPLETION_BUSY"

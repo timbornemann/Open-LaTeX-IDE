@@ -853,7 +853,6 @@ h3 {
   gap: 2px;
 }
 .search-results button,
-.item-list button,
 .command-list button {
   display: flex;
   flex-direction: column;
@@ -866,14 +865,11 @@ h3 {
   padding: 7px;
 }
 .search-results button:hover,
-.item-list button:hover,
 .command-list button:hover,
-.command-list button.selected,
-.item-list button.selected {
+.command-list button.selected {
   background: var(--selection);
 }
-.search-results span,
-.item-list span {
+.search-results span {
   color: var(--textMuted);
   font-size: var(--type-metadata);
 }
@@ -1170,8 +1166,7 @@ select {
 .palette-input {
   width: 100%;
 }
-.command-list,
-.item-list {
+.command-list {
   max-height: 360px;
   overflow: auto;
   display: flex;

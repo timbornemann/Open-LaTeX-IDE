@@ -1191,33 +1191,124 @@ fn zotero_client_uses_read_only_loopback_requests() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = std::thread::spawn(move || {
-        for _ in 0..2 {
+        let cases = [
+            (
+                "/api/itemTypes",
+                "",
+                r#"[{"itemType":"article"},{"itemType":"attachment"},{"itemType":"book"},{"itemType":"note"},{"itemType":"annotation"}]"#,
+            ),
+            (
+                "/api/users/0/collections/COLL1234/items/top?itemType=article%20%7C%7C%20book&start=30&limit=2&format=json&sort=date&direction=desc&q=A%20%26%20B&qmode=titleCreatorYear",
+                "Total-Results: 35\r\nLink: <https://example.invalid/ignored>; rel=\"next\"\r\n",
+                r#"[{"key":"BOOK1234","meta":{"parsedDate":"2011-05-00"},"data":{"itemType":"book","title":"A Book","creators":[{"firstName":"Ada","lastName":"Lovelace"},{"name":"Research Group"}],"date":"5/2011","publisher":"Press","DOI":"10.1234/example","abstractNote":"About the book"}},{"key":"ATT12345","data":{"itemType":"attachment","title":"PDF","parentItem":"BOOK1234"}}]"#,
+            ),
+            (
+                "/api/users/0/collections?start=100&limit=100&format=json&sort=title&direction=asc",
+                "Total-Results: 102\r\n",
+                r#"[{"key":"COLL1234","data":{"name":"Collection","parentCollection":false}},{"key":"CHLD1234","data":{"name":"Subcollection","parentCollection":"COLL1234"}}]"#,
+            ),
+            (
+                "/api/users/0/items/ABCD1234?format=bibtex",
+                "",
+                "@article{key,title={Test}}",
+            ),
+        ];
+        for (path, headers, body) in cases {
             let (mut socket, _) = listener.accept().unwrap();
             let mut bytes = [0; 4096];
             let count = socket.read(&mut bytes).unwrap();
             let request = String::from_utf8_lossy(&bytes[..count]);
-            assert!(request.starts_with("GET /api/users/0/items"));
+            assert!(
+                request.starts_with(&format!("GET {path} HTTP/1.1\r\n")),
+                "{request}"
+            );
             assert!(request.contains("Host: localhost:23119"));
-            let body = if request.contains("format=json") {
-                "[]"
-            } else {
-                "@article{key,title={Test}}"
-            };
+            assert!(request.contains("Zotero-API-Version: 3"));
             write!(
                 socket,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len(),
-                body
             )
             .unwrap();
         }
     });
     let client = ZoteroClient::local_fixture(port);
-    assert_eq!(client.search("A & B", 0, 10).unwrap(), json!([]));
+    let page = client
+        .search(&ZoteroSearch {
+            query: " A & B ".to_owned(),
+            start: 30,
+            limit: Some(2),
+            collection_key: Some("COLL1234".to_owned()),
+            sort: ZoteroSort::Year,
+            ..ZoteroSearch::default()
+        })
+        .unwrap();
+    assert_eq!(page.total, 35);
+    assert_eq!(page.next_start, Some(32));
+    assert_eq!(page.items.len(), 1);
+    let item = &page.items[0];
+    assert_eq!(item.title, "A Book");
+    assert_eq!(item.creators, "Ada Lovelace, Research Group");
+    assert_eq!(item.date, "5/2011");
+    assert_eq!(item.year, "2011");
+    assert_eq!(item.publication, "Press");
+    assert_eq!(item.doi, "10.1234/example");
+    assert_eq!(item.r#abstract, "About the book");
+    let collections = client.collections(100).unwrap();
+    assert_eq!(collections.total, 102);
+    assert_eq!(collections.next_start, None);
+    assert_eq!(collections.items[0].parent_key, None);
+    assert_eq!(collections.items[1].parent_key.as_deref(), Some("COLL1234"));
     assert!(client
         .export("ABCD1234", false)
         .unwrap()
         .starts_with("@article"));
+    server.join().unwrap();
+}
+
+#[test]
+fn zotero_client_distinguishes_disabled_api_and_rejects_unvalidated_paths() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = ZoteroClient::local_fixture(listener.local_addr().unwrap().port());
+    assert_eq!(
+        client
+            .search(&ZoteroSearch {
+                collection_key: Some("../items".to_owned()),
+                ..ZoteroSearch::default()
+            })
+            .unwrap_err()
+            .code,
+        "ZOTERO_INVALID_QUERY"
+    );
+    assert_eq!(
+        client
+            .search(&ZoteroSearch {
+                item_type: Some("attachment".to_owned()),
+                ..ZoteroSearch::default()
+            })
+            .unwrap_err()
+            .code,
+        "ZOTERO_INVALID_QUERY"
+    );
+    assert_eq!(
+        client.export("X?format=json", false).unwrap_err().code,
+        "ZOTERO_INVALID_KEY"
+    );
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        let count = socket.read(&mut request).unwrap();
+        assert!(request[..count].starts_with(b"GET /api/users/0/collections?"));
+        write!(
+            socket,
+            "HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        client.collections(0).unwrap_err().code,
+        "ZOTERO_API_DISABLED"
+    );
     server.join().unwrap();
 }
 

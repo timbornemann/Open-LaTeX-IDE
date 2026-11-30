@@ -3,8 +3,18 @@ import { t, type Key, type Language } from "./i18n";
 
 const codeMessages: Record<string, Key> = {
   ZOTERO_UNAVAILABLE: "zoteroUnavailableDetail",
+  ZOTERO_API_DISABLED: "zoteroApiDisabled",
   ZOTERO_INVALID_RESPONSE: "zoteroUnavailableDetail",
   ZOTERO_INVALID_QUERY: "zoteroQueryTooLong",
+  ZOTERO_SOURCE_CHANGED: "zoteroSourceChanged",
+  ZOTERO_SOURCE_UNSAVED: "saveBeforeCitation",
+  ZOTERO_BIB_UNSAVED: "zoteroSaveBibliography",
+  ZOTERO_BIB_EXISTS: "zoteroBibliographyExists",
+  ZOTERO_BIB_MISSING: "zoteroBibliographyMissing",
+  ZOTERO_BIBLIOGRAPHY_INVALID: "zoteroBibliographyInvalid",
+  ZOTERO_CITATION_INVALID: "zoteroSourceChanged",
+  ZOTERO_KEY_INVALID: "zoteroInvalidCitationKey",
+  ZOTERO_PREVIEW_STALE: "staleReview",
   NO_TEX_DISTRIBUTION: "setupTexDetail",
   MIKTEX_PERL_MISSING: "miktexPerlMissing",
   PROJECT_UNTRUSTED: "trustDetail",

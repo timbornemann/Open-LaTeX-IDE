@@ -99,6 +99,8 @@ Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `di
 
 Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
 
+The Zotero browser places searchable, keyboard-navigable results beside source metadata and import settings. At narrow widths the sections stack in reading order. Result rows stay readable with long titles and creator lists. The import workflow keeps the selected source and target when showing the citation, BibTeX, and suggested file changes. Use distinct status text for an empty search, a disabled local API, and an unavailable connection.
+
 Settings uses the shared dialog and form controls. The category sidebar marks the selected page and stays within reach as the page content scrolls. Use visible page headings and group related controls. Show a timing field only for the preview mode it applies to and keep advanced build-profile controls in a disclosure. Make category selection operable by keyboard and keep both navigation and controls within reach at high zoom. Show a localized empty state on the Project page when no project is open.
 
 Problems uses shared fields, selects, and buttons. Severity has a written label. Each entry wraps its message and shows the reporting tool and available position. A workspace file can be opened from the entry, while a toolchain file is a display location. Search, severity and source filters, and sorting apply to the visible list. The copy actions include the message and its context for one entry or the current list.

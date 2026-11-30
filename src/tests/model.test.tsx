@@ -381,6 +381,22 @@ describe("completion snapshots", () => {
     );
   });
 
+  it("can save source without formatting when a citation is anchored at its current position", async () => {
+    mocks.api.saveDocument.mockResolvedValue({ path: "main.tex", revision: "r2", workspaceRevision: 2 });
+    const { result } = renderHook(() =>
+      useWorkspace({ ...settings, autoSave: false, formatOnSave: true }, vi.fn()),
+    );
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    act(() => result.current.changeDocument("main.tex", "  Unformatted text\n"));
+    await act(async () => result.current.saveDocument("main.tex", { preserveText: true }));
+    expect(mocks.api.formatDocument).not.toHaveBeenCalled();
+    expect(mocks.api.saveDocument).toHaveBeenCalledWith("one", "main.tex", "  Unformatted text\n", "r1");
+    expect(result.current.getOpenDocument("main.tex")).toMatchObject({
+      content: "  Unformatted text\n", dirty: false, revision: "r2",
+    });
+  });
+
   it("tracks unsaved imported buffers, debounced versions, restart epochs and omitted large buffers", async () => {
     mocks.api.readDocument.mockImplementation(async (_workspace, path) => ({ path, content: path === "main.tex" ? "\\input{macros}" : "\\newcommand{\\old}{x}", revision: "r1", workspaceRevision: 1 }));
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));

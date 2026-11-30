@@ -46,7 +46,7 @@ Current completion merges version-guarded TexLab suggestions with built-ins and 
 
 **Deliver:** BibTeX/Biber project workflow, read-only local Zotero search and selective citation import, key-collision review, and index, glossary, and nomenclature assistants with file diffs and build-step proposals.
 
-**Exit gate:** Zotero import changes only the selected project `.bib` and citation location; Zotero-unavailable projects remain fully editable. Assistants support a complete example for each feature and cancel without changing files. Multi-file application is transactional and rejects stale snapshots.
+**Exit gate:** Browse and filter a paged Zotero library containing attachments and nested collections. Preview import into an existing or explicitly new `.bib` with and without inserting a citation. Zotero import changes only the chosen project files, handles collisions, and rejects stale previews. Zotero-unavailable projects remain fully editable. Assistants support a complete example for each feature and cancel without changing files. Multi-file application is transactional and rejects stale snapshots.
 
 ## Stage 6 — hardening and release
 

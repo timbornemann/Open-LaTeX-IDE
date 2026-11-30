@@ -29,6 +29,7 @@ import {
   asAppError,
   defaultSettings,
   onNative,
+  type AppError,
   type Artifact,
   type BuildEvent,
   type BuildTarget,
@@ -37,6 +38,7 @@ import {
   type TreeEntry,
   type UserSettings,
   type PreparedWorkspaceOpen,
+  type ZoteroPreviewResult,
 } from "./bridge";
 import { t, type Key, type Language } from "./i18n";
 import { graphite, validateTheme, applyTheme, type Theme } from "./theme";
@@ -91,6 +93,7 @@ import { NewProjectDialog } from "./NewProjectDialog";
 import { PackageInstallDialog } from "./PackageInstallDialog";
 import { ProblemsView } from "./ProblemsView";
 import { FileMenu, type FileMenuAction } from "./FileMenu";
+import { ZoteroDialog, type ZoteroDialogRequest } from "./ZoteroDialog";
 
 type Sidebar = "explorer" | "search" | "outline";
 type Bottom = "problems" | "log" | "terminal";
@@ -102,7 +105,6 @@ type Modal =
   | "delete"
   | "palette"
   | "zotero"
-  | "zoteroCollision"
   | "assistants"
   | "math"
   | "repairConfig"
@@ -116,6 +118,18 @@ const MathAssistant = lazy(() =>
     default: module.MathAssistant,
   })),
 );
+type ZoteroSource = {
+  path: string;
+  groupId: string;
+  line: number;
+  column: number;
+  content: string;
+  editVersion: number;
+};
+type ZoteroSession = { workspaceId: string; source?: ZoteroSource };
+function zoteroInputError(code: string): AppError {
+  return { code, localizationKey: "operationFailed", retryable: true };
+}
 const buildStateKey: Record<BuildEvent["state"], Key> = {
   queued: "buildQueued",
   running: "buildRunning",
@@ -257,21 +271,10 @@ export function App() {
   const projectCreationPending = useRef(false);
   const [projectCreating, setProjectCreating] = useState(false);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const editorPositions = useRef(new Map<string, { workspaceId: string; path: string; line: number; column: number }>());
   const [appZoom, setAppZoom] = useState(1);
-  const [zoteroQuery, setZoteroQuery] = useState("");
-  const [zoteroItems, setZoteroItems] = useState<
-    { key: string; title: string; creators: string; year: string }[]
-  >([]);
-  const [zoteroSelected, setZoteroSelected] = useState<string | null>(null);
-  const [zoteroStatus, setZoteroStatus] = useState<
-    "idle" | "searching" | "ready" | "unavailable"
-  >("idle");
-  const zoteroSearchSequence = useRef(0);
-  const [zoteroCollision, setZoteroCollision] = useState<{
-    existingKey: string;
-    suggestedKey: string;
-  } | null>(null);
-  const [zoteroNewKey, setZoteroNewKey] = useState("");
+  const [zoteroSession, setZoteroSession] = useState<ZoteroSession | null>(null);
+  const zoteroSessionRef = useRef<ZoteroSession | null>(null);
   const [assistantKind, setAssistantKind] = useState<
     "index" | "glossary" | "nomenclature"
   >("index");
@@ -308,12 +311,19 @@ export function App() {
       ? pdfBuild?.pdfEngineResolution
       : undefined) ?? w?.pdfEngineResolution;
   useEffect(() => {
-    if (modal === "zotero") {
-      setZoteroItems([]);
-      setZoteroSelected(null);
-      setZoteroStatus("idle");
-    } else zoteroSearchSequence.current += 1;
-  }, [modal]);
+    if (zoteroSessionRef.current && (modal !== "zotero" || zoteroSessionRef.current.workspaceId !== w?.workspaceId)) {
+      zoteroSessionRef.current = null;
+      setZoteroSession(null);
+      if (modal === "zotero") setModal(null);
+    }
+  }, [modal, w?.workspaceId]);
+  useEffect(() => {
+    for (const [groupId, position] of editorPositions.current) {
+      const group = groups.find((item) => item.id === groupId);
+      if (position.workspaceId !== w?.workspaceId || group?.active !== tabKey({ kind: "source", path: position.path }))
+        editorPositions.current.delete(groupId);
+    }
+  }, [groups, w?.workspaceId]);
   useEffect(() => () => tabCloseResolver.current?.(false), []);
   async function requestSourceClose(path: string): Promise<boolean> {
     if (!model.documents[path]?.dirty) return model.closeDocument(path);
@@ -1657,82 +1667,117 @@ export function App() {
       report(displayAppError(error, language));
     }
   }
-  async function zoteroSearch() {
-    const sequence = ++zoteroSearchSequence.current;
-    setZoteroItems([]);
-    setZoteroSelected(null);
-    setZoteroStatus("searching");
-    try {
-      const result = await api.zoteroSearch(zoteroQuery);
-      if (zoteroSearchSequence.current !== sequence) return;
-      setZoteroItems(result.items);
-      setZoteroStatus("ready");
-    } catch (error) {
-      if (zoteroSearchSequence.current !== sequence) return;
-      setZoteroItems([]);
-      setZoteroSelected(null);
-      setZoteroStatus("unavailable");
-      if (asAppError(error).code === "ZOTERO_INVALID_QUERY")
-        report(t(language, "zoteroQueryTooLong"));
-    }
+  function openZotero() {
+    const current = modelRef.current;
+    const workspace = current.workspace;
+    if (!workspace) return;
+    const groupId = activeGroupRef.current;
+    const group = groupsRef.current.find((item) => item.id === groupId);
+    const active = group?.tabs.find((tab) => tabKey(tab) === group.active);
+    const path = active?.kind === "source" && active.path && /\.(?:tex|ltx)$/i.test(active.path)
+      ? active.path : null;
+    const document = path ? current.getOpenDocument(path) : undefined;
+    const last = editorPositions.current.get(groupId);
+    const position = last?.workspaceId === workspace.workspaceId && last.path === path ? last : undefined;
+    const session: ZoteroSession = {
+      workspaceId: workspace.workspaceId,
+      source: path && document && position ? {
+        path, groupId, line: position.line, column: position.column,
+        content: document.content, editVersion: document.editVersion,
+      } : undefined,
+    };
+    zoteroSessionRef.current = session;
+    setZoteroSession(session);
+    setModal("zotero");
   }
-  async function zoteroPreview(onCollision?: "reuse" | "newKey") {
-    if (
-      !w ||
-      !zoteroSelected ||
-      zoteroStatus !== "ready" ||
-      !w.projectConfig.bibliographyFile ||
-      !model.active ||
-      !activeDocument
-    )
-      return;
-    if (activeDocument.dirty) {
-      report(t(language, "saveBeforeCitation"));
-      return;
+
+  function closeZotero() {
+    zoteroSessionRef.current = null;
+    setZoteroSession(null);
+    setModal((old) => old === "zotero" ? null : old);
+  }
+
+  function requireZoteroWorkspace(session: ZoteroSession) {
+    const current = modelRef.current;
+    if (zoteroSessionRef.current !== session || current.workspace?.workspaceId !== session.workspaceId)
+      throw zoteroInputError("ZOTERO_SOURCE_CHANGED");
+    return current;
+  }
+
+  function requireZoteroSource(session: ZoteroSession) {
+    const current = requireZoteroWorkspace(session);
+    const source = session.source;
+    const document = source ? current.getOpenDocument(source.path) : undefined;
+    if (!source || !document || document.conflict || document.editVersion !== source.editVersion ||
+        document.content !== source.content)
+      throw zoteroInputError("ZOTERO_SOURCE_CHANGED");
+    return { current, source, document };
+  }
+
+  async function saveZoteroSource(session: ZoteroSession) {
+    const { current, source } = requireZoteroSource(session);
+    await current.saveDocument(source.path, { preserveText: true });
+    if (requireZoteroSource(session).document.dirty) throw zoteroInputError("ZOTERO_SOURCE_UNSAVED");
+  }
+
+  async function previewZoteroImport(session: ZoteroSession, request: ZoteroDialogRequest) {
+    const current = requireZoteroWorkspace(session);
+    if (!current.canMutatePath(request.bibliographyPath)) throw zoteroInputError("ZOTERO_BIB_UNSAVED");
+    let citation;
+    if (request.includeCitation) {
+      const { source, document } = requireZoteroSource(session);
+      if (document.dirty) throw zoteroInputError("ZOTERO_SOURCE_UNSAVED");
+      citation = {
+        path: source.path, revision: document.revision, line: source.line,
+        column: source.column, command: request.command,
+      };
     }
     try {
-      const result = await api.zoteroPreview(
-        w.workspaceId,
-        zoteroSelected,
-        w.projectConfig.bibliographyFile,
-        model.active,
-        activeDocument.revision,
-        cursor.line,
-        cursor.column,
-        onCollision,
-        onCollision === "newKey" ? zoteroNewKey : undefined,
-      );
-      if (result.collision) {
-        setZoteroCollision(result.collision);
-        setZoteroNewKey(result.collision.suggestedKey);
-        setModal("zoteroCollision");
-        return;
-      }
-      if (!result.changes.length) {
-        report(t(language, "operationFailed"));
-        return;
-      }
-      model.setReview({
-        title: `${t(language, "citationPreview")}: ${result.citationKey ?? ""}`,
-        changes: result.changes,
-        apply: () => model.applyReview(result.changes),
+      const result = await api.zoteroPreviewImport({
+        workspaceId: session.workspaceId, itemKey: request.itemKey,
+        bibliographyPath: request.bibliographyPath, createBibliography: request.createBibliography,
+        citation, onCollision: request.onCollision, newKey: request.newKey,
       });
-      setZoteroCollision(null);
-      setModal(null);
+      requireZoteroWorkspace(session);
+      if (citation && requireZoteroSource(session).document.revision !== citation.revision)
+        throw zoteroInputError("ZOTERO_SOURCE_CHANGED");
+      return result;
     } catch (error) {
-      if (
-        ["ZOTERO_UNAVAILABLE", "ZOTERO_INVALID_RESPONSE"].includes(
-          asAppError(error).code,
-        )
-      ) {
-        zoteroSearchSequence.current += 1;
-        setZoteroItems([]);
-        setZoteroSelected(null);
-        setZoteroStatus("unavailable");
-      }
-      report(displayAppError(error, language));
+      const { code } = asAppError(error);
+      if (code === "ALREADY_EXISTS") throw zoteroInputError("ZOTERO_BIB_EXISTS");
+      if (code === "FILE_NOT_FOUND") throw zoteroInputError("ZOTERO_BIB_MISSING");
+      if (code === "EXTERNAL_CHANGE") throw zoteroInputError("ZOTERO_SOURCE_CHANGED");
+      throw error;
     }
   }
+
+  async function applyZoteroImport(session: ZoteroSession, preview: ZoteroPreviewResult) {
+    const current = requireZoteroWorkspace(session);
+    const source = session.source;
+    const citation = source ? preview.changes.find((change) => change.path === source.path) : undefined;
+    if (citation) {
+      const { document } = requireZoteroSource(session);
+      if (document.dirty || document.revision !== citation.expectedRevision)
+        throw zoteroInputError("ZOTERO_SOURCE_CHANGED");
+    }
+    if (preview.changes.some((change) => !current.canMutatePath(change.path)))
+      throw zoteroInputError("ZOTERO_BIB_UNSAVED");
+    try {
+      if (preview.changes.length) await current.applyReview(preview.changes);
+    } catch (error) {
+      if (["EXTERNAL_CHANGE", "FILE_NOT_FOUND"].includes(asAppError(error).code))
+        throw zoteroInputError("ZOTERO_PREVIEW_STALE");
+      throw error;
+    }
+    if (source && citation && zoteroSessionRef.current === session &&
+        modelRef.current.workspace?.workspaceId === session.workspaceId) {
+      closeZotero();
+      const { path, groupId, line, column } = source;
+      setNavigation({ path, groupId, line, column: column + (preview.citationText?.length ?? 0), id: Date.now() });
+      report(t(language, "zoteroCitationComplete"));
+    }
+  }
+
   async function assistantPreview() {
     if (!w?.projectConfig.mainDocument) return;
     try {
@@ -1879,7 +1924,7 @@ export function App() {
     action("format", "format", !!model.active, format),
     action("formula", "formula", !!model.active, () => setModal("math")),
     action("terminalOpen", "terminalOpen", !!w, openTerminal),
-    action("zotero", "zotero", !!w, () => setModal("zotero")),
+    action("zotero", "zotero", !!w, openZotero),
     action("assistants", "assistants", !!w, () => setModal("assistants")),
   ];
   actionsRef.current = appActions;
@@ -2019,7 +2064,7 @@ export function App() {
                 <IconButton
                   icon={<BookOpen size={20} />}
                   label={t(language, "zotero")}
-                  onClick={() => setModal("zotero")}
+                  onClick={openZotero}
                 />
                 <IconButton
                   icon={<WandSparkles size={20} />}
@@ -2304,7 +2349,10 @@ export function App() {
                     onLanguageReview={(changes, title) => model.setReview({
                       title, changes, apply: () => model.applyReview(changes),
                     })}
-                    onCursor={(line, column) => setCursor({ line, column })}
+                    onCursor={(line, column, path, groupId) => {
+                      editorPositions.current.set(groupId, { workspaceId: w.workspaceId, path, line, column });
+                      setCursor({ line, column });
+                    }}
                     onForward={(path, line, column) =>
                       void forward(path, line, column)
                     }
@@ -2594,109 +2642,21 @@ export function App() {
             }}
           />
         )}
-        {modal === "zotero" && (
-          <Dialog
-            title={t(language, "zotero")}
-            onClose={() => setModal(null)}
-            actions={
-              <Button
-                kind="primary"
-                disabled={
-                  !zoteroSelected ||
-                  zoteroStatus !== "ready" ||
-                  !w?.projectConfig.bibliographyFile ||
-                  !activeDocument
-                }
-                onClick={() => void zoteroPreview()}
-              >
-                {t(language, "importCitation")}
-              </Button>
-            }
-          >
-            <div className="inline-search">
-              <TextField
-                label={t(language, "zoteroSearch")}
-                value={zoteroQuery}
-                maxLength={200}
-                onChange={(event) => {
-                  zoteroSearchSequence.current += 1;
-                  setZoteroQuery(event.target.value);
-                  setZoteroItems([]);
-                  setZoteroSelected(null);
-                  setZoteroStatus("idle");
-                }}
-              />
-              <Button
-                disabled={zoteroStatus === "searching"}
-                onClick={() => void zoteroSearch()}
-              >
-                {t(language, "search")}
-              </Button>
-            </div>
-            {zoteroStatus === "unavailable" && (
-              <Notice kind="warning">
-                {t(language, "zoteroUnavailableDetail")}
-              </Notice>
-            )}
-            {zoteroStatus === "searching" && (
-              <Notice>{t(language, "loading")}</Notice>
-            )}
-            {zoteroStatus === "ready" && zoteroItems.length === 0 && (
-              <Notice>{t(language, "zoteroNoResults")}</Notice>
-            )}
-            {!w?.projectConfig.bibliographyFile && (
-              <Notice kind="warning">{t(language, "bibliography")}: —</Notice>
-            )}
-            <div className="item-list">
-              {zoteroItems.map((item) => (
-                <Button
-                  kind="quiet"
-                  className={zoteroSelected === item.key ? "selected" : ""}
-                  key={item.key}
-                  aria-pressed={zoteroSelected === item.key}
-                  onClick={() => setZoteroSelected(item.key)}
-                >
-                  <strong>{item.title}</strong>
-                  <span>
-                    {item.creators} · {item.year}
-                  </span>
-                </Button>
-              ))}
-            </div>
-          </Dialog>
-        )}
-        {modal === "zoteroCollision" && zoteroCollision && (
-          <Dialog
-            title={t(language, "citationCollision")}
-            onClose={() => setModal(null)}
-            actions={
-              <>
-                <Button onClick={() => setModal(null)}>
-                  {t(language, "cancel")}
-                </Button>
-                <Button onClick={() => void zoteroPreview("reuse")}>
-                  {t(language, "reuseCitation")}
-                </Button>
-                <Button
-                  kind="primary"
-                  disabled={!/^[A-Za-z0-9:_-]+$/.test(zoteroNewKey)}
-                  onClick={() => void zoteroPreview("newKey")}
-                >
-                  {t(language, "createCitationKey")}
-                </Button>
-              </>
-            }
-          >
-            <Notice kind="warning">
-              {t(language, "citationCollisionDetail")}:{" "}
-              {zoteroCollision.existingKey}
-            </Notice>
-            <TextField
-              label={t(language, "newCitationKey")}
-              value={zoteroNewKey}
-              onChange={(event) => setZoteroNewKey(event.target.value)}
-            />
-          </Dialog>
+        {modal === "zotero" && zoteroSession?.workspaceId === w?.workspaceId && zoteroSession && (
+          <ZoteroDialog
+            workspaceId={zoteroSession.workspaceId}
+            language={language}
+            citationSource={zoteroSession.source ? {
+              path: zoteroSession.source.path,
+              line: zoteroSession.source.line,
+              column: zoteroSession.source.column,
+              dirty: Boolean(model.documents[zoteroSession.source.path]?.dirty),
+            } : null}
+            onClose={closeZotero}
+            onSaveCitationSource={() => saveZoteroSource(zoteroSession)}
+            onPreview={(request) => previewZoteroImport(zoteroSession, request)}
+            onApply={(preview) => applyZoteroImport(zoteroSession, preview)}
+          />
         )}
         {modal === "assistants" && (
           <Dialog

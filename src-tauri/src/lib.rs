@@ -2,6 +2,7 @@ mod config;
 mod error;
 mod export;
 mod workspace;
+mod zotero_import;
 
 use crate::{
     error::{AppError, AppResult},
@@ -2569,235 +2570,35 @@ fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ZoteroSearchRequest {
-    query: String,
-    limit: Option<usize>,
-}
 #[tauri::command]
-async fn zotero_search(request: ZoteroSearchRequest) -> AppResult<Value> {
-    if request.query.len() > 200 {
-        return Err(AppError::new("ZOTERO_INVALID_QUERY", "query too long"));
-    }
+async fn zotero_search(
+    request: latex_services::ZoteroSearch,
+) -> AppResult<latex_services::ZoteroPage<latex_services::ZoteroItem>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let raw = latex_services::ZoteroClient::default()
-            .search(&request.query, 0, request.limit.unwrap_or(30).clamp(1, 100))
-            .map_err(service_error)?;
-        let items = raw
-            .as_array()
-            .ok_or_else(|| AppError::new("ZOTERO_INVALID_RESPONSE", "items array"))?
-            .iter()
-            .filter_map(|item| {
-                let data = item.get("data").unwrap_or(item);
-                let key = item
-                    .get("key")
-                    .or_else(|| data.get("key"))?
-                    .as_str()?
-                    .to_owned();
-                let title = data
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Untitled");
-                let creators = data
-                    .get("creators")
-                    .and_then(Value::as_array)
-                    .map(|v| {
-                        v.iter()
-                            .map(|person| {
-                                person
-                                    .get("lastName")
-                                    .or_else(|| person.get("name"))
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                            })
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .unwrap_or_default();
-                let year = data.get("date").and_then(Value::as_str).unwrap_or("");
-                Some(json!({"key":key,"title":title,"creators":creators,"year":year}))
-            })
-            .collect::<Vec<_>>();
-        Ok(json!({"items":items}))
+        latex_services::ZoteroClient::default()
+            .search(&request)
+            .map_err(service_error)
     })
     .await
     .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ZoteroImportRequest {
-    workspace_id: String,
-    item_key: String,
-    bibliography_path: String,
-    citation_path: String,
-    citation_revision: String,
-    line: Option<usize>,
-    column: Option<usize>,
-    on_collision: Option<String>,
-    new_key: Option<String>,
+struct ZoteroCollectionsRequest {
+    #[serde(default)]
+    start: usize,
 }
-enum ZoteroKeyChoice {
-    Collision(Value),
-    Selected { key: String, append: bool },
-}
-fn choose_zotero_key(
-    current_bib: &str,
-    original: &str,
-    on_collision: Option<&str>,
-    new_key: Option<&str>,
-) -> AppResult<ZoteroKeyChoice> {
-    let mut suggested = original.to_owned();
-    let mut suffix = 2;
-    while latex_services::citation_key_exists(current_bib, &suggested) {
-        suggested = format!("{original}{suffix}");
-        suffix += 1;
-        if suffix > 1000 {
-            return Err(AppError::new("ZOTERO_KEY_COLLISION", original));
-        }
-    }
-    if !latex_services::citation_key_exists(current_bib, original) {
-        return Ok(ZoteroKeyChoice::Selected {
-            key: original.into(),
-            append: true,
-        });
-    }
-    match on_collision {
-        None => Ok(ZoteroKeyChoice::Collision(
-            json!({"collision":{"existingKey":original,"suggestedKey":suggested},"changes":[]}),
-        )),
-        Some("reuse") => Ok(ZoteroKeyChoice::Selected {
-            key: original.into(),
-            append: false,
-        }),
-        Some("newKey") => {
-            let candidate =
-                new_key.ok_or_else(|| AppError::new("ZOTERO_KEY_INVALID", "newKey required"))?;
-            if candidate.is_empty()
-                || candidate.len() > 128
-                || !candidate
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "_:-.".contains(c))
-            {
-                return Err(AppError::new("ZOTERO_KEY_INVALID", "invalid newKey"));
-            }
-            if latex_services::citation_key_exists(current_bib, candidate) {
-                return Ok(ZoteroKeyChoice::Collision(
-                    json!({"collision":{"existingKey":candidate,"suggestedKey":suggested},"changes":[]}),
-                ));
-            }
-            Ok(ZoteroKeyChoice::Selected {
-                key: candidate.into(),
-                append: true,
-            })
-        }
-        _ => Err(AppError::new(
-            "ZOTERO_KEY_INVALID",
-            "invalid collision choice",
-        )),
-    }
-}
+
 #[tauri::command]
-async fn zotero_preview_import(
-    request: ZoteroImportRequest,
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> AppResult<Value> {
-    let ws = owned(&state, &window, &request.workspace_id)?;
-    ws.resolve(&request.bibliography_path)?;
-    ws.resolve(&request.citation_path)?;
+async fn zotero_collections(request: ZoteroCollectionsRequest) -> AppResult<Value> {
     tauri::async_runtime::spawn_blocking(move || {
-        let citation = ws.read(&request.citation_path)?;
-        if citation.revision != request.citation_revision {
-            return Err(AppError::new("EXTERNAL_CHANGE", request.citation_path));
-        }
-        let bib = match ws.read(&request.bibliography_path) {
-            Ok(doc) => Some(doc),
-            Err(e) if e.code == "FILE_NOT_FOUND" => None,
-            Err(e) => return Err(e),
-        };
-        let export = latex_services::ZoteroClient::default()
-            .export(&request.item_key, false)
+        let page = latex_services::ZoteroClient::default()
+            .collections(request.start)
             .map_err(service_error)?;
-        let pattern = Regex::new(r"(?m)@\w+\s*\{\s*([^,\s]+)\s*,").unwrap();
-        let capture = pattern
-            .captures(&export)
-            .ok_or_else(|| AppError::new("ZOTERO_INVALID_RESPONSE", "BibTeX key missing"))?;
-        let original = capture.get(1).unwrap().as_str();
-        let current_bib = bib.as_ref().map(|d| d.content.as_str()).unwrap_or("");
-        let (key, append) = match choose_zotero_key(
-            current_bib,
-            original,
-            request.on_collision.as_deref(),
-            request.new_key.as_deref(),
-        )? {
-            ZoteroKeyChoice::Collision(response) => return Ok(response),
-            ZoteroKeyChoice::Selected { key, append } => (key, append),
-        };
-        let mut entry = export.clone();
-        let key_range = capture.get(1).unwrap().range();
-        entry.replace_range(key_range, &key);
-        let mut changes = Vec::new();
-        if append {
-            let mut bib_after = current_bib.to_owned();
-            if !bib_after.is_empty() && !bib_after.ends_with('\n') {
-                bib_after.push('\n');
-            }
-            bib_after.push_str(&entry);
-            changes.push(ReviewedChange {
-                path: request.bibliography_path.clone(),
-                before: current_bib.into(),
-                after: bib_after,
-                expected_revision: bib
-                    .as_ref()
-                    .map(|d| d.revision.clone())
-                    .unwrap_or_else(|| "absent".into()),
-            });
-        }
-        let mut cited = citation.content.clone();
-        let offset = if let Some(line) = request.line {
-            line_col_offset(&cited, line, request.column.unwrap_or(1))
-        } else {
-            cited.find("\\end{document}").unwrap_or(cited.len())
-        };
-        cited.insert_str(offset, &format!("\\cite{{{key}}}"));
-        changes.push(ReviewedChange {
-            path: request.citation_path,
-            before: citation.content,
-            after: cited,
-            expected_revision: citation.revision,
-        });
-        Ok(json!({"changes":changes,"citationKey":key}))
+        Ok(json!({"collections": page.items, "total": page.total, "nextStart": page.next_start}))
     })
     .await
     .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
-}
-
-fn line_col_offset(content: &str, line: usize, column: usize) -> usize {
-    let mut offset = 0;
-    for _ in 1..line.max(1) {
-        if let Some(next) = content[offset..].find('\n') {
-            offset += next + 1;
-        } else {
-            return content.len();
-        }
-    }
-    let current = content[offset..]
-        .split('\n')
-        .next()
-        .unwrap_or("")
-        .trim_end_matches('\r');
-    let target = column.saturating_sub(1);
-    let mut units = 0;
-    for (byte, c) in current.char_indices() {
-        if units >= target || units + c.len_utf16() > target {
-            return offset + byte;
-        }
-        units += c.len_utf16();
-    }
-    offset + current.len()
 }
 
 fn lsp_sidecar(app: &AppHandle, server: &str) -> AppResult<PathBuf> {
@@ -5746,7 +5547,9 @@ pub fn run() {
             install_package,
             cancel_package_install,
             zotero_search,
-            zotero_preview_import,
+            zotero_collections,
+            zotero_import::zotero_bibliographies,
+            zotero_import::zotero_preview_import,
             assistant_preview,
             synctex_forward,
             synctex_inverse,
@@ -5805,7 +5608,7 @@ mod host_tests {
     }
 
     #[test]
-    fn workspace_commands_match_bridge_handler_manifest_and_capability() {
+    fn bridge_commands_match_handler_manifest_and_capability() {
         let commands = [
             "prepare_workspace_open",
             "complete_workspace_open",
@@ -5815,6 +5618,8 @@ mod host_tests {
             "project_completion_symbols",
             "copy_entry",
             "reveal_entry",
+            "zotero_search",
+            "zotero_collections",
         ];
         let build_source = include_str!("../build.rs");
         let manifest = build_source
@@ -6001,13 +5806,12 @@ mod host_tests {
 
     use super::{
         bounded_build_log, cancel_active_package_install, cancel_pending_package_action,
-        choose_zotero_key, ensure_matching_failed_build, ensure_package_context_current,
-        ensure_package_scan_current, finished_build_payload, finished_package_install_payload,
-        host_build_id_for_artifact, line_col_offset, package_context, plan_package_actions,
-        preview_reference_edits, record_build_log, record_build_started,
-        register_active_package_install, remap_moved_path, replace_pending_package_action,
-        search_columns_bounded, take_pending_package_action, watcher_is_own_write,
-        ActivePackageInstall, PendingPackageAction, PreparePackageRequest, ZoteroKeyChoice,
+        ensure_matching_failed_build, ensure_package_context_current, ensure_package_scan_current,
+        finished_build_payload, finished_package_install_payload, host_build_id_for_artifact,
+        package_context, plan_package_actions, preview_reference_edits, record_build_log,
+        record_build_started, register_active_package_install, remap_moved_path,
+        replace_pending_package_action, search_columns_bounded, take_pending_package_action,
+        watcher_is_own_write, ActivePackageInstall, PendingPackageAction, PreparePackageRequest,
         MAX_STORED_BUILD_LOG_BYTES,
     };
     #[test]
@@ -6571,34 +6375,6 @@ mod host_tests {
         tampered[0] ^= 1;
         assert!(public.verify(&tampered, &signature, true).is_err());
     }
-    #[test]
-    fn zotero_collision_requires_explicit_reuse_or_fresh_key() {
-        let bib = "@article{same, title={Earlier}}\n";
-        match choose_zotero_key(bib, "same", None, None).unwrap() {
-            ZoteroKeyChoice::Collision(value) => {
-                assert_eq!(value["collision"]["suggestedKey"], "same2")
-            }
-            _ => panic!("collision was not offered"),
-        }
-        match choose_zotero_key(bib, "same", Some("reuse"), None).unwrap() {
-            ZoteroKeyChoice::Selected { key, append } => {
-                assert_eq!(key, "same");
-                assert!(!append);
-            }
-            _ => panic!("reuse did not select existing key"),
-        }
-        match choose_zotero_key(bib, "same", Some("newKey"), Some("fresh")).unwrap() {
-            ZoteroKeyChoice::Selected { key, append } => {
-                assert_eq!(key, "fresh");
-                assert!(append);
-            }
-            _ => panic!("new key was not selected"),
-        }
-        assert!(matches!(
-            choose_zotero_key(bib, "same", Some("newKey"), Some("same")).unwrap(),
-            ZoteroKeyChoice::Collision(_)
-        ));
-    }
     #[cfg(windows)]
     #[test]
     fn pty_accepts_input_resize_and_closes_child_tree() {
@@ -6947,14 +6723,6 @@ mod host_tests {
             .unwrap()
             .project_config_error
             .is_none());
-    }
-    #[test]
-    fn zotero_position_uses_utf16_columns_and_crlf_lines() {
-        let source = "😀ä\r\nsecond😀here\r\n";
-        assert_eq!(line_col_offset(source, 1, 3), "😀".len());
-        assert_eq!(line_col_offset(source, 1, 4), "😀".len() + "ä".len());
-        assert_eq!(line_col_offset(source, 1, 99), "😀ä".len());
-        assert_eq!(line_col_offset(source, 2, 9), source.find("here").unwrap());
     }
     #[test]
     fn search_positions_are_source_utf16_columns() {

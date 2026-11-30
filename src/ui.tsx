@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useRef,
-  type ButtonHTMLAttributes,
   type ComponentPropsWithRef,
   type InputHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -35,7 +34,7 @@ export function Button({
   kind = "normal",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   kind?: "normal" | "primary" | "quiet" | "danger";
 }) {
   return (

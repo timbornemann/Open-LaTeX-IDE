@@ -757,11 +757,12 @@ export function useWorkspace(
     [tabs, report, dropRecovery, settings.language],
   );
   const saveDocument = useCallback(
-    (path: string): Promise<void> => {
+    (path: string, options?: { preserveText?: boolean }): Promise<void> => {
+      if (options?.preserveText) clearTimeout(saveTimers.current[path]);
       const prior = pendingSaves.current[path];
       if (prior)
         return prior.then(() =>
-          documentsRef.current[path]?.dirty ? saveDocument(path) : undefined,
+          documentsRef.current[path]?.dirty ? saveDocument(path, options) : undefined,
         );
       const w = workspaceRef.current;
       const doc = documentsRef.current[path];
@@ -774,7 +775,7 @@ export function useWorkspace(
       };
       const task = (async () => {
         try {
-          if (settings.formatOnSave) {
+          if (settings.formatOnSave && !options?.preserveText) {
             const formatted = await api.formatDocument(
               w.workspaceId,
               path,
@@ -2318,6 +2319,7 @@ export function useWorkspace(
     resolveConflict,
     flushForClose,
     diagnostics,
+    getOpenDocument: (path: string) => documentsRef.current[path],
     lspVersion: (path: string) => lspVersions.current[path],
     completionSnapshot,
     completionContextKey,

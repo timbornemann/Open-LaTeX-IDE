@@ -1,5 +1,5 @@
 /* Development-only browser fixture. Never used by a packaged Tauri build. */
-import type { ProjectConfig, UserSettings, Workspace } from "./bridge";
+import type { ProjectConfig, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
 import { graphite, type Theme } from "./theme";
 import { usesAutomaticPdfEngine } from "./pdfEngine";
 import { containsEntry, parentDirectory } from "./explorerPaths";
@@ -57,6 +57,32 @@ German text: Überprüfung, Größe, Straße.
     "@book{knuth1984,\n  author = {Donald Knuth},\n  title = {The TeXbook},\n  year = {1984}\n}\n",
 };
 const directories = new Set(["sections"]);
+const zoteroFixtureCollections = [
+  { key: "METADATA", name: "Research methods", parentKey: null },
+  { key: "MAPTOOLS", name: "Mapping and localization", parentKey: "METADATA" },
+  { key: "TEXTTYPE", name: "Typesetting", parentKey: null },
+];
+const zoteroFixtureItems: (ZoteroItem & { collection: string; citeKey: string })[] = [
+  {
+    key: "REVIEW01", title: "A practical guide to evaluating localization systems",
+    creators: "Mira Bennett, A. Mensah", year: "2024", date: "2024-09-18",
+    itemType: "journalArticle", publication: "Journal of Applied Research Methods",
+    doi: "10.0000/fixture.42", abstract: "We compare evaluation metrics for indoor localization and describe reproducible procedures for estimating uncertainty in repeated experiments.",
+    collection: "MAPTOOLS", citeKey: "bennett2024",
+  },
+  {
+    key: "REVIEW02", title: "Experimental design for engineering projects",
+    creators: "Sofia Chen", year: "2022", date: "2022", itemType: "book",
+    publication: "Example Research Press", doi: "",
+    abstract: "An introduction to planning experiments, documenting assumptions, and reporting results so that other teams can repeat the work.",
+    collection: "METADATA", citeKey: "chen2022",
+  },
+  {
+    key: "REVIEW03", title: "The TeXbook", creators: "Donald Knuth", year: "1984", date: "1984",
+    itemType: "book", publication: "Addison-Wesley", doi: "", abstract: "",
+    collection: "TEXTTYPE", citeKey: "knuth1984",
+  },
+];
 let settings: UserSettings = {
   schemaVersion: 1,
   language: "en",
@@ -233,6 +259,82 @@ export async function fixtureCall<T>(
         revision: fingerprint(path),
         workspaceRevision: revision,
       };
+      break;
+    }
+    case "zotero_search": {
+      const terms = String(r.query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const matches = zoteroFixtureItems.filter((item) =>
+        (!r.collectionKey || r.collectionKey === item.collection) &&
+        (!r.itemType || r.itemType === item.itemType) &&
+        terms.every((term) => [item.title, item.creators, item.year, item.publication, item.doi]
+          .join(" ").toLowerCase().includes(term)));
+      if (r.sort === "title") matches.sort((a, b) => a.title.localeCompare(b.title));
+      if (r.sort === "creator") matches.sort((a, b) => a.creators.localeCompare(b.creators));
+      if (r.sort === "year") matches.sort((a, b) => b.year.localeCompare(a.year));
+      const start = Number(r.start ?? 0);
+      const end = start + Number(r.limit ?? 30);
+      result = { items: matches.slice(start, end), total: matches.length, nextStart: end < matches.length ? end : null };
+      break;
+    }
+    case "zotero_collections":
+      result = { collections: zoteroFixtureCollections, total: zoteroFixtureCollections.length, nextStart: null };
+      break;
+    case "zotero_bibliographies":
+      result = {
+        paths: Object.keys(files).filter((path) => /\.bib$/i.test(path)).sort(),
+        configuredPath: workspace.projectConfig.bibliographyFile,
+        partial: false,
+      };
+      break;
+    case "zotero_preview_import": {
+      const { itemKey, bibliographyPath, createBibliography, citation, onCollision, newKey } =
+        r as unknown as ZoteroPreviewInput;
+      const item = zoteroFixtureItems.find((candidate) => candidate.key === itemKey) ??
+        fail("ZOTERO_INVALID_RESPONSE", itemKey);
+      const exists = Object.hasOwn(files, bibliographyPath);
+      if (createBibliography === true && exists) fail("ALREADY_EXISTS", bibliographyPath);
+      if (!createBibliography && !exists) fail("FILE_NOT_FOUND", bibliographyPath);
+      const before = exists ? files[bibliographyPath] : "";
+      const key = newKey && onCollision ? newKey : item.citeKey;
+      const hasEntry = (candidate: string) => before.split("\n").some((line) => line.includes("{" + candidate + ","));
+      if (onCollision !== "reuse" && hasEntry(key)) {
+        let suffix = 2;
+        while (hasEntry(item.citeKey + suffix)) suffix++;
+        result = { changes: [], collision: { existingKey: key, suggestedKey: item.citeKey + suffix } };
+        break;
+      }
+      const bibtex = onCollision === "reuse" ? undefined :
+        ["@" + (item.itemType === "journalArticle" ? "article" : "book") + "{" + key + ",",
+          "  title = {" + item.title + "},", "  author = {" + item.creators + "},",
+          "  year = {" + item.year + "}", "}", ""].join("\n");
+      const citationText = "\\" + (citation?.command ?? "cite") + "{" + key + "}";
+      const changes: ReviewedChange[] = [];
+      if (bibtex) changes.push({
+        path: bibliographyPath, before,
+        after: before + (before && !before.endsWith("\n") ? "\n" : "") + bibtex,
+        expectedRevision: exists ? fingerprint(bibliographyPath) : "absent",
+      });
+      if (citation) {
+        const content = files[citation.path];
+        if (content === undefined || citation.revision !== fingerprint(citation.path))
+          fail("EXTERNAL_CHANGE", citation.path);
+        const rows = content.split("\n");
+        const index = Math.min(rows.length - 1, Math.max(0, (citation.line ?? 1) - 1));
+        const offset = Math.max(0, (citation.column ?? 1) - 1);
+        rows[index] = rows[index].slice(0, offset) + citationText + rows[index].slice(offset);
+        changes.push({ path: citation.path, before: content, after: rows.join("\n"), expectedRevision: citation.revision });
+      }
+      result = { changes, citationKey: key, citationText, bibtex };
+      break;
+    }
+    case "apply_reviewed_changes": {
+      const changes = r.changes as ReviewedChange[];
+      for (const change of changes) {
+        const actual = Object.hasOwn(files, change.path) ? fingerprint(change.path) : "absent";
+        if (change.expectedRevision !== actual) fail("EXTERNAL_CHANGE", change.path);
+      }
+      for (const change of changes) files[change.path] = change.after;
+      result = { workspaceRevision: ++revision };
       break;
     }
     case "search_workspace": {

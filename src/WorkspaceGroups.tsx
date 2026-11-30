@@ -198,7 +198,7 @@ type Props = {
   completionContextKey?: (path: string) => string;
   getLspVersion?: (path: string) => number | undefined;
   onLanguageReview?: (changes: ReviewedChange[], title: string) => void;
-  onCursor: (line: number, column: number) => void;
+  onCursor: (line: number, column: number, path: string, groupId: string) => void;
   onSelection?: (text: string) => void;
   onForward: (path: string, line: number, column: number) => void;
   onDefinition: (path: string, line: number, column: number) => void;
@@ -476,7 +476,7 @@ export function WorkspaceGroups(props: Props) {
                   completionSnapshot={props.completionSnapshot}
                   completionContextKey={props.completionContextKey?.(active.path)}
                   language={props.language}
-                  onCursor={props.onCursor}
+                  onCursor={(line, column) => props.onCursor(line, column, active.path!, group.id)}
                   onSelection={props.onSelection}
                   diagnostics={props.diagnostics}
                   getLspVersion={() => props.getLspVersion?.(active.path!)}
