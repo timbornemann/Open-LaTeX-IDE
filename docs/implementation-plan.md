@@ -59,8 +59,8 @@ Current completion merges version-guarded TexLab suggestions with built-ins and 
 | Layer | Examples | First required |
 | --- | --- | --- |
 | Unit | Project-schema validation, path containment, root detection, recipe parsing, build coalescing, theme contrast, citation-key collision | Stages 1–3 |
-| Component | Shared states, focus behavior, panel resizing, settings navigation, DE/EN expansion, theme fallback | Stage 1 |
-| Integration | Atomic save/conflict, MiKTeX/TeX Live adapters, LSP restart, continuous PDF scrolling and SyncTeX mapping across pages, make4ht assets, Zotero local API, assistant transaction | Stages 2–5 |
+| Component | Shared states, focus behavior, panel resizing, settings navigation, DE/EN expansion, theme fallback, visible caret and selection, contextual editor actions, document find and replace | Stages 1–2 |
+| Integration | Atomic save/conflict, version-guarded quick fixes and undo, MiKTeX/TeX Live adapters, LSP restart, continuous PDF scrolling and SyncTeX mapping across pages, make4ht assets, Zotero local API, assistant transaction | Stages 2–5 |
 | End to end | Create/open/write/build/preview/export; missing package; failed build; untrusted recipe; offline Zotero; signed update and blocked Windows runtime overwrite | Stages 3–6 |
 | Performance | 5,000-file tree, 10,000-entry bibliography, 1,000-page PDF, cold start and typing on the reference machine | Stages 2–6 |
 

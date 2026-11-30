@@ -2300,6 +2300,10 @@ export function App() {
                     onSourceSave={(path) => void model.saveDocument(path)}
                     completionSnapshot={model.completionSnapshot}
                     completionContextKey={model.completionContextKey}
+                    getLspVersion={model.lspVersion}
+                    onLanguageReview={(changes, title) => model.setReview({
+                      title, changes, apply: () => model.applyReview(changes),
+                    })}
                     onCursor={(line, column) => setCursor({ line, column })}
                     onForward={(path, line, column) =>
                       void forward(path, line, column)

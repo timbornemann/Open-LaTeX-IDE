@@ -157,7 +157,7 @@ describe('LSP tools', () => {
     });
     const view = render(<LspTools {...props} language="de" position={{ line: 3, column: 15 }} diagnostics={[{ source: 'ltex', uri: 'main.tex', severity: 'information', message: 'Typo', lspCode: 'GERMAN_SPELLER_RULE', range: { startLine: 2, startColumn: 12, endLine: 2, endColumn: 19 } }]}/>);
     fireEvent.click(view.getByRole('button', { name: 'Schnellkorrekturen' }));
-    await waitFor(() => expect(request).toHaveBeenCalledWith('ws', 'ltex', 'textDocument/codeAction', 'main.tex', { range: { start: { line: 2, character: 12 }, end: { line: 2, character: 19 } }, context: { diagnostics: [{ range: { start: { line: 2, character: 12 }, end: { line: 2, character: 19 } }, message: 'Typo', source: 'LTeX', code: 'GERMAN_SPELLER_RULE', severity: 3 }] } }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('ws', 'ltex', 'textDocument/codeAction', 'main.tex', { range: { start: { line: 2, character: 12 }, end: { line: 2, character: 19 } }, context: { diagnostics: [{ range: { start: { line: 2, character: 12 }, end: { line: 2, character: 19 } }, message: 'Typo', source: 'LTeX', code: 'GERMAN_SPELLER_RULE', severity: 3 }] } }, 1, undefined));
     fireEvent.click(await view.findByRole('button', { name: 'Correct spelling · Schnellkorrektur prüfen' }));
     await waitFor(() => expect(props.onReview).toHaveBeenCalledWith([{ path: 'main.tex', before: 'wrong', after: 'right', expectedRevision: 'r1' }], 'Correct spelling'));
   });

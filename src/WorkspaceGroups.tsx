@@ -7,6 +7,7 @@ import type {
   Diagnostic,
   EditorGroup,
   GroupTab,
+  ReviewedChange,
 } from "./bridge";
 import type { OpenDocument } from "./model";
 import type { Language } from "./i18n";
@@ -195,6 +196,8 @@ type Props = {
   onSourceSave: (path: string) => void;
   completionSnapshot?: (path: string, includeBuffers?: boolean) => import("./bridge").ProjectCompletionSnapshot | null;
   completionContextKey?: (path: string) => string;
+  getLspVersion?: (path: string) => number | undefined;
+  onLanguageReview?: (changes: ReviewedChange[], title: string) => void;
   onCursor: (line: number, column: number) => void;
   onSelection?: (text: string) => void;
   onForward: (path: string, line: number, column: number) => void;
@@ -476,6 +479,9 @@ export function WorkspaceGroups(props: Props) {
                   onCursor={props.onCursor}
                   onSelection={props.onSelection}
                   diagnostics={props.diagnostics}
+                  getLspVersion={() => props.getLspVersion?.(active.path!)}
+                  documentDirty={props.documents[active.path].dirty}
+                  onReview={props.onLanguageReview}
                   onForward={(line, column) =>
                     props.onForward(active.path!, line, column)
                   }

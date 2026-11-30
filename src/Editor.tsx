@@ -1,11 +1,9 @@
 import { useEffect, useRef } from "react";
-import { EditorState, Compartment, Annotation } from "@codemirror/state";
+import { EditorState, Compartment, Annotation, Transaction } from "@codemirror/state";
 import {
   EditorView,
   keymap,
   lineNumbers,
-  highlightActiveLine,
-  drawSelection,
 } from "@codemirror/view";
 import {
   defaultKeymap,
@@ -24,10 +22,13 @@ import {
   completionKeymap,
   closeCompletion,
 } from "@codemirror/autocomplete";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
-import { requestLsp, type Diagnostic, type ProjectCompletionSnapshot } from "./bridge";
+import { requestLsp, type Diagnostic, type ProjectCompletionSnapshot, type ReviewedChange } from "./bridge";
+import { editorAppearance } from "./editorAppearance";
+import { editorContextHandlers, EditorContextMenu } from "./EditorContextMenu";
+import { openEditorFind, openEditorReplace, useEditorSearch } from "./EditorSearch";
+import { useEditorQuickFixes } from "./editorQuickFixes";
 import { editorCompletions } from "./editorCompletion";
 import { t, type Language } from "./i18n";
 import { mapEditorDiagnostics } from "./editorDiagnostics";
@@ -99,10 +100,6 @@ const editorTheme = EditorView.theme({
     color: "var(--textMuted)",
     border: "none",
   },
-  ".cm-activeLine, .cm-activeLineGutter": {
-    backgroundColor: "var(--surfaceRaised)",
-  },
-  ".cm-selectionBackground": { backgroundColor: "var(--selection) !important" },
   ".cm-focused": { outline: "none" },
   ".cm-tooltip": { backgroundColor: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)" },
   ".cm-tooltip-autocomplete > ul > li": { color: "var(--text)" },
@@ -157,6 +154,9 @@ export function Editor({
   onCursor,
   onSelection,
   diagnostics,
+  getLspVersion,
+  documentDirty,
+  onReview,
   onForward,
   onDefinition,
   onError = () => {},
@@ -178,6 +178,9 @@ export function Editor({
   onCursor: (line: number, column: number) => void;
   onSelection?: (text: string) => void;
   diagnostics: Diagnostic[];
+  getLspVersion?: () => number | undefined;
+  documentDirty?: boolean;
+  onReview?: (changes: ReviewedChange[], title: string) => void;
   onForward: (line: number, column: number) => void;
   onDefinition: (path: string, line: number, column: number) => void;
   onError?: (message: string) => void;
@@ -214,8 +217,23 @@ export function Editor({
   languageRef.current = language;
   const languageMode = useRef(new Compartment());
   const keyboard = useRef(new Compartment());
+  const accessibility = useRef(new Compartment());
+  const editorLabel = t(language, "editorSource").replace("{path}", path);
+  const search = useEditorSearch(language);
+  const quickFix = useEditorQuickFixes({
+    workspaceId, path, language, diagnostics, getVersion: getLspVersion, documentDirty, onReview, onError,
+  });
   const isBib = /\.bib$/i.test(path);
   const isLatex = /\.(?:tex|ltx|sty|cls|tikz)$/i.test(path);
+  function forwardAt(editor: EditorView, position: number) {
+    const row = editor.state.doc.lineAt(position);
+    forwardRef.current(row.number, position - row.from + 1);
+  }
+  function definitionAt(editor: EditorView, position: number) {
+    const row = editor.state.doc.lineAt(position);
+    void findDefinition(workspaceId, path, row.number, position - row.from + 1, definitionRef.current)
+      .catch((error) => errorRef.current(error instanceof Error ? error.message : String(error)));
+  }
   function editorKeymap(bindings: Record<string, string>) {
     return keymap.of([
       {
@@ -228,11 +246,7 @@ export function Editor({
       {
         key: codeMirrorShortcut(bindings.forward ?? defaultKeybindings.forward),
         run: (view) => {
-          const pos = view.state.doc.lineAt(view.state.selection.main.head);
-          forwardRef.current(
-            pos.number,
-            view.state.selection.main.head - pos.from + 1,
-          );
+          forwardAt(view, view.state.selection.main.head);
           return true;
         },
       },
@@ -241,18 +255,7 @@ export function Editor({
           bindings.definition ?? defaultKeybindings.definition,
         ),
         run: (view) => {
-          const pos = view.state.doc.lineAt(view.state.selection.main.head);
-          void findDefinition(
-            workspaceId,
-            path,
-            pos.number,
-            view.state.selection.main.head - pos.from + 1,
-            definitionRef.current,
-          ).catch((error) =>
-            errorRef.current(
-              error instanceof Error ? error.message : String(error),
-            ),
-          );
+          definitionAt(view, view.state.selection.main.head);
           return true;
         },
       },
@@ -260,7 +263,6 @@ export function Editor({
       ...defaultKeymap,
       ...historyKeymap,
       ...completionKeymap,
-      ...searchKeymap,
     ]);
   }
   useEffect(() => {
@@ -273,10 +275,10 @@ export function Editor({
           EditorState.allowMultipleSelections.of(true),
           lineNumbers(),
           history(),
-          drawSelection(),
-          highlightActiveLine(),
+          editorAppearance,
           bracketMatching(),
-          highlightSelectionMatches(),
+          search.extension,
+          editorContextHandlers(quickFix.open),
           lintGutter(),
           autocompletion({
             override: isLatex || isBib
@@ -291,17 +293,16 @@ export function Editor({
           }),
           syntaxHighlighting(syntaxStyle),
           editorTheme,
+          accessibility.current.of(EditorView.contentAttributes.of({ "aria-label": editorLabel })),
           languageMode.current.of(isBib ? bibMode : isLatex ? latexMode : []),
           keyboard.current.of(editorKeymap(keybindings)),
           EditorView.updateListener.of((update) => {
-            if (
-              update.docChanged &&
-              !update.transactions.some((transaction) =>
-                transaction.annotation(programmatic),
-              )
-            )
-              changeRef.current(update.state.doc.toString());
-            if (update.selectionSet) {
+            if (update.docChanged) {
+              quickFix.dismiss();
+              if (!update.transactions.some((transaction) => transaction.annotation(programmatic)))
+                changeRef.current(update.state.doc.toString());
+            }
+            if (update.view.hasFocus && (update.selectionSet || update.docChanged || update.focusChanged)) {
               const pos = update.state.doc.lineAt(
                 update.state.selection.main.head,
               );
@@ -330,18 +331,36 @@ export function Editor({
       editor.dispatch({
         effects: keyboard.current.reconfigure(editorKeymap(keybindings)),
       });
-  }, [keybindings]);
+  }, [keybindings, path, workspaceId]);
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: accessibility.current.reconfigure(EditorView.contentAttributes.of({ "aria-label": editorLabel })),
+    });
+  }, [editorLabel]);
   useEffect(() => {
     const editor = view.current;
     if (editor) closeCompletion(editor);
   }, [completionContextKey]);
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.doc.toString() !== value)
+    if (!editor) return;
+    const previous = editor.state.doc.toString();
+    if (previous !== value) {
+      const next = editor.state.toText(value).toString();
+      if (previous === next) return;
+      let from = 0;
+      let to = previous.length;
+      let end = next.length;
+      while (from < to && from < end && previous.charCodeAt(from) === next.charCodeAt(from)) from++;
+      while (to > from && end > from && previous.charCodeAt(to - 1) === next.charCodeAt(end - 1)) {
+        to--;
+        end--;
+      }
       editor.dispatch({
-        changes: { from: 0, to: editor.state.doc.length, insert: value },
-        annotations: programmatic.of(true),
+        changes: { from, to, insert: next.slice(from, end) },
+        annotations: [programmatic.of(true), Transaction.addToHistory.of(false)],
       });
+    }
   }, [value]);
   useEffect(() => {
     const editor = view.current;
@@ -383,6 +402,20 @@ export function Editor({
     editor.focus();
   }, [insertion?.id, insertion?.path, path]);
   return (
-    <div className="editor-host" ref={host} aria-label={`Editor ${path}`} />
+    <div className="editor-host" ref={host} aria-label={`Editor ${path}`}>
+      {search.panel}
+      {quickFix.request && (
+        <EditorContextMenu
+          language={language}
+          request={quickFix.request}
+          quickFixes={quickFix.quickFixes}
+          onFind={(editor, replace) => (replace ? openEditorReplace : openEditorFind)(editor)}
+          onDefinition={isLatex || isBib ? (pos) => { if (view.current) definitionAt(view.current, pos); } : undefined}
+          onForward={isLatex ? (pos) => { if (view.current) forwardAt(view.current, pos); } : undefined}
+          onDismiss={quickFix.dismiss}
+          onError={onError}
+        />
+      )}
+    </div>
   );
 }

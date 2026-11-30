@@ -2930,6 +2930,9 @@ fn normalized_lsp_result(ws: &workspace::Workspace, method: &str, result: &Value
             return Value::Array(vec![]);
         };
         return Value::Array(actions.iter().filter_map(|action| {
+            if action.get("disabled").is_some_and(|value| !value.is_null()) {
+                return None;
+            }
             let title = action.get("title")?.as_str()?;
             let edit = action.get("edit")?;
             let mut edits = Vec::new();
@@ -2942,7 +2945,10 @@ fn normalized_lsp_result(ws: &workspace::Workspace, method: &str, result: &Value
             if let Some(changes) = edit.get("documentChanges").and_then(Value::as_array) {
                 for change in changes {
                     let path = lsp_relative_uri(ws,change.get("textDocument")?.get("uri")?.as_str()?)?;
-                    let expected_version = change.get("textDocument")?.get("version")?.as_u64()?;
+                    let expected_version = match change.get("textDocument")?.get("version")? {
+                        Value::Null => None,
+                        version => Some(version.as_u64()?),
+                    };
                     for item in change.get("edits")?.as_array()? { edits.push(json!({"path":path,"range":item.get("range")?,"newText":item.get("newText")?.as_str()?,"expectedVersion":expected_version})); }
                 }
             }
@@ -3143,7 +3149,7 @@ fn lsp_request(
     if let Some(version) = request.document_version {
         if !matches!(
             request.method.as_str(),
-            "textDocument/documentSymbol" | "textDocument/completion"
+            "textDocument/documentSymbol" | "textDocument/completion" | "textDocument/codeAction"
         ) || version < 1
         {
             return Err(AppError::new(

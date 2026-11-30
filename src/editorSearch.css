@@ -1,0 +1,85 @@
+.editor-host .cm-editor .cm-panels.cm-panels-top {
+  color: var(--text);
+  background: var(--surfaceRaised);
+  border-block-end: 1px solid var(--border);
+  flex: none;
+  max-block-size: 65%;
+  overflow: auto;
+}
+.editor-search-panel {
+  container: editor-search / inline-size;
+}
+.editor-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  font-size: var(--type-ui);
+  line-height: var(--line-ui);
+}
+.editor-search-row,
+.editor-search-options,
+.editor-search-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.editor-search-row,
+.editor-search-options {
+  flex-wrap: wrap;
+}
+.editor-search-row input {
+  flex: 1 1 12ch;
+  min-inline-size: 6ch;
+}
+.editor-search-row input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+.editor-search-actions {
+  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.editor-search :is(.button, .icon-button):hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--surface);
+}
+.editor-search .editor-search-replace-action {
+  inline-size: var(--control-height);
+  padding-inline: 0;
+}
+.editor-search-replace-action span {
+  display: none;
+}
+@container editor-search (min-width: 360px) {
+  .editor-search .editor-search-replace-action {
+    inline-size: auto;
+    padding-inline: var(--space-2);
+  }
+  .editor-search-replace-action span {
+    display: inline;
+  }
+}
+@container editor-search (max-width: 230px) {
+  .editor-search {
+    padding-inline: var(--space-1);
+  }
+  .editor-search-row input {
+    flex-basis: 6ch;
+  }
+}
+.editor-search-status {
+  min-width: 0;
+  margin-inline-start: auto;
+  color: var(--textMuted);
+  font-size: var(--type-metadata);
+  overflow-wrap: anywhere;
+}
+.editor-host .cm-editor .cm-searchMatch {
+  background: var(--search-highlight-overlay);
+  box-shadow: inset 0 -1px 0 var(--searchMatch);
+}
+.editor-host .cm-editor .cm-searchMatch-selected {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--textMuted);
+}

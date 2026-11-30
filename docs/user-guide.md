@@ -30,6 +30,10 @@ Select **Outline/Gliederung** in the activity rail to see the active file's sect
 
 ## Edit, build, and preview
 
+Drag over text or hold Shift while moving the caret to select it. Other occurrences are outlined so you can distinguish them from the selection. Right-click in the text or press Shift+F10 for editing actions. At an underlined spelling or grammar diagnostic, the menu shows the available LTeX+ suggestions. Ctrl+. opens the menu at the caret. Choosing a correction edits the current buffer and can be undone with Ctrl+Z.
+
+Use Ctrl+F to find text in the current file and Ctrl+H to show replacement controls. Enter and Shift+Enter move between matches, and Escape returns focus to the editor. Select text before opening Find to use it as the initial query. Use the search sidebar for searches across the project.
+
 Type a backslash in a LaTeX source file to see command suggestions, including recognized commands from connected project files and unsaved open buffers. Complete an environment name after `\begin{` or `\end{`. Suggestions show a known signature and source file; optional arguments are left out so their defaults apply. After inserting a snippet, use Tab and Shift+Tab to move between fields, or Escape to leave the snippet. Existing arguments are kept. A partial scan is marked in the suggestion details; dynamic includes and complex macro definitions may be missed or may insert only a name. Reference and citation suggestions continue to come from TexLab. Completion does not save or build the project.
 
 Auto-save is on by default. The default preview mode builds after 1.2 seconds without typing. **Settings → Build & preview** also offers build on save, a timed interval, and manual-only builds. When auto-save is off, unsaved editor text is not compiled silently. Use the PDF or HTML build action to build manually at any time.

@@ -13,7 +13,7 @@ export interface MenuAction {
   icon?: ReactNode;
 }
 
-export type MenuAnchor = { x: number; y: number; target: HTMLElement };
+export type MenuAnchor = { x: number; y: number; target: HTMLElement; restoreFocus?: () => void };
 
 export function anchoredPanelPosition(element: HTMLElement, x: number, y: number) {
   const margin = 8;
@@ -78,10 +78,15 @@ export function Menu({
     }
   }
 
+  function focusAnchor() {
+    if (context?.restoreFocus) context.restoreFocus();
+    else (context?.target ?? triggerRef.current)?.focus({ preventScroll: true });
+  }
+
   function close(restoreFocus: boolean) {
     setOpen(false);
     setSubmenuId(null);
-    if (restoreFocus) (context?.target ?? triggerRef.current)?.focus({ preventScroll: true });
+    if (restoreFocus) focusAnchor();
     onDismiss?.();
   }
 
@@ -104,7 +109,7 @@ export function Menu({
     }
     // Unmount and dismiss before a native picker or a dialog can take focus.
     flushSync(() => close(false));
-    (context?.target ?? triggerRef.current)?.focus({ preventScroll: true });
+    focusAnchor();
     void action.onSelect();
   }
 
@@ -143,13 +148,18 @@ export function Menu({
       placePanel();
     }
     placePanel();
+    const observer = context && typeof ResizeObserver !== "undefined" && panelRef.current
+      ? new ResizeObserver(placePanel)
+      : null;
+    if (observer && panelRef.current) observer.observe(panelRef.current);
     window.addEventListener("resize", changedViewport);
     document.addEventListener("scroll", changedViewport, true);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", changedViewport);
       document.removeEventListener("scroll", changedViewport, true);
     };
-  }, [open, context]);
+  }, [open, context, actions.length]);
 
   useLayoutEffect(() => {
     if (!open || !submenuActions || !submenuRef.current) return;
@@ -254,7 +264,7 @@ export function Menu({
           data-action-id={action.id}
           tabIndex={-1}
           aria-label={action.description ? `${action.label} — ${action.description}` : undefined}
-          title={action.description ? `${action.label} — ${action.description}` : undefined}
+          title={action.description ? `${action.label} — ${action.description}` : context ? action.label : undefined}
           aria-keyshortcuts={action.shortcut}
           aria-disabled={!enabled}
           aria-haspopup={hasChildren ? "menu" : undefined}

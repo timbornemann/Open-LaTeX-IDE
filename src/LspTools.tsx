@@ -3,7 +3,7 @@ import { api, asAppError, onNative, requestLsp, type Diagnostic, type ReviewedCh
 import { displayAppError } from './errorMessages';
 import { t, type Language } from './i18n';
 import { Button, Notice } from './ui';
-import { outlineSymbols, reviewCodeAction, type LspCodeAction, type LspLocation, type LspSymbol, type OutlineSymbol } from './lspActions';
+import { languageCodeActionContexts, outlineSymbols, requestLanguageCodeActions, reviewCodeAction, type LspCodeAction, type LspLocation, type LspSymbol, type OutlineSymbol } from './lspActions';
 import { OutlineTree } from './OutlineTree';
 import { listOutline } from './listOutline';
 
@@ -120,7 +120,6 @@ export function LspTools({ workspaceId, path, language, position, diagnostics = 
     finally { setBusy(false); }
   };
   const lspPosition = { line: Math.max(0, (position?.line ?? 1) - 1), character: Math.max(0, (position?.column ?? 1) - 1) };
-  const range = { start: lspPosition, end: lspPosition };
   const scope = `${workspaceId}\0${path}\0${lspVersion ?? 'unknown'}`;
   const visibleActions = actionsScope === scope ? actions : [];
   const currentDocument = outline.documentScope === documentScope;
@@ -128,12 +127,11 @@ export function LspTools({ workspaceId, path, language, position, diagnostics = 
   const outlineUnavailable = states.texlab.state === 'unavailable';
   const outlineWaiting = !outlineUnavailable && Number.isSafeInteger(lspVersion) && (states.texlab.state !== 'ready' || outline.scope !== outlineScope || outline.state === 'loading');
   const outlineFailed = !outlineUnavailable && !outlineWaiting && currentDocument && outline.state === 'error';
-  const codeActionContext = (server: Service) => {
-    const relevant = diagnostics.filter((item) => item.source === server && item.uri === path && item.range && item.range.startLine <= lspPosition.line && item.range.endLine >= lspPosition.line && (item.range.startLine < lspPosition.line || item.range.startColumn <= lspPosition.character) && (item.range.endLine > lspPosition.line || item.range.endColumn >= lspPosition.character)).slice(0, 20);
-    const issue = relevant[0];
-    const issueRange = issue?.range ? { start: { line: issue.range.startLine, character: issue.range.startColumn }, end: { line: issue.range.endLine, character: issue.range.endColumn } } : range;
-    return { range: issueRange, context: { diagnostics: relevant.map((item) => ({ range: { start: { line: item.range!.startLine, character: item.range!.startColumn }, end: { line: item.range!.endLine, character: item.range!.endColumn } }, message: item.message, source: server === 'ltex' ? 'LTeX' : 'texlab', code: item.lspCode, severity: item.severity === 'error' ? 1 : item.severity === 'warning' ? 2 : 3 })) } };
-  };
+  async function loadActions() {
+    const contexts = languageCodeActionContexts(path, lspPosition, diagnostics);
+    setActions(await requestLanguageCodeActions(workspaceId, path, contexts, lspVersion));
+    setActionsScope(scope);
+  }
 
   return <section className="lsp-tools" aria-label={t(language, 'languageServices')}>
     <div className="lsp-tools-status" role="status">
@@ -141,7 +139,7 @@ export function LspTools({ workspaceId, path, language, position, diagnostics = 
     </div>
     <div className="lsp-tools-actions">
       <Button type="button" disabled={busy || !path} onClick={() => void run(async () => { const response = await requestLsp<LspLocation[]>(workspaceId, 'texlab', 'textDocument/references', path, { position: lspPosition, context: { includeDeclaration: true } }); setReferences(Array.isArray(response) ? response.filter((item) => !!item.path && !!item.range) : []); })}>{t(language, 'references')}</Button>
-      <Button type="button" disabled={busy || !path} onClick={() => void run(async () => { const responses = await Promise.allSettled((['texlab', 'ltex'] as const).map((server) => requestLsp<LspCodeAction[]>(workspaceId, server, 'textDocument/codeAction', path, codeActionContext(server)))); const found = responses.flatMap((result) => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value.filter((item) => !!item.title && Array.isArray(item.edits)) : []); if (!found.length && responses.every((result) => result.status === 'rejected')) throw responses[0].reason; const distinct = new Map<string, LspCodeAction>(); for (const item of found) { const key = JSON.stringify([item.title, item.edits]); if (!distinct.has(key)) distinct.set(key, item); } setActions([...distinct.values()].slice(0, 100)); setActionsScope(scope); })}>{t(language, 'codeActions')}</Button>
+      <Button type="button" disabled={busy || !path} onClick={() => void run(loadActions)}>{t(language, 'codeActions')}</Button>
       <Button type="button" disabled={busy} onClick={() => void run(async () => { serviceEvents.current.texlab++; setStates((before) => ({ ...before, texlab: { state: 'starting', generation: before.texlab.generation + 1 } })); await api.restartLanguageService(workspaceId, 'texlab'); })}>{t(language, 'restartTexlab')}</Button>
       <Button type="button" disabled={busy} onClick={() => void run(async () => { serviceEvents.current.ltex++; setStates((before) => ({ ...before, ltex: { state: 'starting', generation: before.ltex.generation + 1 } })); await api.restartLanguageService(workspaceId, 'ltex'); })}>{t(language, 'restartLtex')}</Button>
     </div>
