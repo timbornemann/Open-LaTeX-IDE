@@ -32,12 +32,13 @@ if (-not $process.WaitForExit(120000)) { throw 'NSIS install timed out.' }
 if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
 $exe = Join-Path $install 'open-latex-ide.exe'
 $uninstaller = Join-Path $install 'uninstall.exe'
-foreach ($required in @($exe, $uninstaller, (Join-Path $install 'sidecars/texlab.exe'), (Join-Path $install 'licenses/NOTICE'))) {
+$sidecarRoot = Join-Path $install 'sidecars-v2'
+foreach ($required in @($exe, $uninstaller, (Join-Path $sidecarRoot 'texlab.exe'), (Join-Path $install 'licenses/NOTICE'))) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Installed resource missing: $required" }
 }
 $manifest = Get-Content -LiteralPath (Join-Path $repo 'third-party/ltex-curated-runtime.json') -Raw -Encoding utf8 | ConvertFrom-Json
 if (@($manifest.files).Count -ne 481 -or @($manifest.excluded).Count -ne 2) { throw 'Unexpected curated LTeX manifest shape.' }
-$ltexRoot = [IO.Path]::GetFullPath((Join-Path $install 'sidecars/ltex'))
+$ltexRoot = [IO.Path]::GetFullPath((Join-Path $sidecarRoot 'ltex'))
 if (-not (Test-Path -LiteralPath $ltexRoot -PathType Container)) { throw 'Installed curated LTeX runtime missing.' }
 $ltexPrefix = $ltexRoot.TrimEnd('\') + '\'
 $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -62,11 +63,85 @@ foreach ($entry in $manifest.excluded) {
 }
 if ((QaRegistration).Count -ne 1) { throw 'Expected one per-user Installer QA uninstall registration.' }
 
-# An update from an older process can reach setup with a Java runtime file locked.
-# Change only this disposable executable to detect any writes before the abort.
 $javaDll = @($manifest.files | Where-Object path -Match '^jdk-[^/]+/bin/java\.dll$')
 if ($javaDll.Count -ne 1) { throw 'Expected one bundled Java DLL to test the update guard.' }
 $lockedPath = Join-Path $ltexRoot $javaDll[0].path
+$legacyRoot = Join-Path $install 'sidecars'
+
+# Model a pre-migration install with the exact bundled runtime. Launch its real
+# LTeX Java executable and keep stdio open across the incoming update.
+$resolvedInstall = (Resolve-Path -LiteralPath $install).Path
+$resolvedSidecar = (Resolve-Path -LiteralPath $sidecarRoot).Path
+if ($resolvedInstall -ne [IO.Path]::GetFullPath($install) -or
+    $resolvedSidecar -ne (Join-Path $resolvedInstall 'sidecars-v2') -or
+    [IO.Path]::GetFullPath($legacyRoot) -ne (Join-Path $resolvedInstall 'sidecars') -or
+    (Test-Path -LiteralPath $legacyRoot)) {
+    throw 'Refusing to rename a runtime tree outside the disposable install.'
+}
+Rename-Item -LiteralPath $resolvedSidecar -NewName 'sidecars'
+$legacyLtex = Join-Path $legacyRoot 'ltex'
+$legacyDll = Join-Path $legacyLtex $javaDll[0].path
+$javaStart = [Diagnostics.ProcessStartInfo]::new()
+$javaStart.FileName = Join-Path (Split-Path -Parent $legacyDll) 'java.exe'
+$javaStart.WorkingDirectory = $legacyLtex
+$javaStart.UseShellExecute = $false
+$javaStart.CreateNoWindow = $true
+$javaStart.RedirectStandardInput = $true
+$javaStart.RedirectStandardOutput = $true
+$javaStart.RedirectStandardError = $true
+foreach ($option in @('JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS')) { $javaStart.Environment.Remove($option) | Out-Null }
+$javaStart.Environment['JAVA_HOME'] = Split-Path -Parent (Split-Path -Parent $legacyDll)
+foreach ($argument in @('-classpath', (Join-Path $legacyLtex 'lib/*'), "-Dapp.home=$legacyLtex", 'org.bsplines.ltexls.LtexLanguageServerLauncher')) {
+    $javaStart.ArgumentList.Add($argument)
+}
+$legacyJava = [Diagnostics.Process]::Start($javaStart)
+try {
+    $null = $legacyJava.StandardOutput.ReadToEndAsync()
+    $javaError = $legacyJava.StandardError.ReadToEndAsync()
+    $legacyDllLoaded = $false
+    $readyBy = [DateTime]::UtcNow.AddSeconds(15)
+    while (-not $legacyJava.HasExited -and [DateTime]::UtcNow -lt $readyBy) {
+        $legacyJava.Refresh()
+        if (@($legacyJava.Modules | Where-Object FileName -eq $legacyDll).Count -eq 1) {
+            $legacyDllLoaded = $true
+            break
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not $legacyDllLoaded) {
+        $detail = if ($legacyJava.HasExited) { $javaError.GetAwaiter().GetResult() } else { 'java.dll was not mapped' }
+        throw "The disposable legacy LTeX process did not load its Java DLL: $detail"
+    }
+    # Confirm that the loaded image denies the same open used by the installer.
+    $writeProbe = $null
+    try {
+        $writeProbe = [IO.File]::Open($legacyDll, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    } catch [IO.IOException], [UnauthorizedAccessException] {
+        # Windows is expected to reject write access to the loaded DLL.
+    }
+    if ($writeProbe) {
+        $writeProbe.Dispose()
+        throw 'The disposable legacy Java DLL did not reproduce the install lock.'
+    }
+
+    $legacyUpdate = Start-Process -FilePath $installerPath -ArgumentList @('/S', '/UPDATE', "/D=$install") -WindowStyle Hidden -PassThru
+    if (-not $legacyUpdate.WaitForExit(120000)) { throw 'NSIS update from the legacy runtime timed out.' }
+    if ($legacyUpdate.ExitCode -ne 0 -or $legacyJava.HasExited -or -not (Test-Path -LiteralPath $lockedPath -PathType Leaf)) {
+        throw 'The new runtime was not installed alongside the running legacy Java process.'
+    }
+    foreach ($dll in @($legacyDll, $lockedPath)) {
+        if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne $javaDll[0].sha256) { throw "Unexpected Java DLL after migration: $dll" }
+    }
+} finally {
+    $legacyJava.StandardInput.Dispose()
+    if (-not $legacyJava.WaitForExit(5000)) {
+        $legacyJava.Kill()
+        $null = $legacyJava.WaitForExit(5000)
+    }
+    $legacyJava.Dispose()
+}
+
+# A lock on the incoming runtime must still stop installation before writes.
 $executableHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 Set-Content -LiteralPath $exe -Value 'Installer QA update must stop before replacing this executable.' -Encoding utf8
 $sentinelHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
@@ -114,8 +189,23 @@ while ([DateTime]::UtcNow -lt $deadline -and ((Test-Path -LiteralPath $exe) -or 
 if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $uninstaller) -or (QaRegistration).Count -ne 0) {
     throw 'Uninstall left the executable, uninstaller, or per-user registration.'
 }
-if ((Test-Path -LiteralPath $install) -and @(Get-ChildItem -LiteralPath $install -Recurse -File).Count -ne 0) {
-    throw 'Uninstall left bundled application files.'
+if (Test-Path -LiteralPath $install) {
+    $legacyPrefix = $legacyRoot.TrimEnd('\') + '\'
+    $remaining = @(Get-ChildItem -LiteralPath $install -Recurse -File | Where-Object { -not $_.FullName.StartsWith($legacyPrefix, [StringComparison]::OrdinalIgnoreCase) })
+    if ($remaining.Count -ne 0) { throw 'Uninstall left files managed by the current package.' }
+}
+if (Test-Path -LiteralPath $legacyRoot) {
+    # The production uninstaller leaves legacy runtime files in place. Remove
+    # only the synthetic tree that this test renamed in its disposable install.
+    $resolvedLegacy = (Resolve-Path -LiteralPath $legacyRoot).Path
+    if ($resolvedLegacy -ne (Join-Path $resolvedInstall 'sidecars') -or
+        -not $resolvedLegacy.StartsWith($allowedInstallerRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        ((Get-Item -LiteralPath $legacyRoot).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $resolvedLegacy -Recurse -Force |
+            Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | Select-Object -First 1)) {
+        throw 'Refusing to remove a legacy tree outside the disposable install.'
+    }
+    Remove-Item -LiteralPath $resolvedLegacy -Recurse -Force
 }
 [pscustomobject]@{
     InstallerSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
@@ -123,6 +213,7 @@ if ((Test-Path -LiteralPath $install) -and @(Get-ChildItem -LiteralPath $install
     InstalledExecutableResponded = -not $SkipApplicationLaunch
     DuplicateLaunchReusedFirstProcess = (-not $SkipApplicationLaunch -and $CheckSingleInstance)
     CuratedLtexFilesVerified = 481
+    UpdatedWhileLegacyJavaDllWasLoaded = $true
     LockedUpdateAbortedBeforeOverwrite = $true
     UpdateRetriedAfterUnlock = $true
     UninstallRemovedExecutableAndRegistration = $true

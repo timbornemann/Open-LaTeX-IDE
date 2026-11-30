@@ -60,12 +60,14 @@ FunctionEnd
   ; Disable Ignore for all subsequent bundled File instructions.
   AllowSkipFiles off
 
-  IfFileExists "$INSTDIR\sidecars" 0 openlatex_sidecars_ready
+  ; Old installers use sidecars. Its Java process can outlive the old IDE.
+  ; Only probe the incoming runtime tree. An update never replaces legacy files.
+  IfFileExists "$INSTDIR\sidecars-v2" 0 openlatex_sidecars_ready
   Push $R0
   Push $R1
   StrCpy $R1 0
   ${Do}
-    Push "$INSTDIR\sidecars"
+    Push "$INSTDIR\sidecars-v2"
     Call OpenLatexCheckSidecarTree
     Pop $R0
     ${If} $R0 == ""

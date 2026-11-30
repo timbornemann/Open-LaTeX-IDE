@@ -4,8 +4,8 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "resources": {
-      "../sidecars-cache/prepared/TexLab/texlab.exe": "sidecars/texlab.exe",
-      "../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/": "sidecars/ltex/"
+      "../sidecars-cache/prepared/TexLab/texlab.exe": "sidecars-v2/texlab.exe",
+      "../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/": "sidecars-v2/ltex/"
     },
     "windows": {
       "nsis": {

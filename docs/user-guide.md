@@ -99,7 +99,7 @@ Theme imports validate their tokens and contrast before activation. The personal
 
 Signed release builds check for updates at startup and daily. You can also check under **Settings → Updates**. Checks send only requests for release metadata. When a newer version is available, choose **Install update** from the app's notice or the Updates page. The app checks the signature and asks you to close other project windows and handle pending work before installation. On Linux, the app replaces the AppImage in place and restarts. A development build without the release key needs a one-time installation of a signed package before it can receive in-app updates.
 
-On Windows, the app stops its language services before launching the installer. If an older process still holds bundled runtime files open, save your work and restart Windows. Run the downloaded Windows setup before opening the IDE again.
+On Windows, the app stops its language services before launching the installer. Upgrades from the original Windows layout install the current language runtime in a separate folder so an older service can finish using its own files. This can leave an additional copy of the legacy runtime in the installation directory. If the installer reports a locked file in its current destination, save your work, close the IDE, and retry the downloaded setup. If the file remains locked, restart Windows and run setup before opening the IDE.
 
 ## Troubleshooting
 

@@ -20,3 +20,4 @@ An ADR records a significant decision, its context, alternatives, and consequenc
 | [0014](0014-release-automation-and-linux.md) | Stable GitHub Release builds, Windows NSIS and Linux AppImage updates | Accepted; supersedes platform and publication parts of 0001/0009 and extends 0011 |
 | [0015](0015-main-document-pdf-engine.md) | Automatic PDF engine from the saved main document | Accepted; refines 0003/0010 |
 | [0016](0016-live-compile-and-autosave.md) | Live builds from auto-saved sources | Accepted, refines 0003/0004/0012 |
+| [0017](0017-windows-language-runtime-upgrade.md) | Separate Windows language-runtime paths during upgrades | Accepted; refines 0014/0005 |

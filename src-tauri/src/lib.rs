@@ -2624,9 +2624,9 @@ fn lsp_sidecar(app: &AppHandle, server: &str) -> AppResult<PathBuf> {
         .unwrap()
         .join("sidecars-cache");
     let (resource, cache) = match (std::env::consts::OS, server) {
-        ("windows", "texlab") => ("sidecars/texlab.exe", "prepared/TexLab/texlab.exe"),
+        ("windows", "texlab") => ("sidecars-v2/texlab.exe", "prepared/TexLab/texlab.exe"),
         ("windows", "ltex") => (
-            "sidecars/ltex/bin/ltex-ls-plus.bat",
+            "sidecars-v2/ltex/bin/ltex-ls-plus.bat",
             "curated/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat",
         ),
         ("linux", "texlab") => ("sidecars/texlab", "linux-x64/prepared/texlab"),
