@@ -312,6 +312,14 @@ pub(crate) fn strip_tex_comments(text: &str) -> String {
 }
 
 pub(crate) fn mask_literal_examples(text: &str) -> String {
+    mask_tex_regions(text, false)
+}
+
+pub(crate) fn mask_literal_examples_and_comments(text: &str) -> String {
+    mask_tex_regions(text, true)
+}
+
+fn mask_tex_regions(text: &str, mask_comments: bool) -> String {
     let mut output = text.as_bytes().to_vec();
     let bytes = text.as_bytes();
     let mut cursor = 0;
@@ -324,8 +332,12 @@ pub(crate) fn mask_literal_examples(text: &str) -> String {
                 backslashes += 1;
             }
             if backslashes % 2 == 0 {
+                let start = cursor;
                 while cursor < bytes.len() && bytes[cursor] != b'\n' {
                     cursor += 1;
+                }
+                if mask_comments {
+                    output[start..cursor].fill(b' ');
                 }
                 continue;
             }
@@ -367,19 +379,20 @@ pub(crate) fn mask_literal_examples(text: &str) -> String {
             }
             if malformed.is_some() {
                 malformed
-            } else if bytes
-                .get(delimiter)
-                .is_some_and(|c| !c.is_ascii_alphabetic() && *c != b'\n')
-            {
-                bytes[delimiter + 1..]
-                    .iter()
-                    .position(|c| *c == bytes[delimiter] || *c == b'\n')
-                    .map(|offset| {
-                        delimiter + 1 + offset + usize::from(bytes[delimiter + 1 + offset] != b'\n')
-                    })
-                    .or(Some(bytes.len()))
             } else {
-                None
+                text[delimiter..]
+                    .chars()
+                    .next()
+                    .filter(|marker| !marker.is_ascii_alphabetic() && *marker != '\n')
+                    .map(|marker| {
+                        let body = delimiter + marker.len_utf8();
+                        text[body..]
+                            .char_indices()
+                            .find(|(_, character)| *character == marker || *character == '\n')
+                            .map_or(bytes.len(), |(offset, character)| {
+                                body + offset + usize::from(character != '\n') * marker.len_utf8()
+                            })
+                    })
             }
         } else {
             [

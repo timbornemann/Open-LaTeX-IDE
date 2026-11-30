@@ -11,6 +11,7 @@ import { undo } from "@codemirror/commands";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "../Editor";
 import type { ProjectCompletionSnapshot } from "../bridge";
+import type { Language } from "../i18n";
 
 const mocks = vi.hoisted(() => ({ project: vi.fn(), request: vi.fn() }));
 vi.mock("../bridge", () => ({
@@ -52,7 +53,7 @@ afterEach(() => {
   else delete (Range.prototype as Partial<Range>).getBoundingClientRect;
 });
 
-function setup(text: string, cursor = text.length) {
+function setup(text: string, cursor = text.length, language: Language = "en") {
   let scope = "scope-1";
   const snapshot = (
     path: string,
@@ -83,6 +84,7 @@ function setup(text: string, cursor = text.length) {
       value={text}
       completionSnapshot={snapshot}
       completionContextKey={scope}
+      language={language}
       onChange={vi.fn()}
       onSave={save}
       onCursor={vi.fn()}
@@ -105,7 +107,7 @@ function setup(text: string, cursor = text.length) {
     },
   };
 }
-async function choose(editor: EditorView, label: string) {
+async function select(editor: EditorView, label: string) {
   startCompletion(editor);
   await waitFor(() =>
     expect(
@@ -118,10 +120,66 @@ async function choose(editor: EditorView, label: string) {
     (item) => item.displayLabel === label || item.label === label,
   );
   editor.dispatch({ effects: setSelectedCompletion(index) });
+}
+
+async function choose(editor: EditorView, label: string) {
+  await select(editor, label);
   await waitFor(() => expect(acceptCompletion(editor)).toBe(true));
 }
 
 describe("editor completion", () => {
+  it.each([
+    ["en", "Example", "Sets a fraction with the numerator above the denominator in math mode."],
+    ["de", "Beispiel", "Setzt im Mathemodus einen Bruch mit dem Zähler über dem Nenner."],
+  ] as const)("shows purpose and example for the selected command in %s", async (language, exampleLabel, description) => {
+    const text = "\\fr";
+    const { editor } = setup(text, text.length, language);
+    await select(editor, "\\frac");
+    const panel = editor.dom.querySelector(".cm-completion-details");
+    expect(panel?.querySelector("p")).toHaveTextContent(description);
+    expect(panel?.querySelector("small")).toHaveTextContent(exampleLabel);
+    expect(panel?.querySelector("pre")).toHaveTextContent("$\\frac{1}{2}$");
+    expect(editor.dom.querySelector('[role="option"][aria-selected="true"]'))
+      .toHaveAttribute("aria-describedby", panel?.parentElement?.id);
+  });
+
+  it("uses the project signature and source when a project redefines a known command", async () => {
+    mocks.project.mockResolvedValue({
+      activeVersion: 3,
+      partial: true,
+      symbols: [{
+        name: "section",
+        kind: "command",
+        signature: "\\section[optional]{arg1}{arg2}",
+        requiredArguments: 2,
+        source: "macros.tex",
+      }],
+    });
+    const { editor } = setup("\\sec");
+    await select(editor, "\\section");
+    const panel = editor.dom.querySelector(".cm-completion-details");
+    expect(panel?.textContent).toContain("Syntax");
+    expect(panel?.textContent).toContain("\\section[optional]{arg1}{arg2}");
+    expect(panel?.textContent).toContain("macros.tex");
+    expect(panel?.textContent).toContain("partial project scan");
+    expect(panel?.textContent).not.toContain("Creates a section heading");
+    expect(mocks.project).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows textual TexLab documentation without treating server text as markup", async () => {
+    const documentation = "First paragraph\n\n<img src='https://example.org/preview.png'>";
+    mocks.request.mockResolvedValue([{
+      label: "documentation",
+      detail: "package.sty",
+      documentation: { kind: "markdown", value: documentation },
+    }]);
+    const { editor } = setup("\\docu");
+    await select(editor, "\\documentation");
+    const panel = editor.dom.querySelector(".cm-completion-details");
+    expect(panel?.textContent).toBe(documentation);
+    expect(panel?.querySelector("img")).toBeNull();
+  });
+
   it("merges matching project and TexLab commands, inserts one slash and navigates snippet fields", async () => {
     mocks.project.mockResolvedValue({
       activeVersion: 3,

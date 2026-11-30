@@ -96,13 +96,14 @@ async function pasteSelection(view: EditorView) {
 }
 
 export function EditorContextMenu({
-  language, request, quickFixes = [], onFind, onDefinition, onForward, onDismiss, onError,
+  language, request, quickFixes = [], onFind, onDefinition, onDefinitionPreview, onForward, onDismiss, onError,
 }: {
   language: Language;
   request: EditorMenuRequest;
   quickFixes?: MenuAction[];
   onFind: (view: EditorView, replace: boolean) => void;
   onDefinition?: (position: number) => void;
+  onDefinitionPreview?: (position: number) => void;
   onForward?: (position: number) => void;
   onDismiss: () => void;
   onError: (message: string) => void;
@@ -133,6 +134,7 @@ export function EditorContextMenu({
   action("find", "editorFind", Search, true, () => onFind(view, false), "Ctrl+F", true);
   action("replace", "editorReplace", Replace, editable, () => onFind(view, true), "Ctrl+H");
   if (onDefinition) action("definition", "definition", ScanText, true, () => onDefinition(position), undefined, true);
+  if (onDefinitionPreview) action("definition-preview", "commandDefinitionPreview", ScanText, true, () => onDefinitionPreview(position));
   if (onForward) action("forward", "forward", LocateFixed, true, () => onForward(position), undefined, !onDefinition);
   return <Menu label={t(language, "editorActions")} actions={actions} context={anchor} onDismiss={onDismiss} />;
 }

@@ -97,6 +97,7 @@ export function Preview({
   jump,
   projectAsset = false,
   onError,
+  beginInverse,
   onInverse,
 }: {
   target: BuildTarget;
@@ -107,11 +108,12 @@ export function Preview({
   jump?: PdfJump | null;
   projectAsset?: boolean;
   onError: (text: string) => void;
-  onInverse: (path: string, line: number, column: number) => void;
+  beginInverse?: () => () => boolean;
+  onInverse: (path: string, line: number, column: number, isCurrent: () => boolean) => void;
 }) {
-  const callbacks = useRef({ language, onError, onInverse });
+  const callbacks = useRef({ language, onError, beginInverse, onInverse });
   useLayoutEffect(() => {
-    callbacks.current = { language, onError, onInverse };
+    callbacks.current = { language, onError, beginInverse, onInverse };
   });
   const reportPdfError = useCallback((error: unknown) => {
     const { onError, language } = callbacks.current;
@@ -290,6 +292,9 @@ export function Preview({
   const inverse = useCallback(async (number: number, x: number, y: number) => {
     if (!inverseArtifactId) return;
     const request = ++inverseRequest.current;
+    const isCurrent = () => request === inverseRequest.current;
+    const currentGesture = callbacks.current.beginInverse?.();
+    const isLatest = () => isCurrent() && (currentGesture?.() ?? true);
     try {
       const point = await api.synctexInverse(
         workspaceId,
@@ -298,10 +303,10 @@ export function Preview({
         y,
         inverseArtifactId,
       );
-      if (point && request === inverseRequest.current)
-        callbacks.current.onInverse(point.path, point.line, point.column);
+      if (point && isLatest())
+        callbacks.current.onInverse(point.path, point.line, point.column, isCurrent);
     } catch (error) {
-      if (request !== inverseRequest.current || asAppError(error).code === "ARTIFACT_STALE") return;
+      if (!isLatest() || asAppError(error).code === "ARTIFACT_STALE") return;
       const { onError, language } = callbacks.current;
       onError(displayAppError(error, language, "syncUnavailable"));
     }

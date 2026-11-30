@@ -13,11 +13,14 @@ import {
   type ProjectCompletionSymbol,
 } from "./bridge";
 import {
+  boundedCompletionText,
   completionRange,
   completionSnippet,
   completionText,
   type LspCompletion,
 } from "./lspCompletion";
+import { completionInformation } from "./editorCompletionDetails";
+import { t, type Language } from "./i18n";
 
 type Snapshot = (
   path: string,
@@ -198,6 +201,7 @@ export function editorCompletions(
   snapshot: Snapshot | undefined,
   partialLabel: () => string,
   snippetLabels: () => SnippetLabels,
+  language: () => Language,
 ) {
   return async (context: CompletionContext) => {
     const before = context.state.doc
@@ -363,19 +367,42 @@ export function editorCompletions(
         if (candidate) candidate.remote ??= item;
         else candidates.set(name, { name, remote: item });
       }
+      const labels = snippetLabels();
+      const partial = projectItems?.partial ?? false;
+      const partialDetail = partial ? " · " + partialLabel() : "";
+      const builtinDetail = t(language(), "completionBuiltin");
+      const userDefinedDetail = t(language(), "completionUserDefined");
       const options: Completion[] = [...candidates.values()].map(
         (candidate) => {
           const filter = commandContext
             ? candidate.remote?.filterText?.replace(/^\\/, "")
             : candidate.remote?.filterText;
+          const detail = candidate.project
+            ? boundedCompletionText(
+                candidate.project.signature + " · " + candidate.project.source,
+                120,
+              ) + partialDetail
+            : boundedCompletionText(candidate.remote?.detail, 120)
+                .replace(/\s+/g, " ")
+                .replace(
+                  /(^|, )(built-in|user-defined)$/,
+                  (_, prefix: string, origin: string) =>
+                    prefix + (origin === "built-in" ? builtinDetail : userDefinedDetail),
+                );
           return {
             label: filter || candidate.name,
             displayLabel: commandContext
               ? `\\${candidate.name}`
               : candidate.name,
-            detail: candidate.project
-              ? `${candidate.project.signature} · ${candidate.project.source}${projectItems?.partial ? ` · ${partialLabel()}` : ""}`
-              : candidate.remote?.detail,
+            detail: detail || undefined,
+            info: completionInformation({
+              name: candidate.name,
+              command: commandContext,
+              project: candidate.project,
+              remote: candidate.remote,
+              partial,
+              language,
+            }),
             type: candidate.project
               ? "function"
               : candidate.builtin
@@ -386,7 +413,7 @@ export function editorCompletions(
               commandContext,
               environment,
               envMatch?.[1] === "begin",
-              snippetLabels(),
+              labels,
             ),
           };
         },

@@ -1,6 +1,6 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
+import { closeCompletion, completionStatus, currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { Editor } from "../Editor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TreeEntry, TreePage, Workspace } from "../bridge";
@@ -119,7 +119,11 @@ beforeEach(() => {
 });
 
 describe("completion snapshots", () => {
-  it("keeps an open completion through an own autosave and closes it for an external import change", async () => {
+  it.each([
+    { formatOnSave: false, dismissed: false },
+    { formatOnSave: true, dismissed: false },
+    { formatOnSave: true, dismissed: true },
+  ])("keeps completion state through autosave (format: $formatOnSave, dismissed: $dismissed)", async ({ formatOnSave, dismissed }) => {
     const rects = Object.getOwnPropertyDescriptor(
       Range.prototype,
       "getClientRects",
@@ -137,6 +141,12 @@ describe("completion snapshots", () => {
       value: () => new DOMRect(),
     });
     try {
+      const source = "\\begin{document}\n\\fi\nText\n\\end{document}";
+      const formatted = "\\begin{document}\n  \\fi\n  Text\n\\end{document}";
+      mocks.api.readDocument.mockResolvedValue({
+        path: "main.tex", content: source.replace("\\fi", ""), revision: "r1", workspaceRevision: 1,
+      });
+      mocks.api.formatDocument.mockResolvedValue({ content: formatted });
       mocks.api.saveDocument.mockImplementation(async () => {
         mocks.handlers.get("treeChanged")?.({
           workspaceId: "one",
@@ -146,8 +156,8 @@ describe("completion snapshots", () => {
         });
         return { path: "main.tex", revision: "r2", workspaceRevision: 2 };
       });
-      mocks.api.projectCompletionSymbols.mockResolvedValue({
-        activeVersion: 2,
+      mocks.api.projectCompletionSymbols.mockImplementation(async (snapshot) => ({
+        activeVersion: snapshot.activeVersion,
         partial: false,
         symbols: [
           {
@@ -158,22 +168,22 @@ describe("completion snapshots", () => {
             source: "macros.tex",
           },
         ],
-      });
+      }));
       const { result } = renderHook(() =>
         useWorkspace(
-          { ...settings, autoSave: true, previewIdleMs: 500 },
+          { ...settings, autoSave: true, previewIdleMs: 500, formatOnSave },
           vi.fn(),
         ),
       );
       await act(async () => result.current.loadWorkspace(workspace("one")));
       await act(async () => result.current.openDocument("main.tex"));
       await waitFor(() => expect(mocks.handlers.has("treeChanged")).toBe(true));
-      act(() => result.current.changeDocument("main.tex", "\\fi"));
       const renderEditor = () => (
         <Editor
           workspaceId="one"
           path="main.tex"
           value={result.current.documents["main.tex"].content}
+          formattedSaveVersion={result.current.documents["main.tex"].formattedSaveVersion}
           completionSnapshot={result.current.completionSnapshot}
           completionContextKey={result.current.completionContextKey("main.tex")}
           onChange={(text) => result.current.changeDocument("main.tex", text)}
@@ -188,32 +198,41 @@ describe("completion snapshots", () => {
       const editor = EditorView.findFromDOM(
         rendered.container.querySelector(".cm-content")!,
       )!;
-      editor.dispatch({ selection: { anchor: 3 } });
+      const from = source.indexOf("\\fi");
       editor.focus();
+      act(() => editor.dispatch({
+        changes: { from, insert: "\\fi" },
+        selection: { anchor: from + 3 },
+        userEvent: "input.type",
+      }));
       const scope = result.current.completionSnapshot("main.tex")!.scope;
       const key = result.current.completionContextKey("main.tex");
-      startCompletion(editor);
-      await waitFor(() =>
-        expect(
-          currentCompletions(editor.state).some(
-            (item) => item.displayLabel === "\\fixtureexample",
-          ),
-        ).toBe(true),
+      const hasCompletion = () => currentCompletions(editor.state).some(
+        (item) => item.displayLabel === "\\fixtureexample",
       );
+      await waitFor(() => expect(hasCompletion()).toBe(true));
+      if (dismissed) closeCompletion(editor);
       await waitFor(() => expect(mocks.api.saveDocument).toHaveBeenCalled(), {
         timeout: 1500,
       });
       await waitFor(() =>
         expect(result.current.documents["main.tex"].dirty).toBe(false),
       );
-      expect(result.current.completionSnapshot("main.tex")!.scope).toBe(scope);
+      const saved = formatOnSave ? formatted : source;
+      expect(mocks.api.saveDocument).toHaveBeenCalledWith("one", "main.tex", saved, "r1");
+      const savedScope = result.current.completionSnapshot("main.tex")!.scope;
+      if (formatOnSave) expect(savedScope).not.toBe(scope);
+      else expect(savedScope).toBe(scope);
       expect(result.current.completionContextKey("main.tex")).toBe(key);
       rendered.rerender(renderEditor());
-      expect(
-        currentCompletions(editor.state).some(
-          (item) => item.displayLabel === "\\fixtureexample",
-        ),
-      ).toBe(true);
+      expect(editor.state.doc.toString()).toBe(saved);
+      if (dismissed) {
+        expect(completionStatus(editor.state)).toBeNull();
+        return;
+      }
+      expect(editor.state.selection.main.head).toBe(saved.indexOf("\\fi") + 3);
+      if (formatOnSave) await waitFor(() => expect(hasCompletion()).toBe(true));
+      else expect(hasCompletion()).toBe(true);
       act(() =>
         mocks.handlers.get("treeChanged")?.({
           workspaceId: "one",
@@ -222,7 +241,7 @@ describe("completion snapshots", () => {
         }),
       );
       expect(result.current.completionSnapshot("main.tex")!.scope).not.toBe(
-        scope,
+        savedScope,
       );
       rendered.rerender(renderEditor());
       await waitFor(() =>

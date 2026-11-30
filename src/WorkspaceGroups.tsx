@@ -19,6 +19,8 @@ import type { PdfJump } from "./outlineNavigation";
 import { addTab, mergeEditorTabs, moveTab, setTabPinned, tabKey, type TabDropTarget as TabPosition } from "./editorTabs";
 import { EditorTabMenu } from "./EditorTabMenu";
 import { Menu, type MenuAction, type MenuAnchor } from "./Menu";
+import type { LspRange } from "./lspActions";
+import type { SourceNavigation } from "./sourceNavigation";
 
 export { addTab, moveTab, pruneUnavailableSources, tabKey } from "./editorTabs";
 
@@ -99,6 +101,24 @@ export function revealPdfBesideSource(
   return { groups: addTab(groups, destination.id, { kind: "pdf" }), sizes };
 }
 
+export function sourceLayoutBesidePdf(
+  groups: EditorGroup[],
+  sizes: number[],
+  pdfGroupId: string,
+  path: string,
+  newGroupId: () => string,
+): { groups: EditorGroup[]; sizes: number[]; groupId: string } | null {
+  if (!groups.some((group) => group.id === pdfGroupId && group.active === "pdf")) return null;
+  const neighbors = groups.filter((group) => group.id !== pdfGroupId);
+  if (!neighbors.length) {
+    const groupId = newGroupId();
+    return { groups: [{ id: groupId, tabs: [], active: null }, ...groups], sizes: [50, 50], groupId };
+  }
+  const sourceGroups = neighbors.filter((group) => !group.active || group.active.startsWith("source:"));
+  const groupId = sourceGroupForPath(sourceGroups.length ? sourceGroups : neighbors, path, "");
+  return groupId ? { groups, sizes, groupId } : null;
+}
+
 type Props = {
   workspaceId: string;
   language: Language;
@@ -120,7 +140,7 @@ type Props = {
   assetErrors: Record<string, string>;
   onRetryAsset: (path: string) => void;
   jump: PdfJump | null;
-  navigation: { path: string; line: number; column: number; id: number; groupId?: string } | null;
+  navigation: (SourceNavigation & { groupId?: string }) | null;
   insertion?: { path: string; text: string; id: number } | null;
   editorSearchRequest?: (EditorSearchRequest & { groupId: string; workspaceId: string }) | null;
   onSearchRequestHandled?: (id: number) => void;
@@ -136,8 +156,9 @@ type Props = {
   onCursor: (line: number, column: number, path: string, groupId: string) => void;
   onSelection?: (text: string) => void;
   onForward: (path: string, line: number, column: number) => void;
-  onDefinition: (path: string, line: number, column: number) => void;
-  onInverse: (path: string, line: number, column: number) => void;
+  onDefinition: (path: string, line: number, column: number, range?: LspRange) => void;
+  beginInverse?: () => () => boolean;
+  onInverse: (path: string, line: number, column: number, groupId: string, isCurrent: () => boolean) => void;
   onTargetSelect: (target: BuildTarget) => void;
   onBuild: (target: BuildTarget) => void;
   onCancelBuild: (target: BuildTarget) => void;
@@ -431,6 +452,7 @@ export function WorkspaceGroups(props: Props) {
                   workspaceId={props.workspaceId}
                   path={active.path}
                   value={props.documents[active.path].content}
+                  formattedSaveVersion={props.documents[active.path].formattedSaveVersion}
                   onChange={(text) => props.onSourceChange(active.path!, text)}
                   onCompositionChange={(composing) => props.onSourceCompositionChange?.(active.path!, composing)}
                   onSave={() => props.onSourceSave(active.path!)}
@@ -514,7 +536,8 @@ export function WorkspaceGroups(props: Props) {
                     language={props.language}
                     jump={props.jump}
                     onError={props.onError}
-                    onInverse={props.onInverse}
+                    beginInverse={props.beginInverse}
+                    onInverse={(path, line, column, isCurrent) => props.onInverse(path, line, column, group.id, isCurrent)}
                   />
                 </Suspense>
               ) : (

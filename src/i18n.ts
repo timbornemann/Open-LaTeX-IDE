@@ -1,4 +1,78 @@
 export type Language = "en" | "de";
+
+const completionHelpEn = {
+  latexBegin: "Starts an environment. Close it with \\end and the same name.",
+  latexEnd: "Closes the matching environment started with \\begin.",
+  latexSection: "Creates a section heading.",
+  latexSubsection: "Creates a heading within the current section.",
+  latexSubsubsection: "Creates a heading within the current subsection.",
+  latexChapter: "Starts a new chapter in a class that supports chapters, such as book or report.",
+  latexLabel: "Assigns a key to a numbered element so you can reference it elsewhere.",
+  latexRef: "Prints the number of an element identified by a label.",
+  latexPageref: "Prints the page number of the element identified by a label.",
+  latexEqref: "Prints an equation number in parentheses. Provided by amsmath.",
+  latexCite: "Cites a bibliography entry by its key using the active citation style.",
+  latexTextbf: "Sets its argument in bold.",
+  latexTextit: "Sets its argument in italics.",
+  latexEmph: "Emphasizes text. In upright text, the default emphasis is italic.",
+  latexIncludegraphics: "Inserts an image. Use the optional argument to set its size. Provided by graphicx.",
+  latexFrac: "Sets a fraction with the numerator above the denominator in math mode.",
+  latexSqrt: "Sets a square root in math mode. An optional index selects another root.",
+  latexSum: "Sets a summation sign in math mode. Subscripts and superscripts give its limits.",
+  latexInt: "Sets an integral sign in math mode. Subscripts and superscripts give its limits.",
+  latexAlpha: "Inserts the lowercase Greek letter alpha (α) in math mode.",
+  latexBeta: "Inserts the lowercase Greek letter beta (β) in math mode.",
+  latexGamma: "Inserts the lowercase Greek letter gamma (γ) in math mode.",
+  latexDocumentclass: "Selects the document class and its layout options in the preamble.",
+  latexUsepackage: "Loads a LaTeX package in the preamble.",
+  latexInput: "Reads another LaTeX file at this position.",
+  latexInclude: "Includes another LaTeX file, with a page break before and after it.",
+  latexCaption: "Adds a caption to a figure or table.",
+  latexItem: "Starts an item in a list such as itemize, enumerate, or description.",
+  latexFootnote: "Places a footnote marker in the text and sets the note at the bottom of the page.",
+  latexNewcommand: "Defines a new command. An optional argument gives the number of parameters.",
+  latexRenewcommand: "Replaces the definition of an existing command.",
+  latexAddbibresource: "Registers a bibliography file in the preamble. Provided by biblatex.",
+  latexPrintbibliography: "Outputs the bibliography at this position. Provided by biblatex.",
+  latexBibliography: "Selects a BibTeX database and places the generated bibliography here.",
+} as const;
+const completionHelpDe: Record<keyof typeof completionHelpEn, string> = {
+  latexBegin: "Öffnet eine Umgebung. Schließe sie mit \\end und demselben Namen.",
+  latexEnd: "Schließt die passende Umgebung, die mit \\begin geöffnet wurde.",
+  latexSection: "Erstellt eine Abschnittsüberschrift.",
+  latexSubsection: "Erstellt eine Überschrift innerhalb des aktuellen Abschnitts.",
+  latexSubsubsection: "Erstellt eine Überschrift innerhalb des aktuellen Unterabschnitts.",
+  latexChapter: "Beginnt ein neues Kapitel in einer Dokumentklasse, die Kapitel unterstützt, etwa book oder report.",
+  latexLabel: "Vergibt einen Schlüssel für ein nummeriertes Element, auf das du später verweisen kannst.",
+  latexRef: "Gibt die Nummer des Elements mit dem angegebenen Label aus.",
+  latexPageref: "Gibt die Seitenzahl des Elements mit dem angegebenen Label aus.",
+  latexEqref: "Gibt die Gleichungsnummer in Klammern aus. Gehört zum Paket amsmath.",
+  latexCite: "Zitiert einen Literaturverzeichniseintrag über seinen Schlüssel im aktiven Zitierstil.",
+  latexTextbf: "Setzt den übergebenen Text fett.",
+  latexTextit: "Setzt den übergebenen Text kursiv.",
+  latexEmph: "Hebt Text hervor. In aufrechtem Text wird die Hervorhebung standardmäßig kursiv gesetzt.",
+  latexIncludegraphics: "Fügt ein Bild ein. Im optionalen Argument kannst du die Größe angeben. Gehört zum Paket graphicx.",
+  latexFrac: "Setzt im Mathemodus einen Bruch mit dem Zähler über dem Nenner.",
+  latexSqrt: "Setzt im Mathemodus eine Quadratwurzel. Ein optionaler Index ändert den Wurzelgrad.",
+  latexSum: "Setzt im Mathemodus ein Summenzeichen. Tief- und hochgestellte Angaben setzen die Grenzen.",
+  latexInt: "Setzt im Mathemodus ein Integralzeichen. Tief- und hochgestellte Angaben setzen die Grenzen.",
+  latexAlpha: "Fügt im Mathemodus den griechischen Kleinbuchstaben Alpha (α) ein.",
+  latexBeta: "Fügt im Mathemodus den griechischen Kleinbuchstaben Beta (β) ein.",
+  latexGamma: "Fügt im Mathemodus den griechischen Kleinbuchstaben Gamma (γ) ein.",
+  latexDocumentclass: "Wählt die Dokumentklasse und ihre Layoutoptionen in der Präambel.",
+  latexUsepackage: "Lädt ein LaTeX-Paket in der Präambel.",
+  latexInput: "Liest an dieser Stelle eine andere LaTeX-Datei ein.",
+  latexInclude: "Bindet eine andere LaTeX-Datei mit einem Seitenumbruch davor und danach ein.",
+  latexCaption: "Fügt einer Abbildung oder Tabelle eine Beschriftung hinzu.",
+  latexItem: "Beginnt einen neuen Eintrag in einer Liste wie itemize, enumerate oder description.",
+  latexFootnote: "Setzt eine Fußnotenmarke im Text und gibt die Fußnote am Seitenende aus.",
+  latexNewcommand: "Definiert einen neuen Befehl. Ein optionales Argument gibt die Anzahl der Parameter an.",
+  latexRenewcommand: "Ersetzt die Definition eines vorhandenen Befehls.",
+  latexAddbibresource: "Registriert eine Literaturdatei in der Präambel. Gehört zum Paket biblatex.",
+  latexPrintbibliography: "Gibt an dieser Stelle das Literaturverzeichnis aus. Gehört zum Paket biblatex.",
+  latexBibliography: "Wählt eine BibTeX-Datenbank und gibt das erzeugte Literaturverzeichnis hier aus.",
+};
+
 const en = {
   completionPartial: "partial project scan",
   completionEnvironment: "environment",
@@ -6,6 +80,11 @@ const en = {
   completionDenominator: "denominator",
   completionTitle: "Title",
   completionKey: "key",
+  completionExample: "Example",
+  completionSyntax: "Syntax",
+  completionSource: "Source",
+  completionBuiltin: "Built-in",
+  completionUserDefined: "User-defined",
   appName: "Open-LaTeX-IDE",
   openProject: "Open folder",
   newProject: "New project",
@@ -282,6 +361,11 @@ const de: Record<keyof typeof en, string> = {
   completionDenominator: "Nenner",
   completionTitle: "Titel",
   completionKey: "Schlüssel",
+  completionExample: "Beispiel",
+  completionSyntax: "Syntax",
+  completionSource: "Quelldatei",
+  completionBuiltin: "In LaTeX enthalten",
+  completionUserDefined: "Benutzerdefiniert",
   appName: "Open-LaTeX-IDE",
   openProject: "Ordner öffnen",
   newProject: "Neues Projekt",
@@ -814,6 +898,9 @@ const workflowEn = {
   documentLanguage: "Document language",
   autoDetectLanguage: "Detect automatically",
   definition: "Go to definition",
+  commandDefinition: "Command definition",
+  commandDefinitionPreview: "Show command definition",
+  commandDefinitionNotFound: "No definition found in this project.",
   forward: "Forward search",
   saveBeforeUpdate:
     "Save or resolve all open files before installing an update.",
@@ -1018,6 +1105,9 @@ const workflowDe: Record<keyof typeof workflowEn, string> = {
   documentLanguage: "Dokumentsprache",
   autoDetectLanguage: "Automatisch erkennen",
   definition: "Zur Definition springen",
+  commandDefinition: "Befehlsdefinition",
+  commandDefinitionPreview: "Befehlsdefinition anzeigen",
+  commandDefinitionNotFound: "Keine Definition im Projekt gefunden.",
   forward: "Vorwärtssuche",
   saveBeforeUpdate:
     "Speichere oder kläre alle geöffneten Dateien vor der Update-Installation.",
@@ -1119,12 +1209,13 @@ export type Key =
   | keyof typeof profileEn
   | keyof typeof mathEn
   | keyof typeof workflowEn
-  | keyof typeof sessionEn;
+  | keyof typeof sessionEn
+  | keyof typeof completionHelpEn;
 export function t(language: Language, key: Key): string {
   const all =
     language === "de"
-      ? { ...de, ...extraDe, ...profileDe, ...mathDe, ...workflowDe, ...sessionDe }
-      : { ...en, ...extraEn, ...profileEn, ...mathEn, ...workflowEn, ...sessionEn };
+      ? { ...de, ...extraDe, ...profileDe, ...mathDe, ...workflowDe, ...sessionDe, ...completionHelpDe }
+      : { ...en, ...extraEn, ...profileEn, ...mathEn, ...workflowEn, ...sessionEn, ...completionHelpEn };
   return all[key];
 }
 export function diagnosticSeverityLabel(

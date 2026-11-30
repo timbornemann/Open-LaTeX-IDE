@@ -9,8 +9,18 @@ vi.mock('../Editor', () => ({
     <div data-testid="source-editor" data-path={path} data-line={navigation?.line} data-column={navigation?.column} data-group={navigation?.groupId}><button onClick={() => onChange(`${value}\nUnsaved`)}>Edit source</button><button onClick={() => onForward(2, 1)}>Forward source</button></div>,
 }));
 vi.mock('../Preview', () => ({
-  Preview: ({ target, artifact, jump }: { target: string; artifact?: Artifact; jump?: { page: number; title?: string; candidates?: unknown[] } | null }) =>
-    <div data-testid={`${target}-preview`} data-artifact={artifact?.artifactId} data-page={jump?.page} data-title={jump?.title} data-candidates={jump?.candidates?.length}/> ,
+  Preview: ({ target, artifact, jump, beginInverse, onInverse }: {
+    target: string; artifact?: Artifact; jump?: { page: number; title?: string; candidates?: unknown[] } | null;
+    beginInverse?: () => () => boolean;
+    onInverse?: (path: string, line: number, column: number, isCurrent: () => boolean) => void;
+  }) => (
+    <div data-testid={`${target}-preview`} data-artifact={artifact?.artifactId} data-page={jump?.page} data-title={jump?.title} data-candidates={jump?.candidates?.length}>
+      {target === 'pdf' && <button onClick={() => {
+        const current = beginInverse?.();
+        if (current?.()) onInverse?.('chapters/part.tex', 4, 2, () => true);
+      }}>Jump from PDF</button>}
+    </div>
+  ),
 }));
 import { App } from '../App';
 
@@ -78,6 +88,32 @@ async function loadPdfAndReturnToHtml() {
 }
 
 describe('outline source and PDF navigation', () => {
+  it.each([true, false])('reveals the destination beside the clicked PDF when a source pane exists: %s', async (sourcePane) => {
+    settings.workspaceSessions[workspace.workspaceId] = {
+      tabs: [], active: null, splitTabs: [], splitActive: null,
+      groups: [
+        ...(sourcePane ? [{ id: 'empty-source', tabs: [], active: null }] : []),
+        { id: 'preview', tabs: [{ kind: 'pdf' }], active: 'pdf' },
+      ], activeGroup: 'preview', groupSizes: sourcePane ? [55, 45] : [100],
+    };
+    vi.mocked(bridge.api.readDocument).mockImplementation(async (_workspace, path) => ({ path, content: source, revision: 'r1', workspaceRevision: 1 }));
+    const { container } = render(<App/>);
+    const jump = await screen.findByRole('button', { name: 'Jump from PDF' });
+    await waitFor(() => expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-artifact', 'pdf-1'));
+    fireEvent.click(jump);
+
+    const editor = await screen.findByTestId('source-editor');
+    expect(editor).toHaveAttribute('data-path', 'chapters/part.tex');
+    expect(editor).toHaveAttribute('data-line', '4');
+    expect(editor).toHaveAttribute('data-column', '2');
+    if (sourcePane) expect(editor).toHaveAttribute('data-group', 'empty-source');
+    expect(editor.closest('.workspace-group')).toHaveClass('focused-group');
+    expect(container.querySelectorAll('.workspace-group')).toHaveLength(2);
+    expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-artifact', 'pdf-1');
+    expect(bridge.api.saveDocument).not.toHaveBeenCalled();
+    expect(bridge.api.startBuild).not.toHaveBeenCalled();
+  });
+
   it('jumps source and reveals the matching PDF in the other group without saving or building', async () => {
     await openOutline();
     await loadPdfAndReturnToHtml();

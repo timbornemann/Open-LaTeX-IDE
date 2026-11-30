@@ -34,6 +34,7 @@ import type { AutoPreviewState } from "./livePreview";
 export type OpenDocument = DocumentData & {
   dirty: boolean;
   editVersion: number;
+  formattedSaveVersion?: number;
   conflict?: { diskContent: string; diskRevision: string };
   recovered?: boolean;
 };
@@ -944,9 +945,11 @@ export function useWorkspace(
           if (formattingWarning && !newerEdit) {
             report(t(settings.language, "savedWithoutFormatting").replace("{reason}", formattingWarning));
           }
+          let formattedSaveVersion: number | undefined;
           if (!newerEdit && documentsRef.current[path]?.content !== snapshot.content) {
             const version = (lspVersions.current[path] ?? 1) + 1;
             lspVersions.current[path] = version;
+            formattedSaveVersion = version;
             void api.lspChangeDocument(w.workspaceId, path, snapshot.content, version).catch(() => {});
           }
           const savedDocument = (current: OpenDocument): OpenDocument => ({
@@ -955,6 +958,7 @@ export function useWorkspace(
             revision: saved.revision,
             workspaceRevision: saved.workspaceRevision,
             dirty: newerEdit,
+            formattedSaveVersion,
             recovered: newerEdit,
             conflict: undefined,
           });

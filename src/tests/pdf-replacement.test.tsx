@@ -434,7 +434,7 @@ describe("PDF replacement", () => {
     await waitFor(() =>
       expect(mocks.inverse).toHaveBeenCalledWith("w", 4, 20, 30, "sync"),
     );
-    expect(onInverse).toHaveBeenCalledWith("chapters/intro.tex", 7, 3);
+    expect(onInverse).toHaveBeenCalledWith("chapters/intro.tex", 7, 3, expect.any(Function));
   });
 
   it("applies a multi-page jump after a newly revealed PDF finishes loading", async () => {
@@ -547,6 +547,6 @@ describe("PDF replacement", () => {
     await waitFor(() =>
       expect(mocks.inverse).toHaveBeenCalledWith("w", 1, 20, 30, "zoomed"),
     );
-    expect(onInverse).toHaveBeenCalledWith("main.tex", 4, 2);
+    expect(onInverse).toHaveBeenCalledWith("main.tex", 4, 2, expect.any(Function));
   });
 });

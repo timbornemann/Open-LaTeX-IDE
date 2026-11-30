@@ -1,14 +1,12 @@
-//! Bounded, non-executing project graph and declaration index for completion.
-use crate::{
-    dependency_scan::{mask_literal_examples, strip_tex_comments},
-    ServiceError,
-};
+//! Bounded, non-executing project graph and declaration index for source tools.
+use crate::{dependency_scan::mask_literal_examples_and_comments, ServiceError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
     io::Read,
+    ops::Range,
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
@@ -20,6 +18,8 @@ const MAX_DEPTH: usize = 16;
 const MAX_SYMBOLS: usize = 2000;
 const MAX_EDGES: usize = 512;
 const MAX_GROUP: usize = 16 * 1024;
+const MAX_DEFINITIONS: usize = 8;
+const MAX_DEFINITION_PREVIEW_BYTES: usize = 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,8 +43,25 @@ pub struct ProjectCompletionSymbol {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCompletionResult {
     pub symbols: Vec<ProjectCompletionSymbol>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub definitions: Option<Vec<ProjectCommandDefinition>>,
     pub partial: bool,
     pub active_version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCommandDefinition {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub preview: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct ProjectIndexQuery<'a> {
+    pub command_name: Option<&'a str>,
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +69,8 @@ struct Declaration {
     name: String,
     environment: bool,
     args: Option<Vec<bool>>,
+    name_offset: usize,
+    source_range: Range<usize>,
 }
 #[derive(Debug, Clone)]
 struct Edge {
@@ -97,6 +116,40 @@ impl ProjectCompletionIndex {
         excluded_paths: &[String],
         partial: bool,
     ) -> Result<ProjectCompletionResult, ServiceError> {
+        self.scan_query(
+            workspace,
+            main,
+            active,
+            buffers,
+            excluded_paths,
+            ProjectIndexQuery {
+                command_name: None,
+                partial,
+            },
+        )
+    }
+
+    pub fn scan_query(
+        &mut self,
+        workspace: &Path,
+        main: Option<&str>,
+        active: &str,
+        buffers: &[CompletionBuffer],
+        excluded_paths: &[String],
+        query: ProjectIndexQuery<'_>,
+    ) -> Result<ProjectCompletionResult, ServiceError> {
+        if query.command_name.is_some_and(|name| {
+            name.is_empty()
+                || name.len() > 128
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphabetic() || byte == b'@')
+        }) {
+            return Err(ServiceError::new(
+                "COMPLETION_INVALID",
+                "Invalid command name",
+            ));
+        }
         let root = workspace.canonicalize()?;
         let active_path = clean_path(Path::new(""), active).ok_or_else(|| invalid_path(active))?;
         let mut open = HashMap::new();
@@ -150,14 +203,24 @@ impl ProjectCompletionIndex {
         }
         let main_path = main.and_then(|value| clean_path(Path::new(""), value));
         let initial = main_path.as_ref().unwrap_or(&active_path);
-        let first = self.walk(&root, initial, &open, &excluded, partial);
+        let first = self.walk(&root, initial, &open, &excluded, query);
         let result = if first.visited.contains(&active_path) {
             first
         } else {
-            self.walk(&root, &active_path, &open, &excluded, first.partial)
+            self.walk(
+                &root,
+                &active_path,
+                &open,
+                &excluded,
+                ProjectIndexQuery {
+                    partial: first.partial,
+                    ..query
+                },
+            )
         };
         Ok(ProjectCompletionResult {
             symbols: result.symbols,
+            definitions: result.definitions,
             partial: result.partial,
             active_version,
         })
@@ -169,12 +232,13 @@ impl ProjectCompletionIndex {
         start: &Path,
         open: &HashMap<PathBuf, &CompletionBuffer>,
         excluded: &HashSet<PathBuf>,
-        partial: bool,
+        query: ProjectIndexQuery<'_>,
     ) -> WalkResult {
         let mut result = WalkResult {
             visited: HashSet::new(),
             symbols: Vec::new(),
-            partial,
+            definitions: query.command_name.map(|_| Vec::new()),
+            partial: query.partial,
         };
         let mut queue = VecDeque::from([(start.to_path_buf(), 0usize)]);
         let mut bytes = 0usize;
@@ -235,7 +299,22 @@ impl ProjectCompletionIndex {
                 };
             result.partial |= parsed.partial;
             let source = path.to_string_lossy().replace('\\', "/");
+            let mut source_text = None;
             for item in &parsed.declarations {
+                if let Some((name, definitions)) =
+                    query.command_name.zip(result.definitions.as_mut())
+                {
+                    if !item.environment && item.name == name {
+                        if definitions.len() == MAX_DEFINITIONS {
+                            result.partial = true;
+                            break;
+                        }
+                        let text =
+                            source_text.get_or_insert_with(|| String::from_utf8_lossy(&data));
+                        definitions.push(project_definition(&source, text, item));
+                    }
+                    continue;
+                }
                 if result.symbols.len() >= MAX_SYMBOLS {
                     result.partial = true;
                     break;
@@ -312,7 +391,34 @@ impl ProjectCompletionIndex {
 struct WalkResult {
     visited: HashSet<PathBuf>,
     symbols: Vec<ProjectCompletionSymbol>,
+    definitions: Option<Vec<ProjectCommandDefinition>>,
     partial: bool,
+}
+
+fn project_definition(
+    path: &str,
+    source: &str,
+    declaration: &Declaration,
+) -> ProjectCommandDefinition {
+    let prefix = &source[..declaration.name_offset];
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    let mut end = declaration
+        .source_range
+        .end
+        .min(declaration.source_range.start + MAX_DEFINITION_PREVIEW_BYTES);
+    while !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut preview = source[declaration.source_range.start..end].to_owned();
+    if end < declaration.source_range.end {
+        preview.push('…');
+    }
+    ProjectCommandDefinition {
+        path: path.into(),
+        line: prefix.bytes().filter(|byte| *byte == b'\n').count() + 1,
+        column: prefix[line_start..].encode_utf16().count() + 1,
+        preview,
+    }
 }
 fn invalid_path(path: &str) -> ServiceError {
     ServiceError::new("PATH_OUTSIDE_WORKSPACE", path)
@@ -409,12 +515,14 @@ fn command(text: &str, start: usize) -> Option<(&str, usize)> {
     }
     Some((&text[start + 1..end], end))
 }
-fn declaration_name(text: &str, start: usize, environment: bool) -> Option<(String, usize)> {
+fn declaration_name(text: &str, start: usize, environment: bool) -> Option<(String, usize, usize)> {
     let bytes = text.as_bytes();
     let start = whitespace(bytes, start);
     if bytes.get(start) == Some(&b'{') {
         let (name, end) = group(text, start, b'{', b'}')?;
-        let name = name.trim();
+        let leading = name.trim_start();
+        let name_offset = start + 1 + name.len() - leading.len();
+        let name = leading.trim_end();
         if environment {
             if name.is_empty()
                 || name.len() > 128
@@ -424,14 +532,14 @@ fn declaration_name(text: &str, start: usize, environment: bool) -> Option<(Stri
             {
                 return None;
             }
-            Some((name.into(), end))
+            Some((name.into(), name_offset, end))
         } else {
             let (found, length) = command(name, 0)?;
-            (length == name.len()).then(|| (found.into(), end))
+            (length == name.len()).then(|| (found.into(), name_offset, end))
         }
     } else if !environment {
         let (name, end) = command(text, start)?;
-        Some((name.into(), end))
+        Some((name.into(), start, end))
     } else {
         None
     }
@@ -521,7 +629,8 @@ fn def_args(text: &str, start: usize) -> (Option<Vec<bool>>, usize) {
 }
 
 fn parse_source(source: &str) -> Parsed {
-    let text = strip_tex_comments(&mask_literal_examples(source));
+    // Keep byte offsets aligned for definition previews, including skipped Unicode text.
+    let text = mask_literal_examples_and_comments(source);
     let bytes = text.as_bytes();
     let mut result = Parsed::default();
     let mut at = 0usize;
@@ -530,6 +639,7 @@ fn parse_source(source: &str) -> Parsed {
             at += 1;
             continue;
         }
+        let start = at;
         let Some((name, end)) = command(&text, at) else {
             at = (at + 2).min(bytes.len());
             continue;
@@ -565,7 +675,9 @@ fn parse_source(source: &str) -> Parsed {
             if bytes.get(next) == Some(&b'*') {
                 next = whitespace(bytes, next + 1);
             }
-            let Some((declared, after_name)) = declaration_name(&text, next, environment) else {
+            let Some((declared, name_offset, after_name)) =
+                declaration_name(&text, next, environment)
+            else {
                 result.partial = true;
                 continue;
             };
@@ -598,6 +710,8 @@ fn parse_source(source: &str) -> Parsed {
                 name: declared,
                 environment,
                 args,
+                name_offset,
+                source_range: start..final_end,
             });
             if result.declarations.len() >= MAX_SYMBOLS {
                 result.partial = true;
@@ -791,6 +905,103 @@ mod tests {
         assert_eq!(parsed.declarations[7].args, None);
         assert!(parsed.declarations[10].environment);
         assert_eq!(parsed.declarations[10].args, Some(vec![false, true]));
+    }
+
+    #[test]
+    fn finds_exact_definitions_with_original_source_and_utf16_positions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let main = "\\input{chapters}\n\\usepackage{local}\n\\Demo{Hallo}";
+        fs::write(root.join("main.tex"), main).unwrap();
+        fs::write(root.join("chapters.tex"), r"\newcommand{\old}{disk only}").unwrap();
+        fs::write(root.join("local.sty"), r"\def\Demo#1{other #1}").unwrap();
+        fs::write(root.join("unrelated.tex"), r"\def\Demo#1{unrelated}").unwrap();
+        let before_name = r"🧭 \verb🦊\newcommand{\Demo}{example}🦊 \newcommand{";
+        let declaration = "\\newcommand{\\Demo}[1]{\r\n  #1 % Größe\r\n}";
+        let edited = format!(
+            "% \\newcommand{{\\Demo}}{{comment}}\r\n{before_name}\\Demo}}[1]{{\r\n  #1 % Größe\r\n}}\r\n\\newcommand{{\\demo}}{{different case}}"
+        );
+        let mut index = ProjectCompletionIndex::default();
+        let query = ProjectIndexQuery {
+            command_name: Some("Demo"),
+            partial: false,
+        };
+        let result = index
+            .scan_query(
+                root,
+                Some("main.tex"),
+                "main.tex",
+                &[
+                    buffer("main.tex", main, 2),
+                    buffer("chapters.tex", &edited, 5),
+                ],
+                &[],
+                query,
+            )
+            .unwrap();
+        assert!(result.symbols.is_empty());
+        assert!(!result.partial);
+        assert_eq!(result.active_version, 2);
+        assert_eq!(
+            result.definitions.unwrap(),
+            [
+                ProjectCommandDefinition {
+                    path: "chapters.tex".into(),
+                    line: 2,
+                    column: before_name.encode_utf16().count() + 1,
+                    preview: declaration.into()
+                },
+                ProjectCommandDefinition {
+                    path: "local.sty".into(),
+                    line: 1,
+                    column: 5,
+                    preview: r"\def\Demo#1{other #1}".into()
+                },
+            ]
+        );
+
+        let excluded = index
+            .scan_query(
+                root,
+                Some("main.tex"),
+                "main.tex",
+                &[buffer("main.tex", main, 2)],
+                &["chapters.tex".into()],
+                query,
+            )
+            .unwrap();
+        assert!(excluded.partial);
+        assert_eq!(excluded.definitions.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn caps_definition_count_and_preview_on_utf8_boundaries() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let source =
+            format!("\\newcommand{{\\test}}{{{}}}\n", "🧪".repeat(512)).repeat(MAX_DEFINITIONS + 1);
+        fs::write(root.join("main.tex"), &source).unwrap();
+        let mut index = ProjectCompletionIndex::default();
+        let result = index
+            .scan_query(
+                root,
+                None,
+                "main.tex",
+                &[buffer("main.tex", &source, 2)],
+                &[],
+                ProjectIndexQuery {
+                    command_name: Some("test"),
+                    partial: false,
+                },
+            )
+            .unwrap();
+        assert!(result.partial);
+        let definitions = result.definitions.unwrap();
+        assert_eq!(definitions.len(), MAX_DEFINITIONS);
+        assert!(definitions
+            .iter()
+            .all(|definition| definition.preview.ends_with('…')
+                && definition.preview.len() <= MAX_DEFINITION_PREVIEW_BYTES + '…'.len_utf8()));
     }
 
     #[test]

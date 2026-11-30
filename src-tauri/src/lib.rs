@@ -807,6 +807,8 @@ fn start_watcher(
         for changed in event.paths {
             let normalized = changed.canonicalize().unwrap_or_else(|_|changed.clone());
             let Ok(relative) = normalized.strip_prefix(&ws.root) else { continue };
+            #[cfg(windows)]
+            if watcher_ignores_directory_update(&event.kind, &normalized) { continue; }
             if workspace::is_copy_staging_path(relative) { continue; }
             let relative = relative.to_string_lossy().replace('\\', "/");
             if normalized.file_name().is_some_and(|name|name.to_string_lossy().to_ascii_lowercase().starts_with(".oli-t")) { continue; }
@@ -836,6 +838,16 @@ fn start_watcher(
         .map_err(|e| AppError::new("WATCHER_FAILED", e.to_string()))?;
     watchers.insert(watch_id, watcher);
     Ok(())
+}
+
+#[cfg(windows)]
+fn watcher_ignores_directory_update(kind: &notify::EventKind, path: &Path) -> bool {
+    // ReadDirectoryChangesW reports parent timestamp updates during atomic child writes.
+    // The child has its own event. Directory creation, removal and renaming have distinct kinds.
+    matches!(
+        kind,
+        notify::EventKind::Modify(notify::event::ModifyKind::Any)
+    ) && path.is_dir()
 }
 
 fn existing_canonical_ancestor(path: &Path) -> Option<PathBuf> {
@@ -2999,6 +3011,7 @@ struct ProjectCompletionRequest {
     excluded_paths: Vec<String>,
     #[serde(default)]
     partial: bool,
+    command_name: Option<String>,
 }
 
 #[tauri::command]
@@ -3052,20 +3065,23 @@ async fn project_completion_symbols(
             )
         })?;
         index
-            .scan_excluding(
+            .scan_query(
                 &task_ws.root,
                 main.as_ref().map(|main| main.path.as_str()),
                 &request.active_path,
                 &request.buffers,
                 &request.excluded_paths,
-                request.partial,
+                latex_services::ProjectIndexQuery {
+                    command_name: request.command_name.as_deref(),
+                    partial: request.partial,
+                },
             )
             .map_err(service_error)
     })
     .await
     .map_err(|error| AppError::new("INTERNAL", error.to_string()))??;
-    owned(&state, &window, &ws.id)?;
-    if ws.revision() != revision {
+    let current = owned(&state, &window, &ws.id)?;
+    if !Arc::ptr_eq(&current, &ws) || !current.accepts_revision(revision) {
         return Err(AppError::new(
             "COMPLETION_STALE",
             "Workspace changed during completion scan",
@@ -6353,6 +6369,78 @@ mod host_tests {
         assert!(watcher_is_own_write(&mut own, &path, Some(&same)));
         assert!(!watcher_is_own_write(&mut own, &path, Some(&different)));
         assert!(!own.contains_key(&path));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn watcher_directory_updates_keep_structural_events_and_file_edits() {
+        use super::watcher_ignores_directory_update;
+        use notify::{
+            event::{CreateKind, ModifyKind, RemoveKind, RenameMode},
+            EventKind,
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("chapter.tex");
+        std::fs::write(&source, "source").unwrap();
+        let modified = EventKind::Modify(ModifyKind::Any);
+        assert!(watcher_ignores_directory_update(&modified, root.path()));
+        assert!(!watcher_ignores_directory_update(&modified, &source));
+        for event in [
+            EventKind::Create(CreateKind::Any),
+            EventKind::Remove(RemoveKind::Any),
+            EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+            EventKind::Modify(ModifyKind::Name(RenameMode::To)),
+        ] {
+            assert!(!watcher_ignores_directory_update(&event, root.path()));
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn watcher_ignores_parent_notifications_during_atomic_document_save() {
+        use super::watcher_ignores_directory_update;
+        use notify::{
+            event::{ModifyKind, RenameMode},
+            EventKind, RecursiveMode, Watcher,
+        };
+        use std::{
+            fs,
+            sync::mpsc,
+            time::{Duration, Instant},
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let root_path = root.path().canonicalize().unwrap();
+        let directory = root_path.join("chapters");
+        fs::create_dir(&directory).unwrap();
+        let source = directory.join("chapter.tex");
+        fs::write(&source, "original").unwrap();
+        let (sender, receiver) = mpsc::channel::<notify::Result<notify::Event>>();
+        let mut watcher = notify::recommended_watcher(sender).unwrap();
+        watcher.watch(&root_path, RecursiveMode::Recursive).unwrap();
+
+        crate::workspace::atomic_write(&source, b"edited").unwrap();
+
+        let mut parent_updated = false;
+        let mut file_replaced = false;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !parent_updated || !file_replaced {
+            let event = receiver
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("expected notifications for the parent directory and replaced file")
+                .unwrap();
+            for path in event.paths {
+                if path == directory && event.kind == EventKind::Modify(ModifyKind::Any) {
+                    assert!(watcher_ignores_directory_update(&event.kind, &path));
+                    parent_updated = true;
+                }
+                if path == source
+                    && event.kind == EventKind::Modify(ModifyKind::Name(RenameMode::To))
+                {
+                    assert!(!watcher_ignores_directory_update(&event.kind, &path));
+                    file_replaced = true;
+                }
+            }
+        }
     }
     #[cfg(windows)]
     #[test]

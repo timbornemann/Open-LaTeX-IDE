@@ -28,7 +28,7 @@ Project opening in this stage also includes the guarded File menu flow and perso
 
 ## Stage 3 — TeX builds and previews
 
-Resolve the main document from an explicit project choice or the bounded saved-source scan. A missing main document opens the chooser before a manual build. Use the effective main document's saved PDF engine hint for automatic profiles. Show distinct and complete build findings in Problems with position, source, filters, sorting, and copy actions. Present PDF.js pages as a continuous vertical stack, render page content near the viewport, and keep the current page and SyncTeX navigation in step with scrolling.
+Resolve the main document from an explicit project choice or the bounded saved-source scan. A missing main document opens the chooser before a manual build. Use the effective main document's saved PDF engine hint for automatic profiles. Show distinct and complete build findings in Problems with position, source, filters, sorting, and copy actions. Present PDF.js pages as a continuous vertical stack, render page content near the viewport, and keep the current page and SyncTeX navigation in step with scrolling. An inverse jump highlights the source line beside the retained PDF.
 
 In the default live mode, build the visible empty PDF when a main document is available. Start later updates after the writing pause and the associated saves. Coalesce background requests by target and saved revision. Keep the prior preview and editor focus when a background build fails or needs user action.
 
@@ -40,7 +40,7 @@ In the default live mode, build the visible empty PDF when a main document is av
 
 **Deliver:** Bundled TexLab and LTeX+ supervision, project-aware completion and navigation, references/citations/outline, merged diagnostics, snippets, math symbol search and formula preview, German/English local spelling and grammar, personal dictionary, and latexindent integration.
 
-Current completion merges version-guarded TexLab suggestions with built-ins and a bounded, non-executing index of static project declarations, including unsaved imported buffers. Complex TeX expansion remains outside this index.
+Current completion merges version-guarded TexLab suggestions with built-ins and a bounded index of static project declarations, including unsaved imported buffers. That index also supplies original source excerpts and jump targets for custom-command previews. Complex TeX expansion remains outside this index.
 
 **Exit gate:** Included files and large bibliographies produce useful completion without blocking typing. Grammar starts lazily, remains offline, and survives server restart. Formatting is manual by default; format-on-save requires an explicit setting. The editor/build continue when either language server is unavailable.
 

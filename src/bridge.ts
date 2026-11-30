@@ -296,6 +296,7 @@ export type AppError = {
 };
 export type CompletionBufferSnapshot = { path: string; version: number; text: string };
 export type ProjectCompletionSymbol = { name: string; kind: "command" | "environment"; signature: string; requiredArguments: number | null; source: string };
+export type ProjectCommandDefinition = { path: string; line: number; column: number; preview: string };
 export type ProjectCompletionSnapshot = { workspaceId: string; activePath: string; activeVersion: number; buffers: CompletionBufferSnapshot[]; excludedPaths: string[]; documentVersions: { path: string; version: number }[] | null; partial: boolean; scope: string };
 export function asAppError(value: unknown): AppError {
   if (value && typeof value === "object") {
@@ -759,6 +760,10 @@ export const api = {
   projectCompletionSymbols: (snapshot: ProjectCompletionSnapshot) =>
     call<{ symbols: ProjectCompletionSymbol[]; partial: boolean; activeVersion: number }>("project_completion_symbols", {
       workspaceId: snapshot.workspaceId, activePath: snapshot.activePath, buffers: snapshot.buffers, excludedPaths: snapshot.excludedPaths, partial: snapshot.partial,
+    }),
+  projectCommandDefinitions: (snapshot: ProjectCompletionSnapshot, commandName: string) =>
+    call<{ definitions: ProjectCommandDefinition[]; partial: boolean; activeVersion: number }>("project_completion_symbols", {
+      workspaceId: snapshot.workspaceId, activePath: snapshot.activePath, buffers: snapshot.buffers, excludedPaths: snapshot.excludedPaths, partial: snapshot.partial, commandName,
     }),
   zoteroSearch: (query: string, options?: ZoteroSearchOptions) =>
     call<ZoteroPage>("zotero_search", { ...options, query }),

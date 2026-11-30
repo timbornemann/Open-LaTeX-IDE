@@ -184,6 +184,18 @@ export async function fixtureCall<T>(
       const buffers = r.buffers as { path: string; version: number; text: string }[];
       const active = buffers.find((buffer) => buffer.path === r.activePath);
       const method = buffers.find((buffer) => buffer.path === "sections/method.tex")?.text ?? files["sections/method.tex"] ?? "";
+      if (typeof r.commandName === "string") {
+        const excluded = Array.isArray(r.excludedPaths) && r.excludedPaths.includes("sections/method.tex");
+        const definitions = r.commandName === "fixtureexample" && !excluded
+          ? method.split(/\r?\n/).flatMap((row, index) => {
+              const declaration = /^\s*(\\newcommand\{\\fixtureexample\}.*)/.exec(row);
+              return declaration ? [{
+                path: "sections/method.tex", line: index + 1, column: row.indexOf("\\fixtureexample") + 1, preview: declaration[1],
+              }] : [];
+            }) : [];
+        result = { symbols: [], definitions: definitions.slice(0, 8), activeVersion: active?.version, partial: !!r.partial || excluded || definitions.length > 8 };
+        break;
+      }
       result = {
         symbols: method.includes("\\newcommand{\\fixtureexample}") ? [{ name: "fixtureexample", kind: "command", signature: "\\fixtureexample{arg1}{arg2}", requiredArguments: 2, source: "sections/method.tex" }] : [],
         activeVersion: active?.version,

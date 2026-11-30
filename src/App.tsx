@@ -46,6 +46,7 @@ import {
   preferredPreviewTarget,
   pruneUnavailableSources,
   revealPdfBesideSource,
+  sourceLayoutBesidePdf,
   sourceGroupForPath,
   tabKey,
 } from "./WorkspaceGroups";
@@ -82,7 +83,7 @@ import { replaceSearchMatches } from "./searchReplace";
 import { installWithFinalFlush } from "./updateFlow";
 import { LspTools } from "./LspTools";
 import { OutlineTree } from "./OutlineTree";
-import type { OutlineSymbol } from "./lspActions";
+import type { LspRange, OutlineSymbol } from "./lspActions";
 import { OutlineNavigation, type PdfJump } from "./outlineNavigation";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
@@ -95,6 +96,7 @@ import { PackageInstallDialog } from "./PackageInstallDialog";
 import { ProblemsView } from "./ProblemsView";
 import { FileMenu, type FileMenuAction } from "./FileMenu";
 import { ZoteroDialog, type ZoteroDialogRequest } from "./ZoteroDialog";
+import type { SourceNavigation } from "./sourceNavigation";
 
 type Sidebar = "explorer" | "search" | "outline";
 type Bottom = "problems" | "log" | "terminal";
@@ -241,13 +243,7 @@ export function App() {
   const [panelHeight, setPanelHeight] = useState(72);
   const [rightTab, setRightTab] = useState<BuildTarget>("pdf");
   const [pdfJump, setPdfJump] = useState<PdfJump | null>(null);
-  const [navigation, setNavigation] = useState<{
-    path: string;
-    line: number;
-    column: number;
-    id: number;
-    groupId?: string;
-  } | null>(null);
+  const [navigation, setNavigation] = useState<(SourceNavigation & { groupId?: string }) | null>(null);
   const [editorSearchRequest, setEditorSearchRequest] = useState<(EditorSearchRequest & { groupId: string; workspaceId: string }) | null>(null);
   const editorSearchSequence = useRef(0);
   const finishEditorSearchRequest = useCallback((id: number) => {
@@ -960,6 +956,9 @@ export function App() {
   }
   async function enterWorkspace(opened: NonNullable<typeof w>) {
     const sequence = ++startupSequence.current;
+    outlineNavigation.current?.cancel();
+    setNavigation(null);
+    setPdfJump(null);
     if (opened.sessionWarning && !transitionInFlight.current)
       report(displayAppError(opened.sessionWarning, settingsRef.current.language));
     setSessionReady(false);
@@ -1061,22 +1060,31 @@ export function App() {
       requestedFileIds.current.delete(intent.requestId);
     }
   }
-  async function openSource(path: string, shouldActivate?: () => boolean): Promise<boolean> {
-    if (!shouldActivate) { outlineNavigation.current?.cancel(); setPdfJump(null); }
+  async function openSource(path: string, shouldActivate?: () => boolean, pdfGroupId?: string): Promise<boolean> {
+    if (!shouldActivate) { outlineNavigation.current?.cancel(); setPdfJump(null); setNavigation(null); }
     const workspaceId = modelRef.current.workspace?.workspaceId;
     const outcome = await modelRef.current.openDocument(path, shouldActivate);
     if (modelRef.current.workspace?.workspaceId !== workspaceId || (shouldActivate && !shouldActivate())) return false;
     if (outcome === "binary") {
-      return openAsset(path);
+      return pdfGroupId === undefined && openAsset(path);
     }
     if (outcome !== "opened") return false;
-    const current = groupsRef.current;
-    const destination = sourceGroupForPath(current, path, activeGroupRef.current);
+    const pdfLayout = pdfGroupId === undefined ? null : sourceLayoutBesidePdf(
+      groupsRef.current, groupSizesRef.current, pdfGroupId, path, () => `group-${crypto.randomUUID()}`,
+    );
+    if (pdfGroupId !== undefined && !pdfLayout) return false;
+    const current = pdfLayout?.groups ?? groupsRef.current;
+    const destination = pdfLayout?.groupId ?? sourceGroupForPath(current, path, activeGroupRef.current);
     if (!destination) return false;
     const next = addTab(current, destination, { kind: "source", path });
     if (!next.some((group) => group.id === destination && group.tabs.some((tab) => tab.kind === "source" && tab.path === path))) return false;
     groupsRef.current = next;
     setGroups(next);
+    if (pdfLayout && pdfLayout.sizes !== groupSizesRef.current) {
+      groupSizesRef.current = pdfLayout.sizes;
+      setGroupSizes(pdfLayout.sizes);
+      if (pdfLayout.sizes.length === 2) setWorkSplit(pdfLayout.sizes[0]);
+    }
     activeGroupRef.current = destination;
     setActiveGroup(destination);
     return true;
@@ -1169,6 +1177,9 @@ export function App() {
       const closed = await api.closeWorkspace(current.workspaceId);
       if (!closed.closed) throw new Error("Project could not be closed");
       startupSequence.current += 1;
+      outlineNavigation.current?.cancel();
+      setNavigation(null);
+      setPdfJump(null);
       await modelRef.current.loadWorkspace(null);
       setSessionReady(false);
       sessionReadyRef.current = false;
@@ -1584,18 +1595,30 @@ export function App() {
       if (current() && asAppError(error).code !== "ARTIFACT_STALE") report(displayAppError(error, language, "syncUnavailable"));
     }
   }
-  async function inverse(path: string, line: number, column: number) {
-    await navigateSource(path, line, column);
-  }
-  async function definition(path: string, line: number, column: number) {
-    await navigateSource(path, line, column);
-  }
-  async function navigateSource(path: string, line: number, column: number) {
+  function beginInverse() {
     const request = outlineNavigation.current?.cancel();
-    setPdfJump(null);
-    const current = () => request !== undefined && outlineNavigation.current?.isCurrent(request) === true;
-    if (await openSource(path, current) && current())
-      setNavigation({ path, line, column, id: request!, groupId: activeGroupRef.current });
+    const epoch = modelRef.current.getWorkspaceEpoch();
+    return () => request !== undefined && outlineNavigation.current?.isCurrent(request) === true &&
+      modelRef.current.getWorkspaceEpoch() === epoch;
+  }
+  async function inverse(path: string, line: number, column: number, groupId: string, isCurrent: () => boolean) {
+    await navigateSource(path, line, column, { pdfGroupId: groupId, isCurrent });
+  }
+  async function definition(path: string, line: number, column: number, range?: LspRange) {
+    await navigateSource(path, line, column, { range });
+  }
+  async function navigateSource(path: string, line: number, column: number, options?: {
+    range?: LspRange; pdfGroupId?: string; isCurrent?: () => boolean;
+  }) {
+    const request = outlineNavigation.current?.cancel();
+    if (request === undefined) return;
+    const epoch = modelRef.current.getWorkspaceEpoch();
+    const current = () => outlineNavigation.current?.isCurrent(request) === true &&
+      modelRef.current.getWorkspaceEpoch() === epoch && (options?.isCurrent?.() ?? true);
+    if (current() && await openSource(path, current, options?.pdfGroupId) && current()) {
+      setPdfJump(null);
+      setNavigation({ path, line, column, range: options?.range, id: request, groupId: activeGroupRef.current });
+    }
   }
   if (!outlineNavigation.current) {
     outlineNavigation.current = new OutlineNavigation({
@@ -1921,6 +1944,10 @@ export function App() {
       groupsRef.current.find((old) => old.id === group.id)?.active !== group.active)) {
       outlineNavigation.current?.cancel();
       setPdfJump(null);
+      setNavigation((current) => current && nextGroups.some((group) =>
+        (!current.groupId || group.id === current.groupId) &&
+        group.active === tabKey({ kind: "source", path: current.path }),
+      ) ? current : null);
     }
     groupsRef.current = nextGroups;
     activeGroupRef.current = nextActive;
@@ -2450,15 +2477,7 @@ export function App() {
                             results.map((result, index) => (
                               <button
                                 key={`${result.path}-${result.line}-${index}`}
-                                onClick={() => {
-                                  void openSource(result.path);
-                                  setNavigation({
-                                    path: result.path,
-                                    line: result.line,
-                                    column: result.column,
-                                    id: Date.now(),
-                                  });
-                                }}
+                                onClick={() => void navigateSource(result.path, result.line, result.column)}
                               >
                                 <strong>
                                   {result.path}:{result.line}
@@ -2563,11 +2582,12 @@ export function App() {
                     onForward={(path, line, column) =>
                       void forward(path, line, column)
                     }
-                    onDefinition={(path, line, column) =>
-                      void definition(path, line, column)
+                    onDefinition={(path, line, column, range) =>
+                      void definition(path, line, column, range)
                     }
-                    onInverse={(path, line, column) =>
-                      void inverse(path, line, column)
+                    beginInverse={beginInverse}
+                    onInverse={(path, line, column, groupId, isCurrent) =>
+                      void inverse(path, line, column, groupId, isCurrent)
                     }
                     onTargetSelect={selectPreviewTarget}
                     onBuild={(target) => void requestManualBuild(target)}

@@ -8,6 +8,7 @@ export type LspCompletion = {
   label: string;
   filterText?: string;
   detail?: string;
+  documentation?: string | { kind: "markdown" | "plaintext"; value: string };
   insertText?: string;
   insertTextFormat?: 1 | 2;
   textEdit?: {
@@ -17,6 +18,25 @@ export type LspCompletion = {
     replace?: LspRange;
   };
 };
+
+export function boundedCompletionText(value: unknown, limit: number): string {
+  if (typeof value !== "string") return "";
+  const text = value.slice(0, limit).trim();
+  return text && value.length > limit ? text + "…" : text;
+}
+
+export function completionDocumentation(item?: LspCompletion): string {
+  const documentation = item?.documentation;
+  if (typeof documentation === "string")
+    return boundedCompletionText(documentation, 800);
+  if (documentation?.kind !== "markdown" && documentation?.kind !== "plaintext")
+    return "";
+  const text = boundedCompletionText(documentation.value, 800);
+  // TexLab sometimes sends a Markdown image with an embedded PNG instead of text.
+  return documentation.kind === "markdown" && /^!\[[^\]\n]*\]\(data:image\//i.test(text)
+    ? ""
+    : text;
+}
 
 // Translate the common LSP tab-stop subset to CodeMirror's active snippets.
 // Unknown or nested constructs fall back to the existing plain-text insertion.

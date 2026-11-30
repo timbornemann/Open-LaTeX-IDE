@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { EditorState, Compartment, Annotation, Transaction } from "@codemirror/state";
+import { EditorSelection, EditorState, Compartment, Annotation, Transaction } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -20,20 +20,26 @@ import {
 import {
   autocompletion,
   completionKeymap,
+  completionStatus,
   closeCompletion,
+  startCompletion,
 } from "@codemirror/autocomplete";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
-import { requestLsp, type Diagnostic, type ProjectCompletionSnapshot, type ReviewedChange } from "./bridge";
+import type { Diagnostic, ProjectCompletionSnapshot, ReviewedChange } from "./bridge";
 import { editorAppearance } from "./editorAppearance";
 import { editorContextHandlers, EditorContextMenu } from "./EditorContextMenu";
 import { openEditorFind, openEditorReplace, useEditorSearch } from "./EditorSearch";
 import { useEditorQuickFixes } from "./editorQuickFixes";
 import { editorCompletions } from "./editorCompletion";
+import { editorCompletionDetailsTheme } from "./editorCompletionDetails";
+import { editorDefinitions, editorDefinitionTheme } from "./editorDefinition";
+import type { LspRange } from "./lspActions";
 import { t, type Language } from "./i18n";
 import { mapEditorDiagnostics } from "./editorDiagnostics";
 import { wrapMathInsertion } from "./mathInsertion";
 import { codeMirrorShortcut, defaultKeybindings } from "./keybindings";
+import { revealSourceNavigation, sourceNavigationExtension, type SourceNavigation } from "./sourceNavigation";
 
 const latexMode = StreamLanguage.define({
   startState: () => ({ math: false }),
@@ -111,45 +117,30 @@ const editorTheme = EditorView.theme({
   ".cm-snippetFieldPosition": { borderLeftColor: "var(--accent)" },
 });
 const programmatic = Annotation.define<boolean>();
-export type EditorSearchRequest = { path: string; kind: "find" | "replace"; id: number };
-type LspLocation = {
-  path?: string;
-  uri?: string;
-  range: { start: { line: number; character: number } };
-};
 
-async function findDefinition(
-  workspaceId: string,
-  path: string,
-  line: number,
-  column: number,
-  navigate: (path: string, line: number, column: number) => void,
-) {
-  const response = await requestLsp<LspLocation | LspLocation[] | null>(
-    workspaceId,
-    "texlab",
-    "textDocument/definition",
-    path,
-    {
-      textDocument: { uri: "" },
-      position: { line: line - 1, character: column - 1 },
-    },
-  );
-  const location = Array.isArray(response) ? response[0] : response;
-  if (!location) return;
-  const relativePath = location.path ?? location.uri;
-  if (relativePath && !relativePath.startsWith("file:"))
-    navigate(
-      relativePath,
-      location.range.start.line + 1,
-      location.range.start.character + 1,
-    );
+function formattedCompletionCursor(previous: string, next: string, cursor: number): number | undefined {
+  const line = previous.slice(previous.lastIndexOf("\n", cursor - 1) + 1, cursor);
+  const prefix = /\\(?:(?:begin|end)\{[A-Za-z@*_-]*|[A-Za-z@]*)$/.exec(line)?.[0];
+  if (!prefix) return undefined;
+
+  // Follow the command past indentation and line wrapping only while the source agrees.
+  let mapped = 0;
+  for (let position = 0; position < cursor; position++) {
+    if (/\s/.test(previous[position])) continue;
+    while (mapped < next.length && /\s/.test(next[mapped])) mapped++;
+    if (previous[position] !== next[mapped]) return undefined;
+    mapped++;
+  }
+  return next.endsWith(prefix, mapped) ? mapped : undefined;
 }
+
+export type EditorSearchRequest = { path: string; kind: "find" | "replace"; id: number };
 
 export function Editor({
   workspaceId,
   path,
   value,
+  formattedSaveVersion,
   onChange,
   onCompositionChange,
   onSave,
@@ -177,6 +168,7 @@ export function Editor({
   completionContextKey?: string;
   language?: Language;
   value: string;
+  formattedSaveVersion?: number;
   onChange: (text: string) => void;
   onCompositionChange?: (composing: boolean) => void;
   onSave: () => void;
@@ -187,21 +179,17 @@ export function Editor({
   documentDirty?: boolean;
   onReview?: (changes: ReviewedChange[], title: string) => void;
   onForward: (line: number, column: number) => void;
-  onDefinition: (path: string, line: number, column: number) => void;
+  onDefinition: (path: string, line: number, column: number, range?: LspRange) => void;
   onError?: (message: string) => void;
   keybindings?: Record<string, string>;
-  navigation?: {
-    path: string;
-    line: number;
-    column: number;
-    id: number;
-  } | null;
+  navigation?: SourceNavigation | null;
   insertion?: { path: string; text: string; id: number } | null;
   searchRequest?: EditorSearchRequest | null;
   onSearchRequestHandled?: (id: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const appliedFormatVersion = useRef(formattedSaveVersion);
   const valueRef = useRef(value);
   valueRef.current = value;
   const changeRef = useRef(onChange);
@@ -218,6 +206,9 @@ export function Editor({
   forwardRef.current = onForward;
   const definitionRef = useRef(onDefinition);
   definitionRef.current = onDefinition;
+  const definitions = useRef<ReturnType<typeof editorDefinitions> | null>(null);
+  const lspVersionRef = useRef(getLspVersion);
+  lspVersionRef.current = getLspVersion;
   const errorRef = useRef(onError);
   errorRef.current = onError;
   const completionRef = useRef(completionSnapshot);
@@ -239,9 +230,7 @@ export function Editor({
     forwardRef.current(row.number, position - row.from + 1);
   }
   function definitionAt(editor: EditorView, position: number) {
-    const row = editor.state.doc.lineAt(position);
-    void findDefinition(workspaceId, path, row.number, position - row.from + 1, definitionRef.current)
-      .catch((error) => errorRef.current(error instanceof Error ? error.message : String(error)));
+    void definitions.current?.open(editor, position);
   }
   function editorKeymap(bindings: Record<string, string>) {
     return keymap.of([
@@ -276,6 +265,14 @@ export function Editor({
   }
   useEffect(() => {
     if (!host.current) return;
+    const definition = editorDefinitions({
+      workspaceId, path, latex: isLatex,
+      snapshot: (includeBuffers) => completionRef.current?.(path, includeBuffers) ?? null,
+      version: () => lspVersionRef.current?.(), language: () => languageRef.current,
+      navigate: (...location) => definitionRef.current(...location),
+      report: (message) => errorRef.current(message),
+    });
+    definitions.current = definition;
     let composing = false;
     let notifyComposition = compositionRef.current;
     function setComposing(next: boolean) {
@@ -291,16 +288,23 @@ export function Editor({
         extensions: [
           EditorState.allowMultipleSelections.of(true),
           lineNumbers(),
+          sourceNavigationExtension,
           history(),
           editorAppearance,
           bracketMatching(),
           search.extension,
-          editorContextHandlers(quickFix.open),
+          definition.extension,
+          editorDefinitionTheme,
+          editorContextHandlers((request) => {
+            definition.invalidate(request.view);
+            quickFix.open(request);
+          }),
           EditorView.domEventObservers({
             compositionstart: () => setComposing(true),
             compositionend: () => setComposing(false),
           }),
           lintGutter(),
+          editorCompletionDetailsTheme,
           autocompletion({
             override: isLatex || isBib
               ? [editorCompletions(workspaceId, path, (name, include) => completionRef.current?.(name, include) ?? null, () => t(languageRef.current, "completionPartial"), () => ({
@@ -309,7 +313,7 @@ export function Editor({
                   denominator: t(languageRef.current, "completionDenominator"),
                   title: t(languageRef.current, "completionTitle"),
                   key: t(languageRef.current, "completionKey"),
-                }))]
+                }), () => languageRef.current)]
               : [],
           }),
           syntaxHighlighting(syntaxStyle),
@@ -342,6 +346,8 @@ export function Editor({
     });
     view.current = editor;
     return () => {
+      definition.cancel();
+      definitions.current = null;
       setComposing(false);
       editor.destroy();
       view.current = null;
@@ -361,10 +367,15 @@ export function Editor({
   }, [editorLabel]);
   useEffect(() => {
     const editor = view.current;
-    if (editor) closeCompletion(editor);
+    if (editor) {
+      closeCompletion(editor);
+      definitions.current?.invalidate(editor);
+    }
   }, [completionContextKey]);
   useEffect(() => {
     const editor = view.current;
+    const formatted = formattedSaveVersion !== undefined && formattedSaveVersion !== appliedFormatVersion.current;
+    appliedFormatVersion.current = formattedSaveVersion;
     if (!editor) return;
     const previous = editor.state.doc.toString();
     if (previous !== value) {
@@ -378,12 +389,25 @@ export function Editor({
         to--;
         end--;
       }
+      const changes = editor.state.changes({ from, to, insert: next.slice(from, end) });
+      let selection: EditorSelection | undefined;
+      if (formatted && completionStatus(editor.state)) {
+        const current = editor.state.selection;
+        const mapped = editor.hasFocus && current.main.empty
+          ? formattedCompletionCursor(previous, next, current.main.head)
+          : undefined;
+        if (mapped !== undefined) selection = current.map(changes).replaceRange(EditorSelection.cursor(mapped));
+        // TexLab edits use coordinates from the original document. Request fresh edits.
+        closeCompletion(editor);
+      }
       editor.dispatch({
-        changes: { from, to, insert: next.slice(from, end) },
+        changes,
+        selection,
         annotations: [programmatic.of(true), Transaction.addToHistory.of(false)],
       });
+      if (selection) startCompletion(editor);
     }
-  }, [value]);
+  }, [value, formattedSaveVersion]);
   useEffect(() => {
     const editor = view.current;
     if (!editor) return;
@@ -396,20 +420,8 @@ export function Editor({
   }, [diagnostics, value, path]);
   useEffect(() => {
     const editor = view.current;
-    if (!editor || !navigation || navigation.path !== path) return;
-    const line = editor.state.doc.line(
-      Math.max(1, Math.min(navigation.line, editor.state.doc.lines)),
-    );
-    const position = Math.min(
-      line.to,
-      line.from + Math.max(0, navigation.column - 1),
-    );
-    editor.dispatch({
-      selection: { anchor: position },
-      effects: EditorView.scrollIntoView(position, { y: "center" }),
-    });
-    editor.focus();
-  }, [navigation?.id, navigation?.path, path]);
+    if (editor) revealSourceNavigation(editor, navigation?.path === path ? navigation : null);
+  }, [navigation?.id, navigation?.path, path, workspaceId]);
   useEffect(() => {
     const editor = view.current;
     if (!editor || !searchRequest || searchRequest.path !== path) return;
@@ -439,6 +451,8 @@ export function Editor({
           quickFixes={quickFix.quickFixes}
           onFind={(editor, replace) => (replace ? openEditorReplace : openEditorFind)(editor)}
           onDefinition={isLatex || isBib ? (pos) => { if (view.current) definitionAt(view.current, pos); } : undefined}
+          onDefinitionPreview={definitions.current?.canPreview(quickFix.request.view, quickFix.request.position)
+            ? (pos) => { if (view.current) void definitions.current?.open(view.current, pos, true); } : undefined}
           onForward={isLatex ? (pos) => { if (view.current) forwardAt(view.current, pos); } : undefined}
           onDismiss={quickFix.dismiss}
           onError={onError}
