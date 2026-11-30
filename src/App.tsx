@@ -87,6 +87,8 @@ import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
 import { WorkspaceHeader, WorkspaceRail } from "./WorkspaceChrome";
 import type { EditorSearchRequest } from "./Editor";
+import { MainDocumentDialog, type MainDocumentOptions } from "./MainDocumentDialog";
+import { effectiveMainDocument } from "./mainDocumentState";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { PackageInstallDialog } from "./PackageInstallDialog";
 import { ProblemsView } from "./ProblemsView";
@@ -107,6 +109,7 @@ type Modal =
   | "delete"
   | "palette"
   | "zotero"
+  | "mainDocument"
   | "assistants"
   | "math"
   | "repairConfig"
@@ -136,6 +139,7 @@ type TabCloseRequest = {
   paths: string[];
   dirty: { path: string; editVersion: number }[];
 };
+type MainDocumentRequest = { workspaceId: string; epoch: number; target?: BuildTarget };
 function zoteroInputError(code: string): AppError {
   return { code, localizationKey: "operationFailed", retryable: true };
 }
@@ -196,6 +200,9 @@ export function App() {
   const [bottom, setBottom] = useState<Bottom>("problems");
   const [bottomOpen, setBottomOpen] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
+  const [mainDocumentRequest, setMainDocumentRequest] = useState<MainDocumentRequest | null>(null);
+  const [loadingMainDocuments, setLoadingMainDocuments] = useState(false);
+  const resolvingBuildMain = useRef<number | null>(null);
   const [recentCommands, setRecentCommands] = useState<string[]>([]);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("general");
   function openSettings(page: SettingsPage = "general") {
@@ -323,6 +330,24 @@ export function App() {
   const openingTerminal = useRef(false);
   const language = settings.language;
   const w = model.workspace;
+  const workspaceEpoch = model.getWorkspaceEpoch();
+  const mainDocument = effectiveMainDocument(w);
+  useEffect(() => {
+    if (mainDocumentRequest && mainDocumentRequest.epoch !== workspaceEpoch) {
+      setMainDocumentRequest(null);
+      setModal((current) => current === "mainDocument" ? null : current);
+    }
+  }, [mainDocumentRequest, workspaceEpoch]);
+  const showMainDocumentOptions = modal === "mainDocument" || (modal === "settings" && settingsPage === "project");
+  useEffect(() => {
+    if (!w?.workspaceId || !showMainDocumentOptions) return;
+    let current = true;
+    setLoadingMainDocuments(true);
+    void model.refreshConfig().catch(() => {}).finally(() => {
+      if (current) setLoadingMainDocuments(false);
+    });
+    return () => { current = false; setLoadingMainDocuments(false); };
+  }, [showMainDocumentOptions, workspaceEpoch, w?.workspaceId, model.refreshConfig]);
   useEffect(() => {
     setExplorerContext(null);
     setExplorerName(null);
@@ -1790,12 +1815,12 @@ export function App() {
   }
 
   async function assistantPreview() {
-    if (!w?.projectConfig.mainDocument) return;
+    if (!w || !mainDocument) return;
     try {
       const result = await api.assistantPreview(
         w.workspaceId,
         assistantKind,
-        w.projectConfig.mainDocument,
+        mainDocument,
         assistantKey,
         assistantName,
         assistantDescription,
@@ -2025,6 +2050,66 @@ export function App() {
     setBottomOpen(true);
   }
 
+  function openMainDocumentPicker(target?: BuildTarget) {
+    const model = modelRef.current;
+    const workspace = model.getWorkspace();
+    if (!workspace) return;
+    setMainDocumentRequest({ workspaceId: workspace.workspaceId, epoch: model.getWorkspaceEpoch(), target });
+    setModal("mainDocument");
+  }
+
+  function closeMainDocumentPicker() {
+    setMainDocumentRequest(null);
+    setModal((current) => current === "mainDocument" ? null : current);
+  }
+
+  async function setMainDocument(workspaceId: string, path: string | null) {
+    const model = modelRef.current;
+    const workspace = model.getWorkspace();
+    if (workspace?.workspaceId !== workspaceId) return null;
+    if (workspace.projectConfig.mainDocument === path) return workspace;
+    return model.saveProjectConfig({ ...workspace.projectConfig, mainDocument: path });
+  }
+
+  async function chooseMainDocument(request: MainDocumentRequest, path: string | null) {
+    if (modelRef.current.getWorkspaceEpoch() !== request.epoch) return;
+    const selected = await setMainDocument(request.workspaceId, path);
+    if (!selected || modelRef.current.getWorkspaceEpoch() !== request.epoch) return;
+    if (request.target && !effectiveMainDocument(selected)) {
+      throw { code: "MAIN_DOCUMENT_REQUIRED", localizationKey: "mainRequired", retryable: true };
+    }
+    closeMainDocumentPicker();
+    if (request.target) await modelRef.current.startBuild(request.target, "manual");
+  }
+
+  async function requestManualBuild(target: BuildTarget) {
+    const model = modelRef.current;
+    const before = model.getWorkspace();
+    const epoch = model.getWorkspaceEpoch();
+    if (!before || resolvingBuildMain.current === epoch) return;
+    if (before.mainDocumentResolution !== undefined || !effectiveMainDocument(before)) {
+      resolvingBuildMain.current = epoch;
+      try {
+        await model.refreshConfig();
+      } catch (error) {
+        if (model.getWorkspaceEpoch() === epoch && effectiveMainDocument(before))
+          report(displayAppError(error, language));
+      } finally {
+        if (resolvingBuildMain.current === epoch) resolvingBuildMain.current = null;
+      }
+    }
+    if (model.getWorkspaceEpoch() !== epoch) return;
+    const current = model.getWorkspace();
+    if (!effectiveMainDocument(current)) openMainDocumentPicker(target);
+    else await modelRef.current.startBuild(target, "manual");
+  }
+
+  async function saveAndBuild(target: BuildTarget) {
+    const model = modelRef.current;
+    model.setBuildSaveRequest(null);
+    await model.startBuild(target, "manual", undefined, true, () => openMainDocumentPicker(target));
+  }
+
   const action = (
     id: string, key: Key, enabled: boolean, onSelect: () => void | Promise<void>, shortcut?: string,
     palette?: { description?: Key; keywords?: readonly string[] },
@@ -2077,8 +2162,8 @@ export function App() {
     ["paletteBuild", [
       action("showPdf", "palettePdfPreview", !!w, () => showGeneratedPreview("pdf")),
       action("showHtml", "paletteHtmlPreview", !!w, () => showGeneratedPreview("html")),
-      action("buildPdf", "buildPdf", !!w, () => model.startBuild("pdf", "manual"), shortcut("buildPdf"), { keywords: ["LaTeX", "latexmk"] }),
-      action("buildHtml", "buildHtml", !!w, () => model.startBuild("html", "manual"), shortcut("buildHtml"), { keywords: ["LaTeX", "make4ht"] }),
+      action("buildPdf", "buildPdf", !!w, () => requestManualBuild("pdf"), shortcut("buildPdf"), { keywords: ["LaTeX", "latexmk"] }),
+      action("buildHtml", "buildHtml", !!w, () => requestManualBuild("html"), shortcut("buildHtml"), { keywords: ["LaTeX", "make4ht"] }),
     ]],
     ["paletteResearch", [
       action("zotero", "zotero", !!w, openZotero, undefined, { keywords: ["BibTeX", ".bib"], description: "paletteZoteroDetail" }),
@@ -2122,6 +2207,16 @@ export function App() {
     () => flattenExplorerTree(model.tree, model.expanded, language),
     [model.tree, model.expanded, language],
   );
+  const mainDocumentOptions: MainDocumentOptions = {
+    paths: w?.mainDocumentChoices ?? [...new Set([
+      ...(w?.candidates ?? []),
+      ...model.tree.filter((entry) => entry.kind === "file" && /\.(?:tex|ltx)$/i.test(entry.path)).map((entry) => entry.path),
+    ])],
+    candidates: w?.candidates,
+    detectedPath: w?.detectedMainDocument,
+    partial: w?.mainDocumentChoicesPartial,
+    loading: loadingMainDocuments,
+  };
   const openExplorerCreate = (action: "newFile" | "newFolder", target: HTMLElement) => {
     const rect = target.getBoundingClientRect();
     void explorerAction(action, null, { x: rect.left, y: rect.bottom, target });
@@ -2251,31 +2346,6 @@ export function App() {
                     </div>
                     {sidebar === "explorer" && (
                       <>
-                        <div className="project-controls">
-                          <Select
-                            label={t(language, "mainDocument")}
-                            value={w.projectConfig.mainDocument ?? ""}
-                            options={[
-                              { value: "", label: t(language, "noMain") },
-                              ...[
-                                ...new Set([
-                                  ...w.candidates,
-                                  ...model.tree
-                                    .filter((item) =>
-                                      /\.(tex|ltx)$/i.test(item.path),
-                                    )
-                                    .map((item) => item.path),
-                                ]),
-                              ].map((path) => ({ value: path, label: path })),
-                            ]}
-                            onChange={(path) =>
-                              void model.updateConfig({
-                                ...w.projectConfig,
-                                mainDocument: path || null,
-                              })
-                            }
-                          />
-                        </div>
                         <FileTree
                           entries={visibleTree}
                           expanded={model.expanded}
@@ -2484,9 +2554,7 @@ export function App() {
                       void inverse(path, line, column)
                     }
                     onTargetSelect={selectPreviewTarget}
-                    onBuild={(target) =>
-                      void model.startBuild(target, "manual")
-                    }
+                    onBuild={(target) => void requestManualBuild(target)}
                     onCancelBuild={(target) => void model.cancelBuild(target)}
                     onError={report}
                   />
@@ -2618,8 +2686,14 @@ export function App() {
         {w && (
             <footer className="statusbar">
               <span className="statusbar-project" title={w.rootName}>{w.rootName}</span>
-              <Button kind="quiet" onClick={() => showSidebar("explorer")}>
-                {w.projectConfig.mainDocument ?? t(language, "noMain")}
+              <Button
+                kind="quiet"
+                className="statusbar-main-document"
+                title={mainDocument ? t(language, "mainDocumentChoose") + " · " + mainDocument : t(language, "mainDocumentChoose")}
+                aria-haspopup="dialog"
+                onClick={() => openMainDocumentPicker()}
+              >
+                <span>{mainDocument ?? t(language, "noMain")}</span>
               </Button>
               <Button kind="quiet" onClick={() => openSettings("project")}>
                 {w.projectConfig.pdfProfile.kind === "latexmk"
@@ -2673,9 +2747,11 @@ export function App() {
         {modal === "settings" && (
           <SettingsView
             initialPage={settingsPage}
+            onPageChange={setSettingsPage}
             settings={settings}
             theme={theme}
             projectConfig={w?.projectConfig}
+            mainDocumentOptions={mainDocumentOptions}
             pdfEngineResolution={pdfEngineResolution}
             workspaceId={w?.workspaceId}
             updateInfo={updateInfo}
@@ -2686,7 +2762,18 @@ export function App() {
             onClose={() => setModal(null)}
             onSettings={setPreference}
             onProjectConfig={model.updateConfig}
+            onMainDocumentChange={async (path) => { if (w) await setMainDocument(w.workspaceId, path); }}
             onTheme={(candidate) => void activateTheme(candidate)}
+          />
+        )}
+        {modal === "mainDocument" && w && mainDocumentRequest?.epoch === workspaceEpoch && (
+          <MainDocumentDialog
+            language={language}
+            value={w.projectConfig.mainDocument}
+            options={mainDocumentOptions}
+            build={!!mainDocumentRequest.target}
+            onClose={closeMainDocumentPicker}
+            onChoose={(path) => chooseMainDocument(mainDocumentRequest, path)}
           />
         )}
         {modal === "newProject" && (
@@ -2788,7 +2875,7 @@ export function App() {
             actions={
               <Button
                 kind="primary"
-                disabled={!w?.projectConfig.mainDocument}
+                disabled={!mainDocument}
                 onClick={() => void assistantPreview()}
               >
                 {t(language, "previewChanges")}
@@ -3135,11 +3222,7 @@ export function App() {
                 </Button>
                 <Button
                   kind="primary"
-                  onClick={() => {
-                    const target = model.buildSaveRequest!;
-                    model.setBuildSaveRequest(null);
-                    void model.startBuild(target, "manual", undefined, true);
-                  }}
+                  onClick={() => { if (model.buildSaveRequest) void saveAndBuild(model.buildSaveRequest); }}
                 >
                   {t(language, "saveAndBuild")}
                 </Button>

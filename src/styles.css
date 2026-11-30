@@ -324,10 +324,6 @@ h3 {
 .section-header > div {
   display: flex;
 }
-.project-controls {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
 .tree-scroll {
   overflow: auto;
   flex: 1;
@@ -829,6 +825,15 @@ h3 {
 .statusbar-project {
   min-inline-size: 0;
   max-inline-size: min(30%, 18rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statusbar-main-document {
+  min-inline-size: 0;
+  max-inline-size: min(34%, 22rem);
+}
+.statusbar-main-document > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

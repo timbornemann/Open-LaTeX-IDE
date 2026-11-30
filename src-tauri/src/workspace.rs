@@ -1,4 +1,5 @@
 use crate::error::{AppError, AppResult};
+use crate::main_document::MainDocumentDiscovery;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -14,6 +15,13 @@ use std::{
 pub const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
 const COPY_STAGING_PREFIX: &str = ".oli-tmp-copy-";
 type TreeCache = HashMap<PathBuf, (u64, Arc<Vec<TreeEntry>>)>;
+
+#[derive(Debug)]
+struct MainDocumentCache {
+    revision: u64,
+    output: Option<String>,
+    discovery: Arc<MainDocumentDiscovery>,
+}
 
 enum MoveRename {
     Ordinary,
@@ -59,6 +67,7 @@ pub struct Workspace {
     revision: AtomicU64,
     write_lock: Mutex<()>,
     tree_cache: Mutex<TreeCache>,
+    main_documents: Mutex<Option<MainDocumentCache>>,
 }
 
 impl Workspace {
@@ -70,6 +79,29 @@ impl Workspace {
     }
     pub fn external_changed(&self) -> u64 {
         self.changed()
+    }
+
+    pub(crate) fn main_documents(&self, output: Option<&str>) -> Arc<MainDocumentDiscovery> {
+        let revision = self.revision();
+        if let Ok(cache) = self.main_documents.lock() {
+            if let Some(cached) = cache
+                .as_ref()
+                .filter(|cached| cached.revision == revision && cached.output.as_deref() == output)
+            {
+                return cached.discovery.clone();
+            }
+        }
+        let discovery = Arc::new(MainDocumentDiscovery::scan(self, output));
+        if let Ok(mut cache) = self.main_documents.lock() {
+            if self.revision() == revision {
+                *cache = Some(MainDocumentCache {
+                    revision,
+                    output: output.map(str::to_owned),
+                    discovery: discovery.clone(),
+                });
+            }
+        }
+        discovery
     }
 
     pub fn resolve(&self, relative: &str) -> AppResult<PathBuf> {
@@ -816,6 +848,7 @@ impl Workspaces {
                     revision: AtomicU64::new(0),
                     write_lock: Mutex::new(()),
                     tree_cache: Mutex::new(HashMap::new()),
+                    main_documents: Mutex::new(None),
                 })
             })
             .clone())

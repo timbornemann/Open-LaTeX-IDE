@@ -2,6 +2,8 @@ import { asAppError } from "./bridge";
 import { t, type Key, type Language } from "./i18n";
 
 const codeMessages: Record<string, Key> = {
+  MAIN_DOCUMENT_REQUIRED: "mainRequired",
+  MAIN_DOCUMENT_INVALID: "mainDocumentInvalid",
   ZOTERO_UNAVAILABLE: "zoteroUnavailableDetail",
   ZOTERO_API_DISABLED: "zoteroApiDisabled",
   ZOTERO_INVALID_RESPONSE: "zoteroUnavailableDetail",

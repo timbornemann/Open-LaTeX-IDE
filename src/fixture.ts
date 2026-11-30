@@ -1,5 +1,5 @@
 /* Development-only browser fixture. Never used by a packaged Tauri build. */
-import type { ProjectConfig, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
+import type { MainDocumentResolution, ProjectConfig, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
 import { graphite, type Theme } from "./theme";
 import { usesAutomaticPdfEngine } from "./pdfEngine";
 import { containsEntry, parentDirectory } from "./explorerPaths";
@@ -113,6 +113,40 @@ let settings: UserSettings = {
   workspaceSessions: {},
 };
 let revision = 1;
+const isLaTeXSource = (path: string) => /\.(?:tex|ltx)$/i.test(path);
+function projectSnapshot() {
+  const config = workspace.projectConfig;
+  const mainDocumentChoices = Object.keys(files)
+    .filter((path) => isLaTeXSource(path) && (!config.outputDirectory || !containsEntry(config.outputDirectory, path)))
+    .sort();
+  const candidates = mainDocumentChoices.filter((path) =>
+    /(?:^|[^\\])\\documentclass\s*(?:\[|\{)/.test(files[path].replace(/(?<!\\)%[^\r\n]*/g, "")),
+  );
+  const conventional = candidates.filter((path) => /^main\.(?:tex|ltx)$/i.test(path));
+  const detectedMainDocument = candidates.length === 1 ? candidates[0] : conventional.length === 1 ? conventional[0] : null;
+  const configured = config.mainDocument;
+  let mainDocumentResolution: MainDocumentResolution | null = null;
+  if (configured) {
+    if (Object.hasOwn(files, configured)) mainDocumentResolution = { path: configured, source: "project" };
+  } else if (detectedMainDocument) {
+    mainDocumentResolution = { path: detectedMainDocument, source: "detected" };
+  }
+  const profile = config.pdfProfile;
+  const pdfEngineResolution: Workspace["pdfEngineResolution"] = profile.kind === "latexmk"
+    ? { engine: profile.engine, source: usesAutomaticPdfEngine(config) ? "default" : "project" }
+    : null;
+  return {
+    workspaceRevision: revision,
+    projectConfig: config,
+    pdfEngineResolution,
+    mainDocumentResolution,
+    detectedMainDocument,
+    mainDocumentChoices,
+    mainDocumentChoicesPartial: false,
+    candidates,
+  };
+}
+const workspaceSnapshot = (): Workspace => ({ ...workspace, ...projectSnapshot() });
 const fixtureTheme: Theme = {
   ...structuredClone(graphite),
   id: "fixture.blue",
@@ -159,19 +193,15 @@ export async function fixtureCall<T>(
     }
     case "pick_workspace":
     case "current_workspace":
-      result = workspace;
-      break;
     case "restore_last_workspace":
-      result = workspace;
+    case "complete_workspace_open":
+      result = workspaceSnapshot();
       break;
     case "list_recent_workspaces":
       result = { workspaces: [{ path: workspace.rootPath, rootName: workspace.rootName }] };
       break;
     case "prepare_workspace_open":
       result = { token: "fixture-open", target: { rootName: workspace.rootName, rootPath: workspace.rootPath, requestedFile: null }, replacesCurrent: false, currentWorkspaceId: workspace.workspaceId, focusedElsewhere: false, windowLabel: null };
-      break;
-    case "complete_workspace_open":
-      result = workspace;
       break;
     case "cancel_workspace_open":
       result = { canceled: true };
@@ -370,28 +400,17 @@ export async function fixtureCall<T>(
       result = { cleared: true };
       break;
     case "set_project_config": {
-      workspace.projectConfig = r.config as ProjectConfig;
-      const profile = workspace.projectConfig.pdfProfile;
-      workspace.pdfEngineResolution = profile.kind === "latexmk"
-        ? {
-            engine: profile.engine,
-            source: usesAutomaticPdfEngine(workspace.projectConfig) ? "default" : "project",
-          }
-        : null;
+      const next = r.config as ProjectConfig;
+      const path = next.mainDocument;
+      if (path && path !== workspace.projectConfig.mainDocument && (!isLaTeXSource(path) || !Object.hasOwn(files, path)))
+        fail("MAIN_DOCUMENT_INVALID", path);
+      workspace.projectConfig = next;
       revision++;
-      result = {
-        workspaceRevision: revision,
-        projectConfig: workspace.projectConfig,
-        pdfEngineResolution: workspace.pdfEngineResolution,
-      };
+      result = projectSnapshot();
       break;
     }
     case "get_project_config":
-      result = {
-        workspaceRevision: revision,
-        projectConfig: workspace.projectConfig,
-        pdfEngineResolution: workspace.pdfEngineResolution,
-      };
+      result = projectSnapshot();
       break;
     case "get_artifact":
       result = null;

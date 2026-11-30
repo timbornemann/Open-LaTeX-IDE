@@ -77,10 +77,21 @@ export type ProjectConfig = {
   }[];
   outputDirectory: string | null;
 };
-type ProjectConfigSnapshot = {
+export type MainDocumentResolution = {
+  path: string;
+  source: "project" | "detected";
+};
+type MainDocumentDiscovery = {
+  mainDocumentResolution?: MainDocumentResolution | null;
+  detectedMainDocument?: string | null;
+  mainDocumentChoices?: string[];
+  mainDocumentChoicesPartial?: boolean;
+};
+type ProjectConfigSnapshot = MainDocumentDiscovery & {
   workspaceRevision: number;
   projectConfig: ProjectConfig;
   pdfEngineResolution?: PdfEngineResolution | null;
+  candidates?: string[];
 };
 export type LayoutSettings = {
   sidebarWidth: number;
@@ -165,7 +176,7 @@ export const defaultSettings: UserSettings = {
   keybindings: {},
   workspaceSessions: {},
 };
-export type Workspace = {
+export type Workspace = MainDocumentDiscovery & {
   workspaceId: string;
   rootName: string;
   rootPath: string;

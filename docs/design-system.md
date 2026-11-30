@@ -87,7 +87,7 @@ The left rail places the sidebar toggle above Explorer, Search, and Outline. The
 
 The command palette groups available actions by task and shows recently run actions in the current window. Search matches command names, categories, supported keywords, and shortcuts. The filter accepts multiple words and spelling without diacritics. The active result remains in view during keyboard navigation. Keep the real shortcut on each result and visibly distinguish unavailable results from actionable commands.
 
-The status bar shows only actionable state: main document, TeX engine, build progress/result, SyncTeX availability, cursor position, and document language. Errors link to the Problems panel. The terminal never opens automatically.
+The status bar shows only actionable state: main document, TeX engine, build progress/result, SyncTeX availability, cursor position, and document language. The main-document control displays the effective source path or an invitation to choose one. Both states open the same chooser used before a manual build without a main document. The Project settings page uses the same field and shows the automatic result. Errors link to the Problems panel. The terminal never opens automatically.
 
 The status bar shows the effective PDF engine and opens the Project settings page. That page offers automatic selection from the main document and explicit built-in choices.
 

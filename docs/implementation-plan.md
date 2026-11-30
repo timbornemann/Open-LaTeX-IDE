@@ -28,7 +28,7 @@ Project opening in this stage also includes the guarded File menu flow and perso
 
 ## Stage 3 — TeX builds and previews
 
-Resolve the saved main document's PDF engine hint for automatic profiles. Show distinct and complete build findings in Problems with position, source, filters, sorting, and copy actions. Present PDF.js pages as a continuous vertical stack, render page content near the viewport, and keep the current page and SyncTeX navigation in step with scrolling.
+Resolve the main document from an explicit project choice or the bounded saved-source scan. A missing main document opens the chooser before a manual build. Use the effective main document's saved PDF engine hint for automatic profiles. Show distinct and complete build findings in Problems with position, source, filters, sorting, and copy actions. Present PDF.js pages as a continuous vertical stack, render page content near the viewport, and keep the current page and SyncTeX navigation in step with scrolling.
 
 **Deliver:** MiKTeX and TeX Live/TinyTeX detection and override, built-in latexmk profiles, custom-profile trust, package policy adapters, serialized/cancelable builds, logs and diagnostics, PDF.js viewer, SyncTeX forward/inverse navigation, make4ht HTML output, and isolated HTML preview. Add artifact retention and PDF export/print.
 

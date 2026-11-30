@@ -4,6 +4,7 @@ import { api, type DictionaryLanguage, type PdfEngine, type PdfEngineResolution,
 import { displayAppError } from "./errorMessages";
 import { t, type Key } from "./i18n";
 import { defaultKeybindings, shortcutFromEvent, type KeybindingAction } from "./keybindings";
+import { MainDocumentField, type MainDocumentOptions } from "./MainDocumentDialog";
 import { pdfEngineLabels, usesAutomaticPdfEngine } from "./pdfEngine";
 import { ProfileSettings } from "./ProfileSettings";
 import type { Theme } from "./theme";
@@ -45,6 +46,7 @@ export function SettingsView({
   settings,
   theme,
   projectConfig,
+  mainDocumentOptions,
   pdfEngineResolution,
   workspaceId,
   updateInfo,
@@ -55,12 +57,15 @@ export function SettingsView({
   onClose,
   onSettings,
   onProjectConfig,
+  onMainDocumentChange,
+  onPageChange,
   onTheme,
 }: {
   initialPage?: SettingsPage;
   settings: UserSettings;
   theme: Theme;
   projectConfig?: ProjectConfig;
+  mainDocumentOptions?: MainDocumentOptions;
   pdfEngineResolution?: PdfEngineResolution | null;
   workspaceId?: string;
   updateInfo: { available: boolean; version?: string; notes?: string } | null;
@@ -71,6 +76,8 @@ export function SettingsView({
   onClose: () => void;
   onSettings: (next: UserSettings) => Promise<void>;
   onProjectConfig: (next: ProjectConfig) => Promise<void>;
+  onMainDocumentChange?: (path: string | null) => Promise<void>;
+  onPageChange?: (page: SettingsPage) => void;
   onTheme: (theme: Theme) => void;
 }) {
   const language = settings.language;
@@ -88,6 +95,7 @@ export function SettingsView({
   const [dictionaryLanguage, setDictionaryLanguage] = useState<DictionaryLanguage>("en-US");
   const [dictionaryWord, setDictionaryWord] = useState("");
   const [texAvailable, setTexAvailable] = useState<boolean | null>(null);
+  const [savingMainDocument, setSavingMainDocument] = useState(false);
 
   useEffect(() => setIdleMs(String(settings.previewIdleMs)), [settings.previewIdleMs]);
   useEffect(() => setIntervalSeconds(String(settings.previewIntervalSeconds)), [settings.previewIntervalSeconds]);
@@ -158,6 +166,20 @@ export function SettingsView({
       showFeedback("project", text("settingsTrustRevoked"), "success");
     } catch (error) {
       showFeedback("project", displayAppError(error, language, "operationFailed"));
+    }
+  }
+
+  async function changeMainDocument(mainDocument: string | null) {
+    if (!projectConfig || mainDocument === projectConfig.mainDocument || savingMainDocument) return;
+    clearFeedback("project");
+    setSavingMainDocument(true);
+    try {
+      if (onMainDocumentChange) await onMainDocumentChange(mainDocument);
+      else await onProjectConfig({ ...projectConfig, mainDocument });
+    } catch (error) {
+      showFeedback("project", displayAppError(error, language));
+    } finally {
+      setSavingMainDocument(false);
     }
   }
 
@@ -308,6 +330,13 @@ export function SettingsView({
       <>
         <SettingsGroup title={text("settingsDocument")}>
           <div className="settings-grid">
+            <MainDocumentField
+              language={language}
+              value={projectConfig.mainDocument}
+              options={mainDocumentOptions ?? { paths: [] }}
+              disabled={savingMainDocument}
+              onChange={(path) => void changeMainDocument(path)}
+            />
             <Select<"auto" | "custom" | PdfEngine>
               label={text("engine")}
               value={projectConfig.pdfProfile.kind === "custom" ? "custom"
@@ -352,6 +381,7 @@ export function SettingsView({
               onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
             />
           </div>
+          {mainDocumentOptions?.partial && <Notice>{text("mainDocumentChoicesPartial")}</Notice>}
         </SettingsGroup>
         <details className="settings-disclosure">
           <summary>{text("customProfiles")}</summary>
@@ -482,7 +512,7 @@ export function SettingsView({
         <Tabs
           items={sections.map(({ id, label, icon: Icon }) => ({ id, label: text(label), icon: <Icon size={16} /> }))}
           selected={page}
-          onSelect={setPage}
+          onSelect={(next) => { setPage(next); onPageChange?.(next); }}
           idPrefix={idPrefix}
           orientation="vertical"
           label={text("settingsSections")}

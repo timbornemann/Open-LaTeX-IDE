@@ -1,6 +1,7 @@
 mod config;
 mod error;
 mod export;
+mod main_document;
 mod workspace;
 mod zotero_import;
 
@@ -399,6 +400,10 @@ struct WorkspaceInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pdf_engine_resolution: Option<config::PdfEngineResolution>,
     project_config_error: Option<Value>,
+    main_document_resolution: Option<main_document::MainDocumentResolution>,
+    detected_main_document: Option<String>,
+    main_document_choices: Vec<String>,
+    main_document_choices_partial: bool,
     candidates: Vec<String>,
     focused_elsewhere: bool,
     window_label: String,
@@ -419,6 +424,7 @@ fn info(
     focused_elsewhere: bool,
     window_label: &str,
 ) -> AppResult<WorkspaceInfo> {
+    let workspace_revision = ws.revision();
     let (project_config, project_config_error) = match config::get_project(ws) {
         Ok(config) => (config, None),
         Err(error) if error.code == "CONFIG_INVALID" => (
@@ -427,8 +433,13 @@ fn info(
         ),
         Err(error) => return Err(error),
     };
-    let mut candidates = Vec::new();
-    scan_roots(&ws.root, &ws.root, &mut candidates, 0);
+    let discovery = ws.main_documents(project_config.output_directory.as_deref());
+    let detected = discovery.detected();
+    let main_document_resolution = if project_config_error.is_none() {
+        main_document::resolve(ws, project_config.main_document.as_deref(), detected)
+    } else {
+        None
+    };
     Ok(WorkspaceInfo {
         workspace_id: ws.id.clone(),
         root_name: ws
@@ -438,11 +449,20 @@ fn info(
             .to_string_lossy()
             .into_owned(),
         root_path: ws.root.to_string_lossy().into_owned(),
-        workspace_revision: ws.revision(),
-        pdf_engine_resolution: project_config.resolve_pdf_engine(ws),
+        workspace_revision,
+        pdf_engine_resolution: project_config.resolve_pdf_engine(
+            ws,
+            main_document_resolution
+                .as_ref()
+                .map(|main| main.path.as_str()),
+        ),
         project_config,
         project_config_error,
-        candidates,
+        main_document_resolution,
+        detected_main_document: detected.map(str::to_owned),
+        main_document_choices: discovery.choices.clone(),
+        main_document_choices_partial: discovery.partial,
+        candidates: discovery.candidates.clone(),
         focused_elsewhere,
         window_label: window_label.into(),
         requested_file: None,
@@ -450,42 +470,18 @@ fn info(
     })
 }
 
-fn scan_roots(root: &Path, dir: &Path, candidates: &mut Vec<String>, depth: usize) {
-    if depth > 8 || candidates.len() > 200 {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_name() == ".open-latex-ide" || path.is_symlink() {
-            continue;
-        }
-        if path.is_dir() {
-            scan_roots(root, &path, candidates, depth + 1);
-        } else if matches!(
-            path.extension().and_then(|s| s.to_str()),
-            Some("tex" | "ltx")
-        ) && fs::File::open(&path)
-            .ok()
-            .and_then(|file| {
-                use std::io::Read;
-                let mut bytes = Vec::new();
-                file.take(64 * 1024).read_to_end(&mut bytes).ok()?;
-                Some(bytes)
-            })
-            .is_some_and(|bytes| {
-                bytes
-                    .windows(b"\\documentclass".len())
-                    .any(|w| w == b"\\documentclass")
-            })
-        {
-            if let Ok(relative) = path.strip_prefix(root) {
-                candidates.push(relative.to_string_lossy().replace('\\', "/"));
-            }
-        }
-    }
+fn resolve_project_main_document(
+    ws: &workspace::Workspace,
+    project: &config::ProjectConfig,
+) -> Option<main_document::MainDocumentResolution> {
+    let configured = project.main_document.as_deref();
+    let discovery = configured
+        .is_none()
+        .then(|| ws.main_documents(project.output_directory.as_deref()));
+    let detected = discovery
+        .as_ref()
+        .and_then(|discovery| discovery.detected());
+    main_document::resolve(ws, configured, detected)
 }
 
 #[derive(Default)]
@@ -1484,7 +1480,7 @@ fn resolve_pdf_build_engine(
         ));
     }
     project
-        .resolve_pdf_engine(ws)
+        .resolve_pdf_engine(ws, project.main_document.as_deref())
         .ok_or_else(|| AppError::new("BUILD_FAILED", "PDF engine not configured"))
 }
 
@@ -1500,7 +1496,13 @@ fn service_build_request(
     if !["idle", "save", "interval", "manual"].contains(&wire.reason.as_str()) {
         return Err(AppError::new("BUILD_FAILED", "invalid build reason"));
     }
-    let project = config::get_project(ws)?;
+    let mut project = config::get_project(ws)?;
+    let main = resolve_project_main_document(ws, &project)
+        .ok_or_else(|| AppError::new("STALE_BUILD", "The main document is no longer available"))?;
+    if main.path != wire.main_document {
+        return Err(AppError::new("STALE_BUILD", "The main document changed"));
+    }
+    project.main_document = Some(main.path);
     let target = match wire.target.as_str() {
         "pdf" => latex_services::BuildTarget::Pdf,
         "html" => latex_services::BuildTarget::Html,
@@ -3027,7 +3029,7 @@ async fn project_completion_symbols(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let main = config::get_project(&task_ws)
             .ok()
-            .and_then(|config| config.main_document);
+            .and_then(|config| resolve_project_main_document(&task_ws, &config));
         let mut index = index.try_lock().map_err(|_| {
             AppError::new(
                 "COMPLETION_BUSY",
@@ -3037,7 +3039,7 @@ async fn project_completion_symbols(
         index
             .scan_excluding(
                 &task_ws.root,
-                main.as_deref(),
+                main.as_ref().map(|main| main.path.as_str()),
                 &request.active_path,
                 &request.buffers,
                 &request.excluded_paths,
@@ -4995,14 +4997,19 @@ async fn preview_move(
 }
 
 #[tauri::command]
-fn get_project_config(
+async fn get_project_config(
     request: WorkspaceRequest,
     window: WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let project_config = config::get_project(&ws)?;
-    Ok(project_config_payload(&ws, ws.revision(), project_config))
+    tauri::async_runtime::spawn_blocking(move || {
+        let revision = ws.revision();
+        let project_config = config::get_project(&ws)?;
+        Ok(project_config_payload(&ws, revision, project_config))
+    })
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))?
 }
 
 fn project_config_payload(
@@ -5010,9 +5017,21 @@ fn project_config_payload(
     revision: u64,
     project_config: config::ProjectConfig,
 ) -> Value {
-    let resolution = project_config.resolve_pdf_engine(ws);
+    let discovery = ws.main_documents(project_config.output_directory.as_deref());
+    let detected = discovery.detected();
+    let main = main_document::resolve(ws, project_config.main_document.as_deref(), detected);
+    let resolution =
+        project_config.resolve_pdf_engine(ws, main.as_ref().map(|main| main.path.as_str()));
     with_pdf_engine_resolution(
-        json!({"workspaceRevision":revision,"projectConfig":project_config}),
+        json!({
+            "workspaceRevision":revision,
+            "projectConfig":project_config,
+            "mainDocumentResolution":main,
+            "detectedMainDocument":detected,
+            "mainDocumentChoices":discovery.choices,
+            "mainDocumentChoicesPartial":discovery.partial,
+            "candidates":discovery.candidates,
+        }),
         resolution,
     )
 }
@@ -5094,6 +5113,13 @@ fn set_project_config(
     let ws = owned(&state, &window, &request.workspace_id)?;
     let mut prepared = request.config.clone();
     if let Ok(previous) = config::get_project(&ws) {
+        if let Some(path) = prepared
+            .main_document
+            .as_deref()
+            .filter(|path| Some(*path) != previous.main_document.as_deref())
+        {
+            main_document::validate_selection(&ws, path)?;
+        }
         for (key, value) in previous.extra {
             prepared.extra.entry(key).or_insert(value);
         }
@@ -6472,16 +6498,17 @@ mod host_tests {
     fn performance_fixture_root_scan() {
         let path = std::env::var_os("OPEN_LATEX_PERFORMANCE_ROOT")
             .expect("set OPEN_LATEX_PERFORMANCE_ROOT to the generated 5,000-file fixture");
-        let path = std::path::PathBuf::from(path).canonicalize().unwrap();
+        let ws = super::Workspaces::default()
+            .open(&std::path::PathBuf::from(path))
+            .unwrap();
         let started = std::time::Instant::now();
-        let mut candidates = Vec::new();
-        super::scan_roots(&path, &path, &mut candidates, 0);
+        let discovery = ws.main_documents(None);
         eprintln!(
             "root scan candidates={} elapsed_ms={}",
-            candidates.len(),
+            discovery.candidates.len(),
             started.elapsed().as_millis()
         );
-        assert!(candidates.iter().any(|candidate| candidate == "main.tex"));
+        assert_eq!(discovery.detected(), Some("main.tex"));
     }
     #[test]
     #[ignore = "explicit local 5,000-file fixture; not a 16-GB reference-machine gate"]
@@ -6851,7 +6878,11 @@ mod host_tests {
             serde_json::from_value(fixture["workspace"]["projectConfig"].clone()).unwrap();
         assert_eq!(project.main_document.as_deref(), Some("main.tex"));
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("main.tex"), "% !TeX program = lualatex\n").unwrap();
+        std::fs::write(
+            root.path().join("main.tex"),
+            "% !TeX program = lualatex\n\\documentclass{article}\n",
+        )
+        .unwrap();
         let ws = super::workspace::Workspaces::default()
             .open(root.path())
             .unwrap();
@@ -6899,6 +6930,76 @@ mod host_tests {
         assert_eq!(
             wire["externalLocation"],
             serde_json::json!({"path": path, "line": 100})
+        );
+    }
+
+    #[test]
+    fn detected_main_document_updates_workspace_and_config_snapshots_without_writing() {
+        use super::{config, info, project_config_payload, workspace::Workspaces};
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("sections")).unwrap();
+        std::fs::write(
+            root.path().join("paper.tex"),
+            "% !TeX program = lualatex\n\\documentclass{article}\n",
+        )
+        .unwrap();
+        std::fs::write(root.path().join("sections/intro.tex"), "\\section{Intro}").unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        let opened = serde_json::to_value(info(&ws, false, "main").unwrap()).unwrap();
+        let snapshot =
+            project_config_payload(&ws, ws.revision(), config::get_project(&ws).unwrap());
+        for payload in [&opened, &snapshot] {
+            assert!(payload["projectConfig"]["mainDocument"].is_null());
+            assert_eq!(payload["detectedMainDocument"], "paper.tex");
+            assert_eq!(
+                payload["mainDocumentResolution"],
+                serde_json::json!({
+                    "path": "paper.tex", "source": "detected"
+                })
+            );
+            assert_eq!(payload["pdfEngineResolution"]["engine"], "lualatex");
+            assert_eq!(
+                payload["mainDocumentChoices"],
+                serde_json::json!(["paper.tex", "sections/intro.tex"])
+            );
+        }
+        assert!(!root.path().join(".open-latex-ide").exists());
+
+        std::fs::write(root.path().join("second.tex"), "\\documentclass{report}").unwrap();
+        let revision = ws.external_changed();
+        let snapshot = project_config_payload(&ws, revision, config::get_project(&ws).unwrap());
+        assert!(snapshot["mainDocumentResolution"].is_null());
+        assert_eq!(
+            snapshot["candidates"],
+            serde_json::json!(["paper.tex", "second.tex"])
+        );
+
+        let project = config::set_project(
+            &ws,
+            config::ProjectConfig {
+                main_document: Some("sections/intro.tex".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let snapshot = project_config_payload(&ws, ws.external_changed(), project);
+        assert_eq!(
+            snapshot["mainDocumentResolution"],
+            serde_json::json!({
+                "path": "sections/intro.tex", "source": "project"
+            })
+        );
+
+        std::fs::remove_file(root.path().join("sections/intro.tex")).unwrap();
+        let snapshot = project_config_payload(
+            &ws,
+            ws.external_changed(),
+            config::get_project(&ws).unwrap(),
+        );
+        assert!(snapshot["mainDocumentResolution"].is_null());
+        assert_eq!(
+            snapshot["projectConfig"]["mainDocument"],
+            "sections/intro.tex"
         );
     }
 

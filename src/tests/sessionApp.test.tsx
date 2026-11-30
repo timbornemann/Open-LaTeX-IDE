@@ -202,9 +202,15 @@ describe("App settings navigation", () => {
 
 describe("App project session flow", () => {
   it("shows the detected PDF engine and keeps an explicit pdfLaTeX override", async () => {
+    const pdfEngineResolution = { engine: "lualatex", source: "directive" } as const;
     vi.mocked(api.currentWorkspace).mockResolvedValue({
       ...first,
-      pdfEngineResolution: { engine: "lualatex", source: "directive" },
+      pdfEngineResolution,
+    });
+    vi.spyOn(api, "getProjectConfig").mockResolvedValue({
+      projectConfig: first.projectConfig,
+      workspaceRevision: first.workspaceRevision,
+      pdfEngineResolution,
     });
     const configure = vi.spyOn(api, "setProjectConfig").mockImplementation(async (_, config) => ({
       workspaceRevision: 2,

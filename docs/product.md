@@ -11,7 +11,7 @@ The app manages **one folder per window**. Different projects can have separate 
 ### Start and navigate
 
 - Create an empty project or use bundled, institution-neutral article, report, and thesis templates.
-- Open an existing folder without restructuring it. Detect files with `\documentclass` as possible main documents, then let the user choose and remember one.
+- Open an existing folder without restructuring it. With no explicit main document, detect a saved LaTeX root from its `\documentclass` declaration. Use the sole recognized root or an unambiguous root-level `main.tex` or `main.ltx`. Leave other ambiguous or incomplete scans unresolved. The user can choose a project source in Settings or from the status bar.
 - On launch, restore the last used project by default unless a project folder was explicitly passed as `--open <folder>`. A personal setting can disable automatic restoration. If the saved restoration target is missing or inaccessible, show the welcome state with an actionable explanation.
 - Use the application-themed **File/Datei** menu for creating and opening files or projects, recent projects, saving, closing, and settings. Opening another folder in the current window switches projects after pending work is saved or preserved; **Open project folder in new window** explicitly creates another project window. Opening a file outside the current folder switches to its immediate parent folder. Opening a folder that already has a window focuses that window.
 - Show project files in a virtualized tree with distinct file, closed-folder, and open-folder icons. Keep existing rows in view while a folder loads. Provide context actions for opening, creating, renaming, moving, copying, duplicating, revealing, and deleting entries, plus copying their paths. Edit `.tex`, `.ltx`, `.sty`, `.cls`, `.bib`, and other text files with an appropriate language mode or plain-text fallback, and preview common images and PDFs. Confirm destructive operations and review any proposed reference edits.
@@ -34,6 +34,7 @@ The app manages **one folder per window**. Different projects can have separate 
 ### Build and preview
 
 - Detect MiKTeX and TeX Live, including TinyTeX, and allow an explicit tool path. Show an actionable setup state if no distribution is found.
+- If a manual PDF or HTML build has no effective main document, ask the user to choose one before continuing that build. Cancel leaves the build queue and project choice alone.
 - Use `latexmk` profiles for pdfLaTeX, XeLaTeX, and LuaLaTeX, with BibTeX/Biber as required by the document. Offer compatible project `.latexmkrc` settings only after content-bound project trust, and make conflicting options visible.
 - In automatic PDF mode, use the supported `% !TeX program = …` directive in the saved main document. Show the resulting engine in the IDE. A manual engine selection or custom profile takes precedence.
 - Allow custom build profiles with an executable, argument list, working directory, environment entries, and declared output path. Ask for project trust before executing project-defined commands, executable `.latexmkrc`/make4ht recipe files, or shell escape.

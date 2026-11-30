@@ -161,7 +161,11 @@ impl ProjectConfig {
         parse_pdf_engine(self.pdf_profile.get("engine")?.as_str()?)
     }
 
-    pub fn resolve_pdf_engine(&self, ws: &Workspace) -> Option<PdfEngineResolution> {
+    pub fn resolve_pdf_engine(
+        &self,
+        ws: &Workspace,
+        main_document: Option<&str>,
+    ) -> Option<PdfEngineResolution> {
         let engine = self.configured_pdf_engine()?;
         let automatic = match self.pdf_engine_mode {
             Some(PdfEngineMode::Auto) => true,
@@ -175,11 +179,7 @@ impl ProjectConfig {
                 source: PdfEngineSource::Project,
             });
         }
-        if let Some(engine) = self
-            .main_document
-            .as_deref()
-            .and_then(|path| read_tex_program_directive(ws, path))
-        {
+        if let Some(engine) = main_document.and_then(|path| read_tex_program_directive(ws, path)) {
             return Some(PdfEngineResolution {
                 engine,
                 source: PdfEngineSource::Directive,
@@ -1143,7 +1143,7 @@ mod tests {
         let loaded = get_project(&ws).unwrap();
         assert_eq!(loaded.pdf_engine_mode, None);
         assert_eq!(
-            loaded.resolve_pdf_engine(&ws),
+            loaded.resolve_pdf_engine(&ws, loaded.main_document.as_deref()),
             Some(PdfEngineResolution {
                 engine: PdfEngine::Lualatex,
                 source: PdfEngineSource::Directive
@@ -1153,7 +1153,7 @@ mod tests {
 
         project.pdf_profile["engine"] = serde_json::json!("xelatex");
         assert_eq!(
-            project.resolve_pdf_engine(&ws),
+            project.resolve_pdf_engine(&ws, project.main_document.as_deref()),
             Some(PdfEngineResolution {
                 engine: PdfEngine::Xelatex,
                 source: PdfEngineSource::Project
@@ -1162,7 +1162,7 @@ mod tests {
         project.pdf_profile["engine"] = serde_json::json!("pdflatex");
         project.pdf_engine_mode = Some(PdfEngineMode::Manual);
         assert_eq!(
-            project.resolve_pdf_engine(&ws),
+            project.resolve_pdf_engine(&ws, project.main_document.as_deref()),
             Some(PdfEngineResolution {
                 engine: PdfEngine::Pdflatex,
                 source: PdfEngineSource::Project
@@ -1178,14 +1178,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            project.resolve_pdf_engine(&ws),
+            project.resolve_pdf_engine(&ws, project.main_document.as_deref()),
             Some(PdfEngineResolution {
                 engine: PdfEngine::Pdflatex,
                 source: PdfEngineSource::Default
             })
         );
         project.pdf_profile = serde_json::json!({"kind":"custom","id":"thesis"});
-        assert_eq!(project.resolve_pdf_engine(&ws), None);
+        assert_eq!(
+            project.resolve_pdf_engine(&ws, project.main_document.as_deref()),
+            None
+        );
     }
 
     #[test]

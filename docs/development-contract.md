@@ -34,7 +34,7 @@ This document records the Tauri 2 JSON wire contract used during implementation.
 
 `TreeEntry` is `{path,name,kind:"file"|"directory",size?:number}`. `ReviewedChange` is `{path,before,after,expectedRevision}`. For a new file, `before` is empty and `expectedRevision` is the literal `"absent"`; the backend checks that the file remains absent before creating it. `apply_reviewed_changes` stages every replacement, checks every precondition, and rolls back if a commit fails. It accepts at most 100 files and 16 MiB of combined before/after text. Oversized document, recovery, or config input returns `FILE_TOO_LARGE`. Destructive operations require a frontend confirmation; the backend still checks path containment.
 
-`WorkspaceInfo` is `{workspaceId,rootName,rootPath,workspaceRevision,projectConfig,pdfEngineResolution?:PdfEngineResolution,projectConfigError:{code:"CONFIG_INVALID",detail?:string}|null,candidates:string[],focusedElsewhere:boolean,windowLabel:string}`. A malformed or future-schema project file leaves the workspace open with a safe default config for rendering, `projectConfigError` set, and builds disabled until repair. If `focusedElsewhere` is true, the invoking window must not load that workspace; the already owned or newly created window receives focus and loads it through `current_workspace`. `open_workspace` accepts only a root previously selected through a native picker or a backend-maintained recent-project record. `create_workspace` accepts only a parent selected through the dedicated native picker, rejects Windows reserved names before writing, and creates a new directory without replacing an existing one. An unsuccessful create keeps that parent selection for a corrected retry; successful creation consumes it.
+`WorkspaceInfo` includes `ProjectConfigSnapshot` and `{workspaceId,rootName,rootPath,projectConfigError:{code:"CONFIG_INVALID",detail?:string}|null,focusedElsewhere:boolean,windowLabel:string}`. A malformed or future-schema project file leaves the workspace open with a safe default config for rendering, `projectConfigError` set, and builds disabled until repair. If `focusedElsewhere` is true, the invoking window must not load that workspace; the already owned or newly created window receives focus and loads it through `current_workspace`. `open_workspace` accepts only a root previously selected through a native picker or a backend-maintained recent-project record. `create_workspace` accepts only a parent selected through the dedicated native picker, rejects Windows reserved names before writing, and creates a new directory without replacing an existing one. An unsuccessful create keeps that parent selection for a corrected retry; successful creation consumes it.
 
 The native process accepts only `--open <existing folder>` as a launch argument. A later app activation is dispatched to the first process: the same canonical folder focuses its owning window, another folder opens its own window, and an activation without a folder focuses an existing window. Tree pages share a validated directory snapshot for one workspace revision; disk scans run on the blocking pool and each IPC reply remains bounded.
 
@@ -42,10 +42,10 @@ The native process accepts only `--open <existing folder>` as a launch argument.
 
 | Command | `request` | Result |
 | --- | --- | --- |
-| `get_project_config` | `{workspaceId}` | `{workspaceRevision,projectConfig:ProjectConfigV1,pdfEngineResolution?:PdfEngineResolution}` as defined in architecture.md |
+| `get_project_config` | `{workspaceId}` | `ProjectConfigSnapshot` |
 | `read_project_config_source` | `{workspaceId}` | `{content:string|null,revision:string}` for the owned workspace's `.open-latex-ide/project.json`, including malformed or future-schema source |
-| `repair_project_config` | `{workspaceId,content:string,expectedRevision:string}` | `{workspaceRevision,projectConfig,pdfEngineResolution?:PdfEngineResolution}` after schema/path validation and atomic revision-checked replacement; failure leaves the raw source unchanged |
-| `set_project_config` | `{workspaceId,config:ProjectConfigV1}` | `{workspaceRevision,projectConfig,pdfEngineResolution?:PdfEngineResolution}` |
+| `repair_project_config` | `{workspaceId,content:string,expectedRevision:string}` | `ProjectConfigSnapshot` after schema/path validation and atomic revision-checked replacement; failure leaves the raw source unchanged |
+| `set_project_config` | `{workspaceId,config:ProjectConfigV1}` | `ProjectConfigSnapshot` |
 | `get_user_settings` | none | `UserSettings` |
 | `set_user_settings` | `{settings:UserSettings}` | `UserSettings` |
 | `grant_project_trust` | `{workspaceId,recipeFingerprint}` | `{trusted:true}` |
@@ -54,6 +54,8 @@ The native process accepts only `--open <existing folder>` as a launch argument.
 | `import_theme` | none | `{theme}` or `null` on dialog cancel |
 | `list_themes` | none | `{themes:Theme[],selectedTheme:string|null,fallback:boolean}`; scans at most 100 valid app-data themes of at most 1 MiB each, skips invalid files, and sets `fallback:true` if a saved selection is missing/invalid |
 | `export_theme` | `{theme}` | `{saved:boolean}` |
+
+`ProjectConfigSnapshot` includes `{workspaceRevision,projectConfig:ProjectConfigV1,pdfEngineResolution?:PdfEngineResolution,mainDocumentResolution:{path:string,source:"project"|"detected"}|null,detectedMainDocument:string|null,mainDocumentChoices:string[],mainDocumentChoicesPartial:boolean,candidates:string[]}`. The main document fields describe the effective build root, the root that Automatic would choose, the bounded list of selectable LaTeX files, whether the list is incomplete, and the files with a document class declaration. All paths are workspace-relative. A null `projectConfig.mainDocument` enables automatic detection without writing the resolved path to disk. A saved selection must refer to an existing LaTeX source. If that file disappears, the effective root is null until the user changes the selection or restores the file.
 
 `ProjectConfigV1` accepts optional `pdfEngineMode: "auto"|"manual"` for a built-in PDF profile. `PdfEngineResolution` is `{engine:"pdflatex"|"xelatex"|"lualatex",source:"directive"|"project"|"default"}`. Workspace and configuration snapshots include it when a built-in PDF profile is active.
 

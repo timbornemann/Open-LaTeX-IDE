@@ -28,7 +28,7 @@ import {
 import { t } from "./i18n";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { containsEntry, parentDirectory } from "./explorerPaths";
-import { usesAutomaticPdfEngine } from "./pdfEngine";
+import { effectiveMainDocument } from "./mainDocumentState";
 
 export type OpenDocument = DocumentData & {
   dirty: boolean;
@@ -42,6 +42,24 @@ export type Review = {
   warnings?: string[];
   apply: () => Promise<void>;
 };
+
+function workspaceWithProjectConfig(
+  workspace: Workspace,
+  snapshot: Awaited<ReturnType<typeof api.getProjectConfig>>,
+): Workspace {
+  return {
+    ...workspace,
+    projectConfig: snapshot.projectConfig,
+    projectConfigError: undefined,
+    pdfEngineResolution: snapshot.pdfEngineResolution,
+    mainDocumentResolution: snapshot.mainDocumentResolution,
+    detectedMainDocument: snapshot.detectedMainDocument,
+    mainDocumentChoices: snapshot.mainDocumentChoices,
+    mainDocumentChoicesPartial: snapshot.mainDocumentChoicesPartial,
+    candidates: snapshot.candidates ?? workspace.candidates,
+    workspaceRevision: Math.max(workspace.workspaceRevision, snapshot.workspaceRevision),
+  };
+}
 export type MissingRecovery = {
   path: string;
   content: string;
@@ -234,7 +252,7 @@ export function useWorkspace(
       .filter(([name]) => /\.(?:tex|ltx|sty|cls|tikz|bib)$/i.test(name))
       .sort(([a], [b]) => a.localeCompare(b));
     const scope = JSON.stringify([w.workspaceId, sessionEpoch.current, completionGraphGeneration.current,
-      w.projectConfig.mainDocument, texlabGeneration.current,
+      effectiveMainDocument(w), texlabGeneration.current,
       entries.map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion])]);
     const versions = entries.map(([name]) => ({ path: name, version: lspVersions.current[name] }));
     const documentVersions = versions.length <= 128 && versions.every((item) => item.version > 0) ? versions : null;
@@ -266,7 +284,7 @@ export function useWorkspace(
   // Active edits are handled by CodeMirror; changes elsewhere invalidate an open list.
   const completionContextKey = (path: string) => JSON.stringify([
     workspace?.workspaceId, sessionEpoch.current, completionGraphEpoch,
-    workspace?.projectConfig.mainDocument, texlabEpoch,
+    effectiveMainDocument(workspace), texlabEpoch,
     Object.entries(documents).filter(([name]) => name !== path).sort(([a], [b]) => a.localeCompare(b))
       .map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion]),
   ]);
@@ -1142,18 +1160,38 @@ export function useWorkspace(
     ],
   );
 
+  const refreshConfig = useCallback(async () => {
+    const w = workspaceRef.current;
+    if (!w) return;
+    const epoch = sessionEpoch.current;
+    const result = await api.getProjectConfig(w.workspaceId);
+    const current = workspaceRef.current;
+    if (
+      sessionEpoch.current !== epoch ||
+      current?.workspaceId !== w.workspaceId ||
+      result.workspaceRevision < current.workspaceRevision
+    ) return;
+    workspaceRef.current = workspaceWithProjectConfig(current, result);
+    setWorkspace((old) =>
+      old?.workspaceId === w.workspaceId && old.workspaceRevision <= result.workspaceRevision
+        ? workspaceWithProjectConfig(old, result)
+        : old,
+    );
+  }, []);
+
   const startBuild = useCallback(
     async (
       target: BuildTarget,
       reason: BuildReason,
       revision?: number,
       saveDirty = false,
+      onMainDocumentRequired?: () => void,
     ) => {
-      const w = workspaceRef.current;
-      if (!w) return;
+      const before = workspaceRef.current;
+      if (!before) return;
       const epoch = sessionEpoch.current;
-      if (!w.projectConfig.mainDocument) {
-        report(t(settings.language, "mainRequired"));
+      if (!saveDirty && !effectiveMainDocument(before)) {
+        if (reason === "manual") report(t(settings.language, "mainRequired"));
         return;
       }
       const dirtyPaths = Object.entries(documentsRef.current)
@@ -1166,12 +1204,28 @@ export function useWorkspace(
         }
         await Promise.all(dirtyPaths.map((path) => saveDocument(path)));
       }
+      if (sessionEpoch.current !== epoch) return;
+      if (saveDirty && before.mainDocumentResolution !== undefined && !before.projectConfig.mainDocument) {
+        try {
+          await refreshConfig();
+        } catch (error) {
+          if (sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
+          return;
+        }
+      }
+      const w = workspaceRef.current;
       if (
-        sessionEpoch.current !== epoch ||
+        !w || sessionEpoch.current !== epoch ||
         Object.values(documentsRef.current).some((doc) => doc.dirty) ||
         Object.keys(pendingSaves.current).length > 0
       )
         return;
+      const mainDocument = effectiveMainDocument(w);
+      if (!mainDocument) {
+        if (onMainDocumentRequired) onMainDocumentRequired();
+        else if (reason === "manual") report(t(settings.language, "mainRequired"));
+        return;
+      }
       const profile =
         target === "pdf"
           ? w.projectConfig.pdfProfile
@@ -1184,7 +1238,7 @@ export function useWorkspace(
             : profile.id;
       const request = {
         workspaceId: w.workspaceId,
-        mainDocument: w.projectConfig.mainDocument,
+        mainDocument,
         target,
         profileId,
         reason,
@@ -1334,7 +1388,7 @@ export function useWorkspace(
         if (sessionEpoch.current === epoch) setBusy(false);
       }
     },
-    [applyLogSnapshot, report, saveDocument, settings.language],
+    [applyLogSnapshot, refreshConfig, report, saveDocument, settings.language],
   );
   const grantTrustAndBuild = useCallback(async () => {
     const pending = trustRequest;
@@ -1621,69 +1675,27 @@ export function useWorkspace(
     },
     [builds, report, settings.language],
   );
-  const updateConfig = useCallback(
-    async (next: Workspace["projectConfig"]) => {
-      const w = workspaceRef.current;
-      if (!w) return;
-      const epoch = sessionEpoch.current;
-      try {
-        const result = await api.setProjectConfig(w.workspaceId, next);
-        if (
-          sessionEpoch.current !== epoch ||
-          workspaceRef.current?.workspaceId !== w.workspaceId
-        )
-          return;
-        workspaceRef.current = {
-          ...workspaceRef.current!,
-          projectConfig: result.projectConfig,
-          pdfEngineResolution: result.pdfEngineResolution,
-          workspaceRevision: Math.max(
-            workspaceRef.current!.workspaceRevision,
-            result.workspaceRevision,
-          ),
-        };
-        setWorkspace((old) =>
-          old?.workspaceId === w.workspaceId
-            ? {
-                ...old,
-                projectConfig: result.projectConfig,
-                pdfEngineResolution: result.pdfEngineResolution,
-                workspaceRevision: Math.max(old.workspaceRevision, result.workspaceRevision),
-              }
-            : old,
-        );
-      } catch (error) {
-        if (sessionEpoch.current === epoch)
-          report(displayAppError(error, settings.language));
-      }
-    },
-    [report, settings.language],
-  );
-  const refreshConfig = useCallback(async () => {
+  const saveProjectConfig = useCallback(async (next: Workspace["projectConfig"]): Promise<Workspace | null> => {
     const w = workspaceRef.current;
-    if (!w) return;
+    if (!w) return null;
     const epoch = sessionEpoch.current;
-    const result = await api.getProjectConfig(w.workspaceId);
+    const result = await api.setProjectConfig(w.workspaceId, next);
     const current = workspaceRef.current;
-    if (
-      sessionEpoch.current !== epoch ||
-      current?.workspaceId !== w.workspaceId ||
-      result.workspaceRevision < current.workspaceRevision
-    )
-      return;
-    const configUpdate = {
-      projectConfig: result.projectConfig,
-      pdfEngineResolution: result.pdfEngineResolution,
-      projectConfigError: undefined,
-      workspaceRevision: result.workspaceRevision,
-    };
-    workspaceRef.current = { ...current, ...configUpdate };
-    setWorkspace((old) =>
-      old?.workspaceId === w.workspaceId && old.workspaceRevision <= result.workspaceRevision
-        ? { ...old, ...configUpdate }
-        : old,
-    );
+    if (sessionEpoch.current !== epoch || current?.workspaceId !== w.workspaceId) return null;
+    const saved = workspaceWithProjectConfig(current, result);
+    workspaceRef.current = saved;
+    setWorkspace((old) => old?.workspaceId === w.workspaceId
+      ? workspaceWithProjectConfig(old, result) : old);
+    return saved;
   }, []);
+  const updateConfig = useCallback(async (next: Workspace["projectConfig"]) => {
+    const epoch = sessionEpoch.current;
+    try {
+      await saveProjectConfig(next);
+    } catch (error) {
+      if (sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
+    }
+  }, [report, saveProjectConfig, settings.language]);
   const affectedPaths = useCallback(
     (path: string) =>
       Object.keys(documentsRef.current).filter(
@@ -2017,6 +2029,7 @@ export function useWorkspace(
   };
   useEffect(() => {
     if (!workspace) return;
+    let mainDocumentRefresh: ReturnType<typeof setTimeout> | undefined;
     const reconcileLog = (
       target: BuildTarget,
       buildId: string,
@@ -2089,13 +2102,13 @@ export function useWorkspace(
                 : old,
             );
             void refreshChangedTree(event.paths);
-            const config = workspaceRef.current.projectConfig;
-            if (
-              config.mainDocument &&
-              event.paths?.includes(config.mainDocument) &&
-              usesAutomaticPdfEngine(config)
-            )
-              void refreshConfig().catch(() => {});
+            const configured = workspaceRef.current.projectConfig.mainDocument;
+            if (!event.paths?.length || event.paths.some((path) =>
+              configured ? containsEntry(path, configured) : !containsEntry(".open-latex-ide", path),
+            )) {
+              clearTimeout(mainDocumentRefresh);
+              mainDocumentRefresh = setTimeout(() => void refreshConfig().catch(() => {}), 100);
+            }
           }
         },
       ),
@@ -2282,6 +2295,7 @@ export function useWorkspace(
       }),
     ];
     return () => {
+      clearTimeout(mainDocumentRefresh);
       for (const listener of unlisteners)
         void listener.then((unlisten) => unlisten());
     };
@@ -2339,6 +2353,8 @@ export function useWorkspace(
   }, [workspace?.workspaceId, workspace?.projectConfig.documentLanguage]);
   return {
     workspace,
+    getWorkspace: () => workspaceRef.current,
+    getWorkspaceEpoch: () => sessionEpoch.current,
     loadWorkspace,
     tree,
     treeLoading,
@@ -2373,6 +2389,7 @@ export function useWorkspace(
     cancelBuild,
     refreshArtifact,
     updateConfig,
+    saveProjectConfig,
     refreshConfig,
     canMutatePath,
     remapOpenPaths,

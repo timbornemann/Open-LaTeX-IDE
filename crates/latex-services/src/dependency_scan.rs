@@ -269,6 +269,24 @@ fn scan_limit(detail: &str) -> ServiceError {
     ServiceError::new("PACKAGE_SCAN_LIMIT", detail)
 }
 
+pub fn has_literal_document_class(text: &str) -> bool {
+    if !text.contains("\\documentclass") {
+        return false;
+    }
+    let text = strip_tex_comments(&mask_literal_examples(text));
+    let mut offset = 0;
+    let mut incomplete = false;
+    while let Some((command, _, argument, end)) =
+        next_literal_command(&text, offset, &mut incomplete)
+    {
+        if command == "documentclass" && !argument.trim().is_empty() {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
 pub(crate) fn strip_tex_comments(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
@@ -413,6 +431,10 @@ fn next_literal_command<'a>(
             continue;
         }
         let start = cursor + 1;
+        if bytes.get(start) == Some(&b'\\') {
+            cursor = start + 1;
+            continue;
+        }
         cursor = start;
         while cursor < bytes.len() && bytes[cursor].is_ascii_alphabetic() {
             cursor += 1;

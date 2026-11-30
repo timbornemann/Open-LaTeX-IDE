@@ -16,6 +16,10 @@
       "outputDirectory": null
     },
     "pdfEngineResolution": { "engine": "lualatex", "source": "directive" },
+    "mainDocumentResolution": { "path": "main.tex", "source": "project" },
+    "detectedMainDocument": "main.tex",
+    "mainDocumentChoices": ["main.tex"],
+    "mainDocumentChoicesPartial": false,
     "candidates": ["main.tex"],
     "focusedElsewhere": false,
     "windowLabel": "main",
@@ -35,7 +39,12 @@
       "customProfiles": [],
       "outputDirectory": null
     },
-    "pdfEngineResolution": { "engine": "lualatex", "source": "directive" }
+    "pdfEngineResolution": { "engine": "lualatex", "source": "directive" },
+    "mainDocumentResolution": { "path": "main.tex", "source": "project" },
+    "detectedMainDocument": "main.tex",
+    "mainDocumentChoices": ["main.tex"],
+    "mainDocumentChoicesPartial": false,
+    "candidates": ["main.tex"]
   },
   "userSettings": {
     "settingsRevision": "",
