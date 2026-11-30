@@ -12,7 +12,7 @@ import type {
 import type { OpenDocument } from "./model";
 import type { Language } from "./i18n";
 import { t } from "./i18n";
-import { Editor } from "./Editor";
+import { Editor, type EditorSearchRequest } from "./Editor";
 import { Button, IconButton, Notice, Splitter, Tabs, type TabDropTarget } from "./ui";
 import type { PdfJump } from "./outlineNavigation";
 import { addTab, mergeEditorTabs, moveTab, setTabPinned, tabKey, type TabDropTarget as TabPosition } from "./editorTabs";
@@ -120,6 +120,8 @@ type Props = {
   jump: PdfJump | null;
   navigation: { path: string; line: number; column: number; id: number; groupId?: string } | null;
   insertion?: { path: string; text: string; id: number } | null;
+  editorSearchRequest?: (EditorSearchRequest & { groupId: string; workspaceId: string }) | null;
+  onSearchRequestHandled?: (id: number) => void;
   onSourceSelect: (path: string) => void;
   onCloseTabs: (groupId: string, keys: readonly string[]) => void | Promise<void>;
   onSourceChange: (path: string, content: string) => void;
@@ -445,6 +447,9 @@ export function WorkspaceGroups(props: Props) {
                   keybindings={props.keybindings ?? {}}
                   navigation={!props.navigation?.groupId || props.navigation.groupId === group.id ? props.navigation : null}
                   insertion={activeGroup === group.id ? props.insertion : null}
+                  searchRequest={props.editorSearchRequest?.groupId === group.id &&
+                    props.editorSearchRequest.workspaceId === props.workspaceId ? props.editorSearchRequest : null}
+                  onSearchRequestHandled={props.onSearchRequestHandled}
                 />
               ) : active?.kind === "asset" && active.path ? (
                 <div className="asset-view">

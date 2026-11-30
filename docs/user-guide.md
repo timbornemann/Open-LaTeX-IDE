@@ -22,6 +22,10 @@ Opening a file outside the current project switches to the file's immediate pare
 
 The app detects files containing `\documentclass` as possible main documents. Choose the main file from the project controls if detection finds more than one. The choice is saved in `.open-latex-ide/project.json` for the project. Other personal choices, such as the window layout and theme, stay in your user app data.
 
+Use the sidebar toggle at the top of the left rail to show or hide the sidebar. Explorer, Search, and Outline reopen it and select their panel. The Settings gear is below Assistants at the bottom of the rail.
+
+Open the centered **Command palette** with the mouse or Ctrl+Shift+P. Browse grouped actions or type part of a command, category, or shortcut. The current window lists recently used commands at the top when the query is empty. Use the arrow keys and Enter to run an enabled result. Escape returns focus to where you were working. **Search** opens project search. **Find in file** and **Replace in file** open the active editor's search panel.
+
 Open source files from the tree and use editor groups to keep source, PDF, or HTML visible side by side. The tree hides generated files under `.open-latex-ide/build/` by default. Project search streams matches and shows when its result or scan cap was reached; narrow the query if the result is partial.
 
 Scroll the editor tab strip with the mouse wheel or trackpad. Drag a tab to reorder it or move it to another editor group. Right-click a tab or press Shift+F10 on it to pin it, move it by keyboard, or close tabs in its group. Pinned tabs stay at the beginning of their group and survive bulk closes. You can still close a pinned tab individually. If a bulk close affects unsaved files, choose whether to save or discard their changes, or cancel to keep all tabs open.

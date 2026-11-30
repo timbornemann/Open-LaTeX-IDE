@@ -7,22 +7,17 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  BookOpen,
   Braces,
-  Command,
   FilePlus2,
   FolderOpen,
   FolderPlus,
-  ListTree,
   PanelBottom,
-  Search,
-  Settings2,
   TerminalSquare,
-  WandSparkles,
 } from "lucide-react";
 import {
   api,
@@ -89,7 +84,9 @@ import { OutlineTree } from "./OutlineTree";
 import type { OutlineSymbol } from "./lspActions";
 import { OutlineNavigation, type PdfJump } from "./outlineNavigation";
 import { displayAppError, displayErrorCode } from "./errorMessages";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette, type PaletteCommand } from "./CommandPalette";
+import { WorkspaceHeader, WorkspaceRail } from "./WorkspaceChrome";
+import type { EditorSearchRequest } from "./Editor";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { PackageInstallDialog } from "./PackageInstallDialog";
 import { ProblemsView } from "./ProblemsView";
@@ -98,7 +95,11 @@ import { ZoteroDialog, type ZoteroDialogRequest } from "./ZoteroDialog";
 
 type Sidebar = "explorer" | "search" | "outline";
 type Bottom = "problems" | "log" | "terminal";
-type AppAction = FileMenuAction;
+type AppAction = FileMenuAction & {
+  paletteDescription?: string;
+  paletteKeywords?: readonly string[];
+};
+const workspaceSidebarId = "workspace-sidebar";
 type Modal =
   | "settings"
   | "newProject"
@@ -190,9 +191,12 @@ export function App() {
   const modelRef = useRef(model);
   modelRef.current = model;
   const [sidebar, setSidebar] = useState<Sidebar>("explorer");
+  const sidebarSearchInput = useRef<HTMLInputElement>(null);
+  const [focusSidebarSearch, setFocusSidebarSearch] = useState(0);
   const [bottom, setBottom] = useState<Bottom>("problems");
   const [bottomOpen, setBottomOpen] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
+  const [recentCommands, setRecentCommands] = useState<string[]>([]);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("general");
   function openSettings(page: SettingsPage = "general") {
     setSettingsPage(page);
@@ -211,6 +215,19 @@ export function App() {
   const shownMissingRecovery = useRef<string | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState(19);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  function showSidebar(view: Sidebar) {
+    setSidebar(view);
+    setSidebarCollapsed(false);
+    if (view === "search") setFocusSidebarSearch((request) => request + 1);
+  }
+  function toggleSidebar() {
+    setSidebarCollapsed((collapsed) => !collapsed);
+  }
+  useEffect(() => {
+    if (!focusSidebarSearch) return;
+    const frame = requestAnimationFrame(() => sidebarSearchInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [focusSidebarSearch]);
   const [workSplit, setWorkSplit] = useState(55);
   const [panelHeight, setPanelHeight] = useState(72);
   const [rightTab, setRightTab] = useState<BuildTarget>("pdf");
@@ -222,6 +239,11 @@ export function App() {
     id: number;
     groupId?: string;
   } | null>(null);
+  const [editorSearchRequest, setEditorSearchRequest] = useState<(EditorSearchRequest & { groupId: string; workspaceId: string }) | null>(null);
+  const editorSearchSequence = useRef(0);
+  const finishEditorSearchRequest = useCallback((id: number) => {
+    setEditorSearchRequest((request) => request?.id === id ? null : request);
+  }, []);
   const [insertion, setInsertion] = useState<{
     path: string;
     text: string;
@@ -701,7 +723,7 @@ export function App() {
   }, [appZoom, language]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (document.querySelector('[role="dialog"]')) return;
+      if (event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       if (
         (event.ctrlKey || event.metaKey) &&
         !event.altKey &&
@@ -1975,11 +1997,41 @@ export function App() {
   }
   const busyActions = transitionInFlight.current || transitionBusy;
   const availableUpdateVersion = updateInfo?.available ? updateInfo.version : undefined;
-  const activeTab = groups.find((group) => group.id === activeGroup)?.tabs.find(
-    (tab) => tabKey(tab) === groups.find((group) => group.id === activeGroup)?.active,
-  );
-  const action = (id: string, key: Key, enabled: boolean, onSelect: () => void | Promise<void>, shortcut?: string): AppAction => ({
+  const activeEditorGroup = groups.find((group) => group.id === activeGroup);
+  const activeTab = activeEditorGroup?.tabs.find((tab) => tabKey(tab) === activeEditorGroup.active);
+  function requestEditorSearch(kind: EditorSearchRequest["kind"]) {
+    const workspaceId = modelRef.current.workspace?.workspaceId;
+    const groupId = activeGroupRef.current;
+    const group = groupsRef.current.find((entry) => entry.id === groupId);
+    const tab = group?.tabs.find((entry) => tabKey(entry) === group.active);
+    if (!workspaceId || tab?.kind !== "source" || !tab.path) return;
+    setEditorSearchRequest({ path: tab.path, kind, groupId, workspaceId, id: ++editorSearchSequence.current });
+  }
+
+  function showGeneratedPreview(target: BuildTarget) {
+    const current = groupsRef.current;
+    const selected = activeGroupRef.current;
+    const group = current.find((entry) => entry.id === selected && entry.tabs.some((tab) => tab.kind === target))
+      ?? current.find((entry) => entry.tabs.some((tab) => tab.kind === target))
+      ?? current.find((entry) => entry.id === selected)
+      ?? current[0];
+    if (!group) return;
+    updateWorkspaceLayout(addTab(current, group.id, { kind: target }), group.id, groupSizesRef.current);
+    selectPreviewTarget(target);
+  }
+
+  function showBottomPanel(panel: Bottom) {
+    setBottom(panel);
+    setBottomOpen(true);
+  }
+
+  const action = (
+    id: string, key: Key, enabled: boolean, onSelect: () => void | Promise<void>, shortcut?: string,
+    palette?: { description?: Key; keywords?: readonly string[] },
+  ): AppAction => ({
     id, label: t(language, key), shortcut, enabled: enabled && !busyActions,
+    paletteDescription: palette?.description && t(language, palette.description),
+    paletteKeywords: palette?.keywords,
     onSelect: () => {
       if (!enabled || transitionInFlight.current) return;
       try { void Promise.resolve(onSelect()).catch((error) => report(displayAppError(error, settingsRef.current.language))); }
@@ -1987,36 +2039,61 @@ export function App() {
     },
   });
   const shortcut = (id: keyof typeof defaultKeybindings) => settings.keybindings[id] ?? defaultKeybindings[id];
-  const appActions: AppAction[] = [
-    action("newFile", "newFile", !!w, () => { setEntryName(""); setModal("newFile"); }, shortcut("newFile")),
-    action("newProject", "newProject", true, () => setModal("newProject"), shortcut("newProject")),
-    action("openFile", "openFile", true, () => openWorkspace("file"), shortcut("openFile")),
-    action("openProject", "openProject", true, () => openWorkspace("folder"), shortcut("openProject")),
-    action("openProjectNewWindow", "openProjectNewWindow", true, () => openWorkspace("folder", "new"), shortcut("openProjectNewWindow")),
-    action("save", "save", !!activeTab && activeTab.kind === "source" && !!activeTab.path && !!model.documents[activeTab.path]?.dirty,
-      () => activeTab?.path ? model.saveDocument(activeTab.path) : undefined, shortcut("save")),
-    action("saveAll", "saveAll", Object.values(model.documents).some((doc) => doc.dirty), saveAll, shortcut("saveAll")),
-    action("closeFile", "closeFile", !!activeTab, closeActiveFile, shortcut("closeFile")),
-    action("closeProject", "closeProject", !!w, closeProject, shortcut("closeProject")),
-    action("settings", "settings", true, () => openSettings(), shortcut("settings")),
-    action("closeWindow", "closeWindow", true, () => isTauri() ? getCurrentWindow().close() : window.close(), shortcut("closeWindow")),
-    action("palette", "commandPalette", true, () => setModal("palette"), shortcut("palette")),
-    action("buildPdf", "buildPdf", !!w, () => model.startBuild("pdf", "manual"), shortcut("buildPdf")),
-    action("buildHtml", "buildHtml", !!w, () => model.startBuild("html", "manual"), shortcut("buildHtml")),
-    action("search", "search", !!w, () => setSidebar("search"), shortcut("search")),
-    action("zoomIn", "zoomIn", true, () => setAppZoom((value) => Math.min(2, value + 0.25))),
-    action("zoomOut", "zoomOut", true, () => setAppZoom((value) => Math.max(0.75, value - 0.25))),
-    action("zoomReset", "zoomReset", true, () => setAppZoom(1)),
-    action("format", "format", !!model.active, format),
-    action("formula", "formula", !!model.active, () => setModal("math")),
-    action("terminalOpen", "terminalOpen", !!w, openTerminal),
-    action("zotero", "zotero", !!w, openZotero),
-    action("assistants", "assistants", !!w, () => setModal("assistants")),
+  const activeSourcePath = activeTab?.kind === "source" ? activeTab.path : undefined;
+  const activeSource = activeSourcePath ? model.documents[activeSourcePath] : undefined;
+  const groupedActions: [Key, AppAction[]][] = [
+    ["paletteFiles", [
+      action("newFile", "newFile", !!w, () => { setEntryName(""); setModal("newFile"); }, shortcut("newFile")),
+      action("newProject", "newProject", true, () => setModal("newProject"), shortcut("newProject")),
+      action("openFile", "openFile", true, () => openWorkspace("file"), shortcut("openFile")),
+      action("openProject", "openProject", true, () => openWorkspace("folder"), shortcut("openProject"), { description: "paletteOpenFolderDetail" }),
+      action("openProjectNewWindow", "openProjectNewWindow", true, () => openWorkspace("folder", "new"), shortcut("openProjectNewWindow")),
+      action("save", "save", !!activeSource?.dirty,
+        () => activeSourcePath ? model.saveDocument(activeSourcePath) : undefined, shortcut("save")),
+      action("saveAll", "saveAll", Object.values(model.documents).some((doc) => doc.dirty), saveAll, shortcut("saveAll")),
+      action("closeFile", "closeFile", !!activeTab, closeActiveFile, shortcut("closeFile")),
+      action("closeProject", "closeProject", !!w, closeProject, shortcut("closeProject")),
+      action("closeWindow", "closeWindow", true, () => isTauri() ? getCurrentWindow().close() : window.close(), shortcut("closeWindow")),
+    ]],
+    ["paletteView", [
+      action("palette", "commandPalette", true, () => setModal("palette"), shortcut("palette")),
+      action("explorer", "explorer", !!w, () => showSidebar("explorer")),
+      action("search", "search", !!w, () => showSidebar("search"), shortcut("search"), { description: "paletteProjectSearchDetail" }),
+      action("outline", "outline", !!w, () => showSidebar("outline")),
+      action("sidebar", sidebarCollapsed ? "showSidebar" : "hideSidebar", !!w, toggleSidebar),
+      action("problems", "problems", !!w, () => showBottomPanel("problems")),
+      action("buildLog", "buildLog", !!w, () => showBottomPanel("log")),
+      action("terminalOpen", "terminalOpen", !!w, openTerminal),
+      action("zoomIn", "zoomIn", true, () => setAppZoom((value) => Math.min(2, value + 0.25))),
+      action("zoomOut", "zoomOut", true, () => setAppZoom((value) => Math.max(0.75, value - 0.25))),
+      action("zoomReset", "zoomReset", true, () => setAppZoom(1)),
+    ]],
+    ["paletteEditing", [
+      action("findInFile", "editorFind", !!activeSource, () => requestEditorSearch("find"), "Ctrl+F", { description: "paletteFileSearchDetail" }),
+      action("replaceInFile", "editorReplace", !!activeSource, () => requestEditorSearch("replace"), "Ctrl+H"),
+      action("format", "format", !!model.active, format, undefined, { keywords: ["latexindent", "LaTeX"] }),
+      action("formula", "formula", !!model.active, () => setModal("math")),
+    ]],
+    ["paletteBuild", [
+      action("showPdf", "palettePdfPreview", !!w, () => showGeneratedPreview("pdf")),
+      action("showHtml", "paletteHtmlPreview", !!w, () => showGeneratedPreview("html")),
+      action("buildPdf", "buildPdf", !!w, () => model.startBuild("pdf", "manual"), shortcut("buildPdf"), { keywords: ["LaTeX", "latexmk"] }),
+      action("buildHtml", "buildHtml", !!w, () => model.startBuild("html", "manual"), shortcut("buildHtml"), { keywords: ["LaTeX", "make4ht"] }),
+    ]],
+    ["paletteResearch", [
+      action("zotero", "zotero", !!w, openZotero, undefined, { keywords: ["BibTeX", ".bib"], description: "paletteZoteroDetail" }),
+      action("assistants", "assistants", !!w, () => setModal("assistants"), undefined, { keywords: ["glossary", "glossar", "index", "nomenclature", "nomenklatur"] }),
+    ]],
+    ["settings", [
+      action("settings", "settings", true, () => openSettings(), shortcut("settings")),
+      action("projectSettings", "paletteProjectSettings", !!w, () => openSettings("project")),
+    ]],
   ];
+  const appActions = groupedActions.flatMap(([, items]) => items);
   actionsRef.current = appActions;
   const byId = (id: string) => appActions.find((item) => item.id === id)!;
-  const recentActions: FileMenuAction[] = recentProjects.slice(0, 10).map((project, index) => ({
-    id: `recent-${index}`, label: project.rootName, description: project.path,
+  const recentActions: FileMenuAction[] = recentProjects.slice(0, 10).map((project) => ({
+    id: "recent:" + project.path, label: project.rootName, description: project.path,
     enabled: !busyActions, onSelect: () => { void openWorkspace("recent", "current", project.path); },
   }));
   const fileActions: FileMenuAction[] = [
@@ -2027,9 +2104,20 @@ export function App() {
     { ...byId("closeFile"), separatorBefore: true }, byId("closeProject"),
     { ...byId("settings"), separatorBefore: true }, byId("closeWindow"),
   ];
-  const commands = appActions.filter((item) => item.id !== "closeWindow" || isTauri()).map((item) => ({
-    label: item.label, enabled: item.enabled, action: item.onSelect,
-  }));
+  const commands: PaletteCommand[] = [
+    ...groupedActions.flatMap(([group, items]) => items.flatMap((item) => {
+      if (item.id === "palette" || item.id === "closeWindow" && !isTauri()) return [];
+      return [{
+        id: item.id, label: item.label, group: t(language, group), enabled: item.enabled,
+        shortcut: item.shortcut, description: item.paletteDescription, keywords: item.paletteKeywords,
+        action: item.onSelect,
+      }];
+    })),
+    ...recentActions.map((item) => ({
+      id: item.id, label: item.label, group: t(language, "recent"),
+      enabled: item.enabled, description: item.description, action: item.onSelect,
+    })),
+  ];
   const visibleTree = useMemo(
     () => flattenExplorerTree(model.tree, model.expanded, language),
     [model.tree, model.expanded, language],
@@ -2045,36 +2133,14 @@ export function App() {
         {fixtureEnabled && (
           <div className="fixture-banner">{t(language, "fixture")}</div>
         )}
-        <header className="topbar">
-          <FileMenu language={language} label={t(language, "fileMenu")} actions={fileActions} />
-          <IconButton
-            icon={<ListTree size={17} />}
-            label={t(
-              language,
-              sidebarCollapsed ? "showSidebar" : "hideSidebar",
-            )}
-            aria-pressed={!sidebarCollapsed}
-            onClick={() => setSidebarCollapsed((old) => !old)}
-          />
-          <strong>{w?.rootName ?? t(language, "appName")}</strong>
-          <Button className="quick-command" onClick={() => setModal("palette")}>
-            <Command size={14} />
-            {t(language, "commandPalette")} <kbd>Ctrl Shift P</kbd>
-          </Button>
-          <div className="spacer" />
-          <IconButton
-            icon={<FolderOpen size={17} />}
-            label={t(language, "openProject")}
-            disabled={!byId("openProject").enabled}
-            onClick={() => void byId("openProject").onSelect()}
-          />
-          <IconButton
-            ref={settingsButtonRef}
-            icon={<Settings2 size={17} />}
-            label={t(language, "settings")}
-            onClick={() => openSettings()}
-          />
-        </header>
+        <WorkspaceHeader
+          language={language}
+          title={w?.rootName ?? t(language, "appName")}
+          fileMenu={<FileMenu language={language} label={t(language, "fileMenu")} actions={fileActions} />}
+          paletteShortcut={shortcut("palette")}
+          paletteDisabled={!byId("palette").enabled}
+          onOpenPalette={() => void byId("palette").onSelect()}
+        />
         {availableUpdateVersion &&
           availableUpdateVersion !== dismissedUpdateVersion &&
           updateStatus !== "installed" && (
@@ -2104,60 +2170,37 @@ export function App() {
             </Button>
           </Notice>
         )}
-        {!w ? (
-          <main className="welcome">
-            <div className="welcome-card">
-              <div className="logo-mark">
-                <Braces size={28} />
+        <div className="main-row">
+          <WorkspaceRail
+            language={language}
+            sidebar={w ? { view: sidebar, collapsed: sidebarCollapsed, onSelect: showSidebar, onToggle: toggleSidebar } : undefined}
+            sidebarId={w ? workspaceSidebarId : undefined}
+            onZotero={w ? openZotero : undefined}
+            onAssistants={w ? () => setModal("assistants") : undefined}
+            onSettings={() => openSettings()}
+            settingsButtonRef={settingsButtonRef}
+          />
+          {!w ? (
+            <main className="welcome">
+              <div className="welcome-card">
+                <div className="logo-mark">
+                  <Braces size={28} />
+                </div>
+                <h1>{t(language, "noProject")}</h1>
+                <p>{t(language, "noProjectDetail")}</p>
+                <div className="welcome-actions">
+                  <Button kind="primary" onClick={() => void byId("openProject").onSelect()}>
+                    <FolderOpen size={16} />
+                    {t(language, "openProject")}
+                  </Button>
+                  <Button onClick={() => void byId("newProject").onSelect()}>
+                    <FilePlus2 size={16} />
+                    {t(language, "newProject")}
+                  </Button>
+                </div>
               </div>
-              <h1>{t(language, "noProject")}</h1>
-              <p>{t(language, "noProjectDetail")}</p>
-              <div className="welcome-actions">
-                <Button kind="primary" onClick={() => void byId("openProject").onSelect()}>
-                  <FolderOpen size={16} />
-                  {t(language, "openProject")}
-                </Button>
-                <Button onClick={() => void byId("newProject").onSelect()}>
-                  <FilePlus2 size={16} />
-                  {t(language, "newProject")}
-                </Button>
-              </div>
-            </div>
-          </main>
-        ) : (
-          <>
-            <div className="main-row">
-              <nav className="rail" aria-label={t(language, "workspaceViews")}>
-                <IconButton
-                  icon={<FolderOpen size={20} />}
-                  label={t(language, "explorer")}
-                  aria-pressed={sidebar === "explorer"}
-                  onClick={() => setSidebar("explorer")}
-                />
-                <IconButton
-                  icon={<Search size={20} />}
-                  label={t(language, "search")}
-                  aria-pressed={sidebar === "search"}
-                  onClick={() => setSidebar("search")}
-                />
-                <IconButton
-                  icon={<ListTree size={20} />}
-                  label={t(language, "outline")}
-                  aria-pressed={sidebar === "outline"}
-                  onClick={() => setSidebar("outline")}
-                />
-                <div className="spacer" />
-                <IconButton
-                  icon={<BookOpen size={20} />}
-                  label={t(language, "zotero")}
-                  onClick={openZotero}
-                />
-                <IconButton
-                  icon={<WandSparkles size={20} />}
-                  label={t(language, "assistants")}
-                  onClick={() => setModal("assistants")}
-                />
-              </nav>
+            </main>
+          ) : (
               <div className="workspace-area">
                 <div
                   className="upper-row"
@@ -2166,6 +2209,7 @@ export function App() {
                   }
                 >
                   <aside
+                    id={workspaceSidebarId}
                     className="sidebar"
                     style={{
                       width: `${sidebarWidth}%`,
@@ -2277,6 +2321,7 @@ export function App() {
                     {sidebar === "search" && (
                       <div className="sidebar-search">
                         <TextField
+                          ref={sidebarSearchInput}
                           label={t(language, "search")}
                           value={search}
                           placeholder={t(language, "searchPlaceholder")}
@@ -2412,6 +2457,8 @@ export function App() {
                     jump={pdfJump && (!pdfJump.workspaceId || pdfJump.workspaceId === w.workspaceId) && (!pdfJump.artifactId || pdfJump.artifactId === model.artifacts.pdf?.artifactId) ? pdfJump : null}
                     navigation={navigation}
                     insertion={insertion}
+                    editorSearchRequest={editorSearchRequest}
+                    onSearchRequestHandled={finishEditorSearchRequest}
                     onSelection={setSelectedText}
                     onSourceSelect={model.setActive}
                     onCloseTabs={requestTabsClose}
@@ -2566,10 +2613,12 @@ export function App() {
                   )}
                 </section>
               </div>
-            </div>
+          )}
+        </div>
+        {w && (
             <footer className="statusbar">
-              <span>{w.rootName}</span>
-              <Button kind="quiet" onClick={() => setSidebar("explorer")}>
+              <span className="statusbar-project" title={w.rootName}>{w.rootName}</span>
+              <Button kind="quiet" onClick={() => showSidebar("explorer")}>
                 {w.projectConfig.mainDocument ?? t(language, "noMain")}
               </Button>
               <Button kind="quiet" onClick={() => openSettings("project")}>
@@ -2588,7 +2637,6 @@ export function App() {
               </span>
               <span>{w.projectConfig.documentLanguage}</span>
             </footer>
-          </>
         )}
         {notice && (
           <div className="toast" role="alert">
@@ -2703,10 +2751,15 @@ export function App() {
           <CommandPalette
             language={language}
             commands={commands}
+            recentIds={recentCommands}
             onClose={() => setModal(null)}
-            onExecute={(action) => {
-              setModal(null);
-              void Promise.resolve(action()).catch((error) =>
+            onExecute={(command) => {
+              if (command.enabled === false) return;
+              flushSync(() => {
+                setRecentCommands((previous) => [command.id, ...previous.filter((id) => id !== command.id)].slice(0, 5));
+                setModal(null);
+              });
+              void Promise.resolve(command.action()).catch((error) =>
                 report(displayAppError(error, language)),
               );
             }}

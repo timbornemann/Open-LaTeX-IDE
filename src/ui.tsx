@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type ComponentPropsWithRef,
-  type InputHTMLAttributes,
   type TextareaHTMLAttributes,
   type ReactNode,
 } from "react";
@@ -70,7 +69,7 @@ export function IconButton({
 export function TextField({
   label,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+}: ComponentPropsWithRef<"input"> & { label: string }) {
   return (
     <label className="field">
       <span>{label}</span>

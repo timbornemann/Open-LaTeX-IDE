@@ -46,7 +46,7 @@ export function Menu({
   const [triggerOpen, setOpen] = useState(false);
   const open = context !== undefined || triggerOpen;
   const [submenuId, setSubmenuId] = useState<string | null>(null);
-  const [submenuPosition, setSubmenuPosition] = useState({ left: 0, top: 0 });
+  const [submenuPosition, setSubmenuPosition] = useState({ left: 0, top: 0, maxWidth: 320, maxHeight: 0 });
   const [panelPosition, setPanelPosition] = useState<{ left: number; top: number; maxHeight: number; maxWidth?: number }>(
     { left: 0, top: 0, maxHeight: 0 },
   );
@@ -132,16 +132,20 @@ export function Menu({
         return;
       }
       const trigger = triggerRef.current;
-      if (!trigger) return;
+      const panel = panelRef.current;
+      if (!trigger || !panel) return;
       const rect = trigger.getBoundingClientRect();
+      const zoom = panel.currentCSSZoom || 1;
       const margin = 8;
-      const width = panelRef.current?.offsetWidth || Math.min(320, window.innerWidth - margin * 2);
-      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
-      const top = Math.max(margin, Math.min(rect.bottom + 4, window.innerHeight - margin));
-      const maxHeight = Math.max(0, window.innerHeight - top - margin);
+      const maxWidth = Math.max(0, window.innerWidth - margin * 2) / zoom;
+      const width = Math.min(panel.offsetWidth || 320, maxWidth) * zoom;
+      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)) / zoom;
+      const top = Math.max(margin, Math.min(rect.bottom + 4 * zoom, window.innerHeight - margin));
+      const maxHeight = Math.max(0, window.innerHeight - top - margin) / zoom;
       setPanelPosition((previous) =>
-        previous.left === left && previous.top === top && previous.maxHeight === maxHeight
-          ? previous : { left, top, maxHeight });
+        previous.left === left && previous.top === top / zoom &&
+          previous.maxWidth === maxWidth && previous.maxHeight === maxHeight
+          ? previous : { left, top: top / zoom, maxWidth, maxHeight });
     }
     function changedViewport() {
       setSubmenuId(null);
@@ -165,17 +169,26 @@ export function Menu({
     if (!open || !submenuActions || !submenuRef.current) return;
     const anchor = buttons("root").find((button) => button.dataset.actionId === submenuId);
     if (!anchor) return;
+    const panel = submenuRef.current;
     const anchorRect = anchor.getBoundingClientRect();
-    const width = submenuRef.current.offsetWidth || 280;
-    const height = submenuRef.current.offsetHeight || 200;
+    const zoom = panel.currentCSSZoom || 1;
     const margin = 8;
-    const right = anchorRect.right + 4;
-    const left = anchorRect.left - width - 4;
-    const fitRight = right + width <= window.innerWidth - margin;
-    const fitLeft = left >= margin;
-    const x = fitRight ? right : fitLeft ? left : Math.max(margin, Math.min(anchorRect.left, window.innerWidth - width - margin));
+    const viewportWidth = Math.max(0, window.innerWidth - margin * 2);
+    const viewportHeight = Math.max(0, window.innerHeight - margin * 2);
+    const preferredWidth = Math.min(320 * zoom, viewportWidth);
+    const height = Math.min((panel.scrollHeight || 200) * zoom, viewportHeight);
+    const right = anchorRect.right + 4 * zoom;
+    const left = anchorRect.left - 4 * zoom;
+    const rightSpace = window.innerWidth - margin - right;
+    const leftSpace = left - margin;
+    const preferRight = rightSpace >= preferredWidth || rightSpace >= leftSpace;
+    const sideSpace = preferRight ? rightSpace : leftSpace;
+    const fitsSide = sideSpace >= Math.min(150 * zoom, preferredWidth);
+    const width = fitsSide ? Math.min(sideSpace, preferredWidth) : preferredWidth;
+    const x = fitsSide ? (preferRight ? right : left - width)
+      : Math.max(margin, Math.min(anchorRect.left, window.innerWidth - width - margin));
     const y = Math.max(margin, Math.min(anchorRect.top, window.innerHeight - height - margin));
-    setSubmenuPosition({ left: x, top: y });
+    setSubmenuPosition({ left: x / zoom, top: y / zoom, maxWidth: width / zoom, maxHeight: viewportHeight / zoom });
     if (focusSubmenu.current) {
       focusItem("sub", 0);
       focusSubmenu.current = false;
@@ -310,7 +323,7 @@ export function Menu({
         {actions.map((action) => renderItem(action, "root"))}
       </div>}
       {open && submenuActions && createPortal(
-        <div className="menu-panel menu-submenu" role="menu" aria-label={submenu?.label} ref={submenuRef} style={{ left: submenuPosition.left, top: submenuPosition.top }} onKeyDown={(event) => onMenuKey(event, "sub")}>
+        <div className="menu-panel menu-submenu" role="menu" aria-label={submenu?.label} ref={submenuRef} style={submenuPosition} onKeyDown={(event) => onMenuKey(event, "sub")}>
           {submenuActions.map((action) => renderItem(action, "sub"))}
         </div>, document.body)}
     </div>

@@ -16,7 +16,7 @@ The technical contracts are in [architecture.md](architecture.md), visual contra
 
 **Deliver:** Tauri 2/Rust backend, React/TypeScript frontend, strict type checking, typed command bridge, DE/EN localization, settings storage, token engine, theme import/export validation, shared component library, and a component catalog. Add the window shell, rail, splitters, tabs, command palette, status bar, and a settings dialog with category navigation. The app opens with placeholder content; no TeX build is claimed.
 
-**Exit gate:** The shell runs on Windows 10/11 x64; light/dark/system and imported themes switch safely; all shared components show their states and are keyboard-operable; 200% zoom and reduced motion work. An invalid theme keeps the active theme. Build and test commands are documented in README when they first exist.
+**Exit gate:** The shell runs on Windows 10/11 x64. Light, dark, system, and imported themes switch safely. Shared components show their states and support keyboard operation. At 200% zoom users can reach the File menu, its recent submenu, and the command palette. The activity rail can reveal a collapsed sidebar, and the palette can open either project search or the active editor's find and replace panel. Reduced motion works. An invalid theme keeps the active theme. Build and test commands are documented in README when they first exist.
 
 ## Stage 2 — projects, files, and editing
 

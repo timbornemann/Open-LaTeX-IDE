@@ -111,6 +111,7 @@ const editorTheme = EditorView.theme({
   ".cm-snippetFieldPosition": { borderLeftColor: "var(--accent)" },
 });
 const programmatic = Annotation.define<boolean>();
+export type EditorSearchRequest = { path: string; kind: "find" | "replace"; id: number };
 type LspLocation = {
   path?: string;
   uri?: string;
@@ -163,6 +164,8 @@ export function Editor({
   keybindings = {},
   navigation,
   insertion,
+  searchRequest,
+  onSearchRequestHandled,
   completionSnapshot,
   completionContextKey,
   language = "en",
@@ -192,6 +195,8 @@ export function Editor({
     id: number;
   } | null;
   insertion?: { path: string; text: string; id: number } | null;
+  searchRequest?: EditorSearchRequest | null;
+  onSearchRequestHandled?: (id: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -388,6 +393,12 @@ export function Editor({
     });
     editor.focus();
   }, [navigation?.id, navigation?.path, path]);
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || !searchRequest || searchRequest.path !== path) return;
+    (searchRequest.kind === "replace" ? openEditorReplace : openEditorFind)(editor);
+    onSearchRequestHandled?.(searchRequest.id);
+  }, [searchRequest, path, onSearchRequestHandled]);
   useEffect(() => {
     const editor = view.current;
     if (!editor || !insertion || insertion.path !== path) return;

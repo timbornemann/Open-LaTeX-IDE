@@ -129,4 +129,35 @@ describe("File menu", () => {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
     }
   });
+
+  it("keeps a 200% menu and its compressed submenu next to their anchors", () => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const zoom = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "currentCSSZoom");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 680 });
+    Object.defineProperty(HTMLElement.prototype, "currentCSSZoom", { configurable: true, value: 2 });
+    try {
+      render(<FileMenu language="en" label="File" actions={[
+        { id: "recent", label: "Recent projects", enabled: true, onSelect: vi.fn(), children: [action("Thesis")] },
+      ]} />);
+      const file = screen.getByRole("button", { name: "File" });
+      vi.spyOn(file, "getBoundingClientRect").mockReturnValue(new DOMRect(24, 10, 75, 60));
+      fireEvent.click(file);
+      expect(screen.getByRole("menu", { name: "File" })).toHaveStyle({
+        left: "12px", top: "39px", maxHeight: "297px",
+      });
+      const recent = screen.getByRole("menuitem", { name: "Recent projects" });
+      vi.spyOn(recent, "getBoundingClientRect").mockReturnValue(new DOMRect(32, 146, 624, 60));
+      fireEvent.pointerEnter(recent);
+      expect(screen.getByRole("menu", { name: "Recent projects" })).toHaveStyle({
+        left: "332px", top: "73px", maxWidth: "176px",
+      });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+      if (zoom) Object.defineProperty(HTMLElement.prototype, "currentCSSZoom", zoom);
+      else Reflect.deleteProperty(HTMLElement.prototype, "currentCSSZoom");
+    }
+  });
 });

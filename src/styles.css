@@ -92,24 +92,6 @@ h3 {
   background: var(--canvas);
   overflow: hidden;
 }
-.topbar {
-  height: var(--toolbar-height);
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.topbar strong {
-  font-size: var(--type-section);
-  font-weight: 600;
-  min-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .menu-root {
   position: relative;
   flex: none;
@@ -228,29 +210,6 @@ h3 {
 .spacer {
   flex: 1;
 }
-.quick-command {
-  height: 28px;
-  min-width: 260px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--textMuted);
-  background: var(--canvas);
-  padding: 0 8px;
-  text-align: left;
-}
-.topbar .quick-command {
-  justify-content: flex-start;
-  border-color: var(--border);
-  background: var(--canvas);
-  color: var(--textMuted);
-}
-.quick-command kbd {
-  margin-left: auto;
-  font-size: var(--type-metadata);
-}
 .button,
 .icon-button {
   display: inline-flex;
@@ -298,13 +257,14 @@ h3 {
 }
 .welcome {
   flex: 1;
+  min-width: 0;
   display: grid;
   place-items: center;
 }
 .welcome-card {
   text-align: center;
-  width: min(480px, 80vw);
-  padding: 40px;
+  width: min(480px, 100%);
+  padding: clamp(var(--space-3), 4vw, var(--space-6));
 }
 .welcome-card p {
   color: var(--textMuted);
@@ -322,6 +282,7 @@ h3 {
 }
 .welcome-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   margin-top: 24px;
@@ -330,24 +291,6 @@ h3 {
   flex: 1;
   min-height: 0;
   display: flex;
-}
-.rail {
-  width: 48px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 0;
-  border-right: 1px solid var(--border);
-  background: var(--surface);
-}
-.rail .icon-button {
-  height: 36px;
-  width: 36px;
-}
-.rail [aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--selection);
 }
 .workspace-area {
   flex: 1;
@@ -883,6 +826,13 @@ h3 {
   color: var(--textMuted);
   font-size: var(--type-metadata);
 }
+.statusbar-project {
+  min-inline-size: 0;
+  max-inline-size: min(30%, 18rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .statusbar button {
   padding: 0;
   border: 0;
@@ -901,8 +851,7 @@ h3 {
   flex-direction: column;
   gap: 2px;
 }
-.search-results button,
-.command-list button {
+.search-results button {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -913,9 +862,7 @@ h3 {
   color: var(--text);
   padding: 7px;
 }
-.search-results button:hover,
-.command-list button:hover,
-.command-list button.selected {
+.search-results button:hover {
   background: var(--selection);
 }
 .search-results span {
@@ -1212,20 +1159,6 @@ select {
 .inline-search .field {
   flex: 1;
 }
-.palette-input {
-  width: 100%;
-}
-.command-list {
-  max-height: 360px;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-}
-.command-empty {
-  padding: var(--space-3);
-  color: var(--textMuted);
-}
 .package-install-log {
   max-height: min(320px, 40vh);
   overflow: auto;
@@ -1288,9 +1221,6 @@ select {
   word-break: break-word;
 }
 @media (max-width: 1100px) {
-  .quick-command {
-    min-width: 180px;
-  }
   .sidebar {
     min-width: 150px;
   }
@@ -1662,13 +1592,6 @@ select {
 }
 
 @media (max-width: 700px) {
-  .topbar strong {
-    min-width: 0;
-    flex: 1;
-  }
-  .quick-command {
-    display: none;
-  }
   .upper-row {
     position: relative;
   }

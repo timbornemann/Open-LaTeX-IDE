@@ -426,7 +426,8 @@ describe("App project session flow", () => {
     const cancel = vi.spyOn(api, "cancelWorkspaceOpen").mockResolvedValue({ canceled: false });
     render(<App />);
     await waitFor(() => expect(screen.getAllByText("First").length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByRole("button", { name: "Open folder" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "File" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open folder" }));
     await waitFor(() => expect(complete).toHaveBeenCalled());
     releaseTree();
     expect(await screen.findByRole("textbox", { name: "Editor main.tex" })).toBeInTheDocument();
