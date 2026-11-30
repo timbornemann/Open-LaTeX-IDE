@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   asAppError,
@@ -21,6 +27,7 @@ import {
 } from "./diagnostics";
 import { t } from "./i18n";
 import { displayAppError, displayErrorCode } from "./errorMessages";
+import { containsEntry, parentDirectory } from "./explorerPaths";
 import { usesAutomaticPdfEngine } from "./pdfEngine";
 
 export type OpenDocument = DocumentData & {
@@ -119,6 +126,27 @@ function earlyActivity(
   return created;
 }
 
+function treeDirectoryVisible(
+  path: string,
+  expanded: Record<string, boolean>,
+): boolean {
+  for (let directory = path; directory; directory = parentDirectory(directory)) {
+    if (expanded[directory] !== true) return false;
+  }
+  return true;
+}
+
+function sameTreeEntries(left: TreeEntry[], right: TreeEntry[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((entry, index) => {
+      const next = right[index];
+      return entry.path === next.path && entry.name === next.name &&
+        entry.kind === next.kind && entry.size === next.size;
+    })
+  );
+}
+
 export function useWorkspace(
   settings: UserSettings,
   report: (message: string) => void,
@@ -126,12 +154,21 @@ export function useWorkspace(
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [tree, setTree] = useState<TreeEntry[]>([]);
   const [treeLoading, setTreeLoading] = useState<Record<string, boolean>>({});
+  const treeSnapshots = useRef(new Map<string, TreeEntry[]>());
   const loadedDirectories = useRef(new Set<string>());
-  const loadingDirectories = useRef(new Set<string>());
-  const treeRequests = useRef<Record<string, number>>({});
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({
+  const treeRequests = useRef(new Map<string, symbol>());
+  const [expanded, setExpandedState] = useState<Record<string, boolean>>({
     "": true,
   });
+  const expandedRef = useRef(expanded);
+  const setExpanded = useCallback(
+    (update: SetStateAction<Record<string, boolean>>) => {
+      const next = typeof update === "function" ? update(expandedRef.current) : update;
+      expandedRef.current = next;
+      setExpandedState(next);
+    },
+    [],
+  );
   const [documents, setDocuments] = useState<Record<string, OpenDocument>>({});
   const [missingRecovery, setMissingRecovery] = useState<MissingRecovery[]>([]);
   const missingRecoveryPaths = useRef(new Set<string>());
@@ -331,79 +368,169 @@ export function useWorkspace(
     await recoveryWrites.current[path];
   }, []);
 
-  const refreshTree = useCallback(
-    async (directory = "") => {
+  const updateTreeDirectory = useCallback(
+    (folder: string, entries: TreeEntry[], complete: boolean) => {
+      const previous = treeSnapshots.current.get(folder);
+      if (previous && sameTreeEntries(previous, entries)) return;
+      if (complete && previous) {
+        const directories = new Set(
+          entries.filter((entry) => entry.kind === "directory").map((entry) => entry.path),
+        );
+        const removed = previous.filter(
+          (entry) => entry.kind === "directory" && !directories.has(entry.path),
+        );
+        if (removed.length) {
+          const isRemoved = (path: string) =>
+            removed.some((entry) => containsEntry(entry.path, path));
+          for (const cached of treeSnapshots.current.keys()) {
+            if (isRemoved(cached)) treeSnapshots.current.delete(cached);
+          }
+          for (const loaded of loadedDirectories.current) {
+            if (isRemoved(loaded)) loadedDirectories.current.delete(loaded);
+          }
+          for (const pending of treeRequests.current.keys()) {
+            if (isRemoved(pending)) treeRequests.current.delete(pending);
+          }
+          const withoutRemoved = (state: Record<string, boolean>) =>
+            Object.fromEntries(Object.entries(state).filter(([path]) => !isRemoved(path)));
+          setTreeLoading(withoutRemoved);
+          setExpanded(withoutRemoved);
+        }
+      }
+      treeSnapshots.current.set(folder, entries);
+      setTree(Array.from(treeSnapshots.current.values()).flat());
+    },
+    [setExpanded],
+  );
+
+  const readTreeDirectory = useCallback(
+    async (folder: string, firstPageReady?: () => void) => {
       const w = workspaceRef.current;
       if (!w) return;
       const epoch = sessionEpoch.current;
+      const request = Symbol(folder);
+      const isCurrent = () =>
+        workspaceRef.current?.workspaceId === w.workspaceId &&
+        sessionEpoch.current === epoch &&
+        treeRequests.current.get(folder) === request;
+      treeRequests.current.set(folder, request);
+      loadedDirectories.current.delete(folder);
+      const hasSnapshot = treeSnapshots.current.has(folder);
+      if (!hasSnapshot) {
+        setTreeLoading((old) => old[folder] === true ? old : { ...old, [folder]: true });
+      }
+      // A new directory loads progressively. An existing directory keeps its
+      // current rows until the replacement pages describe one whole snapshot.
       try {
-        const directories = directory
-          ? [directory]
-          : [
-              "",
-              ...Object.keys(expanded).filter((path) => path && expanded[path]),
-            ];
-        for (const folder of directories) {
-          const request = (treeRequests.current[folder] ?? 0) + 1;
-          treeRequests.current[folder] = request;
-          loadingDirectories.current.add(folder);
-          setTreeLoading((old) => ({ ...old, [folder]: true }));
+        for (let attempt = 0; attempt < 3; attempt += 1) {
           const entries: TreeEntry[] = [];
+          let revision: number | undefined;
           let cursor: number | null = 0;
-          try {
-            while (cursor !== null) {
-              const page = await api.listTree(w.workspaceId, folder, cursor);
-              if (
-                workspaceRef.current?.workspaceId !== w.workspaceId ||
-                sessionEpoch.current !== epoch ||
-                treeRequests.current[folder] !== request
-              )
-                return;
-              entries.push(...page.entries);
-              cursor = page.nextCursor;
-              const snapshot = [...entries];
-              setTree((old) => [
-                ...old.filter((item) =>
-                  folder
-                    ? !item.path.startsWith(`${folder}/`)
-                    : item.path.includes("/"),
-                ),
-                ...snapshot,
-              ]);
+          while (cursor !== null) {
+            const page = await api.listTree(w.workspaceId, folder, cursor);
+            if (!isCurrent()) return;
+            if (
+              page.workspaceRevision < w.workspaceRevision ||
+              (revision !== undefined && page.workspaceRevision !== revision)
+            ) break;
+            if (
+              page.nextCursor !== null &&
+              (!Number.isSafeInteger(page.nextCursor) || page.nextCursor <= cursor)
+            ) {
+              throw new Error("Invalid directory cursor");
             }
+            revision = page.workspaceRevision;
+            entries.push(...page.entries);
+            cursor = page.nextCursor;
+            if (cursor === null || (!hasSnapshot && attempt === 0)) {
+              updateTreeDirectory(folder, [...entries], cursor === null);
+            }
+            if (firstPageReady) {
+              firstPageReady();
+              firstPageReady = undefined;
+            }
+          }
+          if (cursor === null) {
             loadedDirectories.current.add(folder);
-          } finally {
-            if (treeRequests.current[folder] === request) {
-              loadingDirectories.current.delete(folder);
-              setTreeLoading((old) => ({ ...old, [folder]: false }));
-            }
+            return;
           }
         }
       } catch (error) {
-        if (sessionEpoch.current === epoch)
-          report(displayAppError(error, settings.language));
+        if (isCurrent()) report(displayAppError(error, settings.language));
+      } finally {
+        if (isCurrent()) {
+          treeRequests.current.delete(folder);
+          setTreeLoading((old) => old[folder] === true ? { ...old, [folder]: false } : old);
+        }
       }
     },
-    [report, expanded, settings.language],
+    [report, settings.language, updateTreeDirectory],
+  );
+  const refreshTree = useCallback(
+    async (directory?: string) => {
+      const epoch = sessionEpoch.current;
+      const current = expandedRef.current;
+      const directories = directory !== undefined
+        ? [directory]
+        : ["", ...Object.keys(current).filter((path) => path && current[path] === true)];
+      for (const folder of directories) {
+        if (sessionEpoch.current !== epoch) return;
+        if (directory !== undefined || treeDirectoryVisible(folder, expandedRef.current)) {
+          await readTreeDirectory(folder);
+        }
+      }
+    },
+    [readTreeDirectory],
   );
   const ensureTree = useCallback(
     async (directory: string) => {
-      if (
-        loadedDirectories.current.has(directory) ||
-        loadingDirectories.current.has(directory)
-      )
-        return;
-      await refreshTree(directory);
+      const epoch = sessionEpoch.current;
+      const descendants = Object.keys(expandedRef.current).filter((path) =>
+        path && path !== directory && (!directory || containsEntry(directory, path)),
+      );
+      for (const folder of [directory, ...descendants]) {
+        if (sessionEpoch.current !== epoch) return;
+        if (folder !== directory && !treeDirectoryVisible(folder, expandedRef.current)) continue;
+        if (!loadedDirectories.current.has(folder) && !treeRequests.current.has(folder)) {
+          await readTreeDirectory(folder);
+        }
+      }
     },
-    [refreshTree],
+    [readTreeDirectory],
   );
   const cancelTreeLoad = useCallback((directory: string) => {
-    if (!loadingDirectories.current.has(directory)) return;
-    treeRequests.current[directory] =
-      (treeRequests.current[directory] ?? 0) + 1;
-    loadingDirectories.current.delete(directory);
-    setTreeLoading((old) => ({ ...old, [directory]: false }));
+    const canceled = Array.from(treeRequests.current.keys()).filter((path) =>
+      !directory || containsEntry(directory, path),
+    );
+    if (!canceled.length) return;
+    for (const path of canceled) treeRequests.current.delete(path);
+    const canceledLoading = Object.fromEntries(canceled.map((path) => [path, false]));
+    setTreeLoading((old) => ({ ...old, ...canceledLoading }));
   }, []);
+  const refreshChangedTree = useCallback(
+    async (paths?: string[]) => {
+      if (!paths?.length) {
+        await refreshTree();
+        return;
+      }
+      const changes = paths.filter((path) => path && !path.split("/").includes(".open-latex-ide"));
+      if (!changes.length) return;
+      const folders = new Set(changes.map(parentDirectory));
+      // A directory can be replaced as a whole without events for its files.
+      for (const folder of [...treeSnapshots.current.keys(), ...treeRequests.current.keys()]) {
+        if (changes.some((path) => containsEntry(path, folder))) folders.add(folder);
+      }
+      const epoch = sessionEpoch.current;
+      for (const folder of Array.from(folders).sort((a, b) => a.length - b.length)) {
+        if (sessionEpoch.current !== epoch) return;
+        loadedDirectories.current.delete(folder);
+        if (treeRequests.current.has(folder) || treeDirectoryVisible(folder, expandedRef.current)) {
+          await readTreeDirectory(folder);
+        }
+      }
+    },
+    [readTreeDirectory, refreshTree],
+  );
 
   const loadWorkspace = useCallback(
     async (w: Workspace | null) => {
@@ -441,11 +568,10 @@ export function useWorkspace(
       setWorkspace(w);
       workspaceRef.current = w;
       setTree([]);
+      treeSnapshots.current.clear();
       loadedDirectories.current.clear();
-      loadingDirectories.current.clear();
-      treeRequests.current = {};
-      if (w) loadingDirectories.current.add("");
-      setTreeLoading(w ? { "": true } : {});
+      treeRequests.current.clear();
+      setTreeLoading({});
       setExpanded({ "": true });
       documentsRef.current = {};
       setDocuments({});
@@ -467,48 +593,14 @@ export function useWorkspace(
       setPackageInstall(null);
       if (!w) return;
       try {
-        const firstPage = await api.listTree(w.workspaceId, "", 0);
+        await new Promise<void>((resolve) => {
+          void readTreeDirectory("", resolve).then(resolve);
+        });
         if (
           workspaceRef.current?.workspaceId !== w.workspaceId ||
           sessionEpoch.current !== epoch
         )
           return;
-        const treeRequest = (treeRequests.current[""] ?? 0) + 1;
-        treeRequests.current[""] = treeRequest;
-        setTree(firstPage.entries);
-        void (async () => {
-          const entries = [...firstPage.entries];
-          let cursor = firstPage.nextCursor;
-          try {
-            while (cursor !== null) {
-              const page = await api.listTree(w.workspaceId, "", cursor);
-              if (
-                workspaceRef.current?.workspaceId !== w.workspaceId ||
-                sessionEpoch.current !== epoch ||
-                treeRequests.current[""] !== treeRequest
-              )
-                return;
-              entries.push(...page.entries);
-              setTree([...entries]);
-              cursor = page.nextCursor;
-            }
-            loadedDirectories.current.add("");
-          } catch (error) {
-            if (
-              sessionEpoch.current === epoch &&
-              treeRequests.current[""] === treeRequest
-            )
-              report(displayAppError(error, settings.language));
-          } finally {
-            if (
-              sessionEpoch.current === epoch &&
-              treeRequests.current[""] === treeRequest
-            ) {
-              loadingDirectories.current.delete("");
-              setTreeLoading((old) => ({ ...old, "": false }));
-            }
-          }
-        })();
         const recovery = await api.listRecovery(w.workspaceId);
         for (const item of recovery.buffers) {
           try {
@@ -559,12 +651,10 @@ export function useWorkspace(
           }
         }
       } catch (error) {
-        if (sessionEpoch.current === epoch)
-          setTreeLoading((old) => ({ ...old, "": false }));
-        report(displayAppError(error, settings.language));
+        if (sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
       }
     },
-    [report, flushRecovery, settings.language],
+    [report, flushRecovery, settings.language, readTreeDirectory, setExpanded],
   );
 
   const openDocument = useCallback(
@@ -1956,7 +2046,7 @@ export function useWorkspace(
                   }
                 : old,
             );
-            void refreshTree();
+            void refreshChangedTree(event.paths);
             const config = workspaceRef.current.projectConfig;
             if (
               config.mainDocument &&
@@ -2155,7 +2245,7 @@ export function useWorkspace(
     };
   }, [
     workspace?.workspaceId,
-    refreshTree,
+    refreshChangedTree,
     refreshConfig,
     refreshArtifact,
     markArtifactStale,

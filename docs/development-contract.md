@@ -22,6 +22,8 @@ This document records the Tauri 2 JSON wire contract used during implementation.
 | `save_document` | `{workspaceId,path,content,expectedRevision:string}` | `{path,revision,workspaceRevision}`; `EXTERNAL_CHANGE` detail is JSON `{diskContent,diskRevision}` |
 | `search_workspace` | `{workspaceId,query,caseSensitive?:boolean,limit?:number}` | `{matches:[{path,line,column,preview}],truncated}` |
 | `create_entry` | `{workspaceId,path,kind:"file"\|"directory",content?:string}` | `{workspaceRevision}` |
+| `copy_entry` | `{workspaceId,from,to}` | `{workspaceRevision}`. The native backend copies saved regular files and directories inside the owned workspace and publishes the destination only once the copy succeeds. It rejects an existing destination, a directory copied into itself, and links or special entries encountered during the copy. |
+| `reveal_entry` | `{workspaceId,path}` | `{revealed:true}`. Reveals the entry in the system file manager. An empty path opens the workspace root. |
 | `delete_entry` | `{workspaceId,path,expectedRevision?:string}` | `{workspaceRevision}` |
 | `preview_move` | `{workspaceId,from,to}` | `{changes:[{path,before,after,expectedRevision}],warnings:string[]}` |
 | `move_entry` | `{workspaceId,from,to,updates?:ReviewedChange[]}` | `{workspaceRevision}` |

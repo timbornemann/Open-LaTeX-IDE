@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { CircleAlert, Copy, Info, TriangleAlert } from "lucide-react";
 import type { Diagnostic } from "./bridge";
+import { writeClipboardText } from "./clipboard";
 import { diagnosticSeverityLabel, t, type Language } from "./i18n";
 import { Button, IconButton, Notice, Select, TextField } from "./ui";
 
@@ -91,25 +92,6 @@ function problemText(problem: Problem) {
   return `${details.join(" · ")}\n${problem.diagnostic.message}`;
 }
 
-function copyUsingSelection(text: string) {
-  const previousFocus = document.activeElement;
-  const field = document.createElement("textarea");
-  field.className = "clipboard-selection";
-  field.value = text;
-  field.readOnly = true;
-  field.tabIndex = -1;
-  field.setAttribute("aria-hidden", "true");
-  document.body.append(field);
-  try {
-    field.focus({ preventScroll: true });
-    field.select();
-    if (!document.execCommand?.("copy")) throw new Error("Clipboard write failed");
-  } finally {
-    field.remove();
-    if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
-  }
-}
-
 export function ProblemsView({
   diagnostics,
   language,
@@ -150,15 +132,7 @@ export function ProblemsView({
     setCopyState("copying");
     try {
       const text = problems.map(problemText).join("\n\n");
-      if (navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          copyUsingSelection(text);
-        }
-      } else {
-        copyUsingSelection(text);
-      }
+      await writeClipboardText(text);
       setCopyState("copied");
     } catch {
       setCopyState("failed");

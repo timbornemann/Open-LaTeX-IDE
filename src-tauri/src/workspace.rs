@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs,
-    io::{Read, Write},
+    io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -12,7 +12,25 @@ use std::{
 };
 
 pub const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
+const COPY_STAGING_PREFIX: &str = ".oli-tmp-copy-";
 type TreeCache = HashMap<PathBuf, (u64, Arc<Vec<TreeEntry>>)>;
+
+enum MoveRename {
+    Ordinary,
+    #[cfg(windows)]
+    CaseOnly,
+}
+
+impl MoveRename {
+    fn apply(&self, source: &Path, target: &Path) -> io::Result<()> {
+        match self {
+            Self::Ordinary => fs::rename(source, target),
+            #[cfg(windows)]
+            Self::CaseOnly => rename_without_replacement(source, target),
+        }
+    }
+}
+
 pub fn read_bounded(path: &Path, limit: usize) -> AppResult<Vec<u8>> {
     let mut bytes = Vec::new();
     fs::File::open(path)
@@ -202,11 +220,108 @@ impl Workspace {
         if !source.exists() {
             return Err(AppError::new("NOT_FOUND", from));
         }
-        if target.exists() {
-            return Err(AppError::new("ALREADY_EXISTS", to));
-        }
-        fs::rename(source, target)?;
+        move_rename(&source, &target, to)?.apply(&source, &target)?;
         Ok(self.changed())
+    }
+
+    pub fn copy_entry(&self, from: &str, to: &str) -> AppResult<u64> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| AppError::new("INTERNAL", "write lock"))?;
+        let source = self.resolve(from)?;
+        let target = self.resolve(to)?;
+        let (source, _) = self.checked_regular_entry(&source)?;
+        let parent = target
+            .parent()
+            .filter(|parent| parent.is_dir())
+            .ok_or_else(|| AppError::new("NOT_DIRECTORY", to))?;
+        let parent = self.canonical_workspace_path(parent)?;
+        if parent.starts_with(&source) {
+            return Err(AppError::new("INVALID_COPY_TARGET", to));
+        }
+        let target = parent.join(
+            target
+                .file_name()
+                .ok_or_else(|| AppError::new("PATH_OUTSIDE_WORKSPACE", to))?,
+        );
+        match target.symlink_metadata() {
+            Ok(_) => return Err(AppError::new("ALREADY_EXISTS", to)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+
+        let staging = tempfile::Builder::new()
+            .prefix(COPY_STAGING_PREFIX)
+            .tempdir_in(&parent)?;
+        let staged = staging.path().join("entry");
+        self.copy_saved_tree(source, staged.clone())?;
+        if self.canonical_workspace_path(staging.path())? != staging.path() {
+            return Err(AppError::new("PATH_OUTSIDE_WORKSPACE", to));
+        }
+        if let Err(error) = rename_without_replacement(&staged, &target) {
+            if error.kind() == io::ErrorKind::AlreadyExists || target.symlink_metadata().is_ok() {
+                return Err(AppError::new("ALREADY_EXISTS", to));
+            }
+            return Err(error.into());
+        }
+        Ok(self.changed())
+    }
+
+    pub fn reveal_path(&self, path: &str) -> AppResult<PathBuf> {
+        if path.is_empty() {
+            return self.canonical_workspace_path(&self.root);
+        }
+        let (resolved, _) = self.checked_regular_entry(&self.resolve(path)?)?;
+        Ok(resolved)
+    }
+
+    fn canonical_workspace_path(&self, path: &Path) -> AppResult<PathBuf> {
+        let canonical = path.canonicalize()?;
+        if !canonical.starts_with(&self.root) {
+            return Err(AppError::new(
+                "PATH_OUTSIDE_WORKSPACE",
+                path.display().to_string(),
+            ));
+        }
+        Ok(canonical)
+    }
+
+    fn checked_regular_entry(&self, path: &Path) -> AppResult<(PathBuf, fs::Metadata)> {
+        let metadata = path.symlink_metadata().map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                AppError::new("NOT_FOUND", path.display().to_string())
+            } else {
+                error.into()
+            }
+        })?;
+        if !regular_entry(&metadata) {
+            return Err(AppError::new(
+                "UNSUPPORTED_ENTRY",
+                path.display().to_string(),
+            ));
+        }
+        Ok((self.canonical_workspace_path(path)?, metadata))
+    }
+
+    fn copy_saved_tree(&self, source: PathBuf, target: PathBuf) -> AppResult<()> {
+        let mut pending = vec![(source, target)];
+        while let Some((source, target)) = pending.pop() {
+            let (source, metadata) = self.checked_regular_entry(&source)?;
+            if metadata.is_dir() {
+                fs::create_dir(&target)?;
+                for child in fs::read_dir(&source)? {
+                    let child = child?;
+                    let name = child.file_name();
+                    if !is_copy_staging_path(Path::new(&name)) {
+                        pending.push((child.path(), target.join(name)));
+                    }
+                }
+            } else {
+                copy_regular_file(&source, &target)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn move_reviewed(
@@ -221,11 +336,9 @@ impl Workspace {
             .map_err(|_| AppError::new("INTERNAL", "write lock"))?;
         let source = self.resolve(from)?;
         let target = self.resolve(to)?;
-        if target.exists() {
-            return Err(AppError::new("ALREADY_EXISTS", to));
-        }
+        let rename = move_rename(&source, &target, to)?;
         self.validate_changes(changes)?;
-        fs::rename(&source, &target)?;
+        rename.apply(&source, &target)?;
         let moved_changes: Vec<ReviewedChange> = changes
             .iter()
             .cloned()
@@ -245,7 +358,7 @@ impl Workspace {
                 revision
             }),
             Err(error) => {
-                if let Err(rollback) = fs::rename(&target, &source) {
+                if let Err(rollback) = rename.apply(&target, &source) {
                     Err(AppError::new(
                         "ROLLBACK_FAILED",
                         format!(
@@ -388,21 +501,15 @@ impl Workspace {
                 .filter_map(Result::ok)
                 .filter_map(|entry| {
                     let name = entry.file_name().to_string_lossy().into_owned();
-                    if name == ".open-latex-ide" || invalid_windows_name(&name) {
+                    if name == ".open-latex-ide"
+                        || name.starts_with(COPY_STAGING_PREFIX)
+                        || invalid_windows_name(&name)
+                    {
                         return None;
                     }
                     let path = entry.path();
                     let metadata = path.symlink_metadata().ok()?;
-                    if metadata.file_type().is_symlink() {
-                        return None;
-                    }
-                    #[cfg(windows)]
-                    let reparse_point = {
-                        use std::os::windows::fs::MetadataExt;
-                        metadata.file_attributes() & 0x400 != 0
-                    };
-                    #[cfg(windows)]
-                    if reparse_point {
+                    if !regular_entry(&metadata) {
                         return None;
                     }
                     Some(TreeEntry {
@@ -457,6 +564,141 @@ impl Workspace {
             workspace_revision: self.revision(),
         })
     }
+}
+
+fn move_rename(source: &Path, target: &Path, relative_target: &str) -> AppResult<MoveRename> {
+    if !target.exists() {
+        return Ok(MoveRename::Ordinary);
+    }
+    #[cfg(windows)]
+    if is_case_only_move(source, target) {
+        return Ok(MoveRename::CaseOnly);
+    }
+    #[cfg(not(windows))]
+    let _ = source;
+    Err(AppError::new("ALREADY_EXISTS", relative_target))
+}
+
+#[cfg(windows)]
+fn is_case_only_move(source: &Path, target: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
+
+    let (Some(from), Some(to)) = (source.file_name(), target.file_name()) else {
+        return false;
+    };
+    if from == to || source.parent() != target.parent() {
+        return false;
+    }
+    let from_wide: Vec<_> = from.encode_wide().chain([0]).collect();
+    let to_wide: Vec<_> = to.encode_wide().chain([0]).collect();
+    // The buffers are live, NUL-terminated filenames. Windows supplies the case table.
+    if unsafe { CompareStringOrdinal(from_wide.as_ptr(), -1, to_wide.as_ptr(), -1, 1) }
+        != CSTR_EQUAL
+    {
+        return false;
+    }
+    let (Ok(actual_source), Ok(actual_target)) = (source.canonicalize(), target.canonicalize())
+    else {
+        return false;
+    };
+    actual_source == actual_target
+        && actual_source.file_name() == Some(from)
+        && source
+            .symlink_metadata()
+            .is_ok_and(|metadata| regular_entry(&metadata))
+        && target
+            .symlink_metadata()
+            .is_ok_and(|metadata| regular_entry(&metadata))
+}
+
+pub(crate) fn is_copy_staging_path(path: &Path) -> bool {
+    path.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(|name| name.starts_with(COPY_STAGING_PREFIX))
+    })
+}
+
+fn regular_entry(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    metadata.is_file() || metadata.is_dir()
+}
+
+fn copy_regular_file(source: &Path, target: &Path) -> AppResult<()> {
+    #[cfg(windows)]
+    let mut input = {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(source)?
+    };
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    let mut input = {
+        use rustix::fs::{open, Mode, OFlags};
+        fs::File::from(
+            open(
+                source,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+                Mode::empty(),
+            )
+            .map_err(io::Error::from)?,
+        )
+    };
+    #[cfg(not(any(windows, target_os = "linux", target_vendor = "apple")))]
+    let mut input = fs::File::open(source)?;
+
+    let metadata = input.metadata()?;
+    if !metadata.is_file() || !regular_entry(&metadata) {
+        return Err(AppError::new(
+            "UNSUPPORTED_ENTRY",
+            source.display().to_string(),
+        ));
+    }
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
+    io::copy(&mut input, &mut output)?;
+    #[cfg(unix)]
+    output.set_permissions(metadata.permissions())?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn rename_without_replacement(source: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let source: Vec<_> = source.as_os_str().encode_wide().chain([0]).collect();
+    let target: Vec<_> = target.as_os_str().encode_wide().chain([0]).collect();
+    // Both pointers reference live, NUL-terminated UTF-16 paths.
+    if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn rename_without_replacement(source: &Path, target: &Path) -> io::Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE).map_err(io::Error::from)
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_vendor = "apple")))]
+fn rename_without_replacement(_source: &Path, _target: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Atomic copy is unsupported on this platform",
+    ))
 }
 
 fn path_contains(root: &Path, candidate: &Path) -> bool {
@@ -803,6 +1045,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         fs::write(root.path().join("first.tex"), "one").unwrap();
+        let staging = Path::new(".oli-tmp-copy-abcdef").join("entry");
+        fs::create_dir_all(root.path().join(&staging)).unwrap();
+        assert!(is_copy_staging_path(&staging.join("main.tex")));
         let ws = Workspaces::default().open(root.path()).unwrap();
         assert_eq!(ws.tree(None, 0, 10).unwrap().entries.len(), 1);
         fs::write(root.path().join("second.tex"), "two").unwrap();
@@ -816,6 +1061,263 @@ mod tests {
         ws.external_changed();
         assert_eq!(ws.tree(None, 0, 10).unwrap().entries.len(), 2);
     }
+
+    #[test]
+    fn rename_changes_the_spelling_of_a_file() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        fs::write(root.path().join("Übersicht.tex"), "contents").unwrap();
+        fs::write(root.path().join("existing.tex"), "preserved").unwrap();
+        let before = ws.revision();
+
+        for collision in ["Übersicht.tex", "existing.tex"] {
+            assert_eq!(
+                ws.move_entry("Übersicht.tex", collision).unwrap_err().code,
+                "ALREADY_EXISTS"
+            );
+        }
+        assert_eq!(ws.revision(), before);
+        assert_eq!(
+            ws.move_entry("Übersicht.tex", "übersicht.tex").unwrap(),
+            before + 1
+        );
+        assert_eq!(ws.read("übersicht.tex").unwrap().content, "contents");
+        assert_eq!(ws.read("existing.tex").unwrap().content, "preserved");
+        let entries = ws.tree(None, 0, 20).unwrap().entries;
+        assert!(entries.iter().any(|entry| entry.path == "übersicht.tex"));
+        assert!(entries.iter().all(|entry| entry.path != "Übersicht.tex"));
+    }
+
+    #[test]
+    fn reviewed_rename_changes_a_folders_spelling_and_edits_its_contents() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        let source = root.path().join("Quellen");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("main.tex"), "saved").unwrap();
+        let before = ws.revision();
+
+        let revision = ws
+            .move_reviewed(
+                "Quellen",
+                "quellen",
+                &[ReviewedChange {
+                    path: "Quellen/main.tex".into(),
+                    before: "saved".into(),
+                    after: "updated".into(),
+                    expected_revision: fingerprint(b"saved"),
+                }],
+            )
+            .unwrap();
+
+        assert_eq!(revision, before + 1);
+        assert_eq!(ws.read("quellen/main.tex").unwrap().content, "updated");
+        assert_eq!(ws.tree(None, 0, 20).unwrap().entries[0].path, "quellen");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_reviewed_rename_restores_original_spelling_and_contents() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        let source = root.path().join("Quellen");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("main.tex"), "saved").unwrap();
+        let locked_path = root.path().join("locked.tex");
+        fs::write(&locked_path, "locked").unwrap();
+        let _locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(locked_path)
+            .unwrap();
+        let before = ws.revision();
+
+        let error = ws
+            .move_reviewed(
+                "Quellen",
+                "quellen",
+                &[
+                    ReviewedChange {
+                        path: "Quellen/main.tex".into(),
+                        before: "saved".into(),
+                        after: "updated".into(),
+                        expected_revision: fingerprint(b"saved"),
+                    },
+                    ReviewedChange {
+                        path: "locked.tex".into(),
+                        before: "locked".into(),
+                        after: "updated".into(),
+                        expected_revision: fingerprint(b"locked"),
+                    },
+                ],
+            )
+            .unwrap_err();
+
+        assert_eq!(error.code, "IO_ERROR");
+        assert_eq!(ws.revision(), before);
+        assert_eq!(ws.read("Quellen/main.tex").unwrap().content, "saved");
+        assert_eq!(ws.read("locked.tex").unwrap().content, "locked");
+        assert_eq!(ws.tree(None, 0, 20).unwrap().entries[0].path, "Quellen");
+    }
+
+    #[test]
+    fn copy_entry_preserves_binary_files_and_empty_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        let contents = [0, 0xff, 0x12, 0x80];
+        fs::create_dir_all(root.path().join("Quellen/Abbildungen/leer")).unwrap();
+        fs::write(root.path().join("Quellen/Abbildungen/größe.bin"), contents).unwrap();
+        fs::write(root.path().join("Quellen/haupt.tex"), "saved TeX").unwrap();
+        let before = ws.revision();
+        assert_eq!(ws.tree(None, 0, 50).unwrap().entries.len(), 1);
+
+        assert_eq!(ws.copy_entry("Quellen", "Kopie").unwrap(), before + 1);
+        assert_eq!(
+            fs::read(root.path().join("Kopie/Abbildungen/größe.bin")).unwrap(),
+            contents,
+        );
+        assert!(root.path().join("Kopie/Abbildungen/leer").is_dir());
+        assert_eq!(
+            fs::read_to_string(root.path().join("Kopie/haupt.tex")).unwrap(),
+            "saved TeX",
+        );
+        assert!(ws
+            .tree(None, 0, 50)
+            .unwrap()
+            .entries
+            .iter()
+            .any(|entry| entry.path == "Kopie"));
+        assert_eq!(
+            ws.copy_entry("Quellen/haupt.tex", "main.tex").unwrap(),
+            before + 2
+        );
+        assert_eq!(
+            fs::read(root.path().join("main.tex")).unwrap(),
+            b"saved TeX"
+        );
+    }
+
+    #[test]
+    fn copy_entry_rejects_existing_targets_and_recursive_destinations() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        fs::create_dir_all(root.path().join("source/child")).unwrap();
+        fs::create_dir(root.path().join("destination")).unwrap();
+        fs::write(root.path().join("source/main.tex"), "source").unwrap();
+        fs::write(root.path().join("main.tex"), "keep this").unwrap();
+        let before = ws.revision();
+
+        for (from, to, code) in [
+            ("source/main.tex", "main.tex", "ALREADY_EXISTS"),
+            ("source", "destination", "ALREADY_EXISTS"),
+            ("source", "source/child/copy", "INVALID_COPY_TARGET"),
+            ("source", "../outside", "PATH_OUTSIDE_WORKSPACE"),
+        ] {
+            assert_eq!(ws.copy_entry(from, to).unwrap_err().code, code);
+        }
+        assert_eq!(ws.revision(), before);
+        assert_eq!(
+            fs::read(root.path().join("main.tex")).unwrap(),
+            b"keep this"
+        );
+        assert!(!root.path().join("source/child/copy").exists());
+        assert_eq!(
+            fs::read_dir(root.path().join("destination"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn copy_entry_cleans_staging_when_a_child_is_a_symlink_or_junction() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        fs::create_dir(root.path().join("source")).unwrap();
+        fs::write(root.path().join("source/main.tex"), "saved source").unwrap();
+        let link = root.path().join("source").join("linked");
+        #[cfg(windows)]
+        junction(&link, outside.path());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+
+        let before = ws.revision();
+        assert_eq!(
+            ws.copy_entry("source", "copy").unwrap_err().code,
+            "UNSUPPORTED_ENTRY"
+        );
+        assert_eq!(ws.revision(), before);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+        assert_eq!(
+            ws.reveal_path("source/linked").unwrap_err().code,
+            "PATH_OUTSIDE_WORKSPACE",
+        );
+    }
+
+    #[test]
+    fn staged_entry_rename_never_replaces_an_existing_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let staged = root.path().join("stage");
+        let destination = root.path().join("destination");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("main.tex"), "saved source").unwrap();
+        fs::create_dir(&destination).unwrap();
+
+        assert!(rename_without_replacement(&staged, &destination).is_err());
+        assert!(staged.join("main.tex").is_file());
+        assert_eq!(fs::read_dir(destination).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn reveal_path_resolves_only_existing_workspace_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        fs::create_dir(root.path().join("Quellen")).unwrap();
+        fs::write(root.path().join("Quellen/haupt.tex"), "saved TeX").unwrap();
+
+        assert_eq!(ws.reveal_path("").unwrap(), ws.root);
+        assert_eq!(ws.reveal_path("Quellen").unwrap(), ws.root.join("Quellen"));
+        assert_eq!(
+            ws.reveal_path("Quellen/haupt.tex").unwrap(),
+            ws.root.join("Quellen/haupt.tex")
+        );
+        assert_eq!(
+            ws.reveal_path("../outside").unwrap_err().code,
+            "PATH_OUTSIDE_WORKSPACE"
+        );
+        assert_eq!(ws.reveal_path("missing.tex").unwrap_err().code, "NOT_FOUND");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn copy_and_reveal_reject_paths_outside_the_case_sensitive_workspace() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("Project");
+        let outside = parent.path().join("project");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(root.join("main.tex"), "workspace").unwrap();
+        fs::write(outside.join("main.tex"), "outside").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
+        let ws = Workspaces::default().open(&root).unwrap();
+
+        for error in [
+            ws.copy_entry("linked/main.tex", "copy.tex").unwrap_err(),
+            ws.copy_entry("main.tex", "linked/copy.tex").unwrap_err(),
+            ws.reveal_path("linked/main.tex").unwrap_err(),
+        ] {
+            assert_eq!(error.code, "PATH_OUTSIDE_WORKSPACE");
+        }
+        assert!(!root.join("copy.tex").exists());
+        assert!(!outside.join("copy.tex").exists());
+    }
+
     #[test]
     fn stale_save_and_transaction_leave_content_unchanged() {
         let root = tempfile::tempdir().unwrap();

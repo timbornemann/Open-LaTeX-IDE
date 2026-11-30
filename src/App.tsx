@@ -52,7 +52,10 @@ import {
   tabKey,
 } from "./WorkspaceGroups";
 import type { EditorGroup } from "./bridge";
-import { FileTree } from "./FileTree";
+import { FileTree, type ExplorerContextAnchor } from "./FileTree";
+import { ExplorerMenu, ExplorerNameEditor, type ExplorerCommand, type ExplorerNameRequest } from "./ExplorerOverlay";
+import { containsEntry, copiedEntryName, displayEntryPath, entryPath, flattenExplorerTree, parentDirectory } from "./explorerPaths";
+import { writeClipboardText } from "./clipboard";
 import { SettingsView, type SettingsPage } from "./SettingsView";
 import { pdfEngineLabels } from "./pdfEngine";
 import { fixtureEnabled } from "./fixture";
@@ -96,8 +99,6 @@ type Modal =
   | "settings"
   | "newProject"
   | "newFile"
-  | "newFolder"
-  | "move"
   | "delete"
   | "palette"
   | "zotero"
@@ -234,6 +235,20 @@ export function App() {
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [entryName, setEntryName] = useState("");
   const [selectedEntry, setSelectedEntry] = useState<TreeEntry | null>(null);
+  const [explorerContext, setExplorerContext] = useState<{
+    entry: TreeEntry | null;
+    anchor: ExplorerContextAnchor;
+  } | null>(null);
+  const [explorerName, setExplorerName] = useState<ExplorerNameRequest | null>(null);
+  const [explorerSelection, setExplorerSelection] = useState<string | null>(null);
+  const [explorerClipboard, setExplorerClipboard] = useState<{
+    workspaceId: string;
+    entry: TreeEntry;
+    kind: "cut" | "copy";
+  } | null>(null);
+  const explorerMutation = useRef(false);
+  const reviewPending = useRef(false);
+  const [reviewApplying, setReviewApplying] = useState(false);
   const [template, setTemplate] = useState<
     "empty" | "article" | "report" | "thesis"
   >("article");
@@ -273,6 +288,20 @@ export function App() {
   const openingTerminal = useRef(false);
   const language = settings.language;
   const w = model.workspace;
+  useEffect(() => {
+    setExplorerContext(null);
+    setExplorerName(null);
+    setExplorerClipboard(null);
+    setExplorerSelection(null);
+    setSelectedEntry(null);
+  }, [w?.workspaceId]);
+  useEffect(() => setExplorerSelection(null), [model.active]);
+  useEffect(() => {
+    if (sidebar !== "explorer" || sidebarCollapsed || modal) {
+      setExplorerContext(null);
+      setExplorerName(null);
+    }
+  }, [sidebar, sidebarCollapsed, modal]);
   const pdfBuild = model.builds.pdf;
   const pdfEngineResolution =
     (pdfBuild?.workspaceRevision === w?.workspaceRevision
@@ -1125,89 +1154,268 @@ export function App() {
       report(displayAppError(error, language));
     }
   }
-  async function createEntry(kind: "file" | "directory") {
+  async function createEntry() {
     if (!w || !entryName.trim()) return;
     try {
-      await api.createEntry(w.workspaceId, entryName.trim(), kind);
+      await api.createEntry(w.workspaceId, entryName.trim(), "file");
       await model.refreshTree();
       setModal(null);
       setEntryName("");
-      if (kind === "file") await openSource(entryName.trim());
+      await openSource(entryName.trim());
     } catch (error) {
       report(displayAppError(error, language));
     }
   }
-  async function moveEntry() {
-    if (!w || !selectedEntry || !entryName.trim()) return;
-    const from = selectedEntry.path;
-    const to = entryName.trim();
-    if (!model.canMutatePath(from)) {
-      report(t(language, "saveBeforeMove"));
-      return;
-    }
-    try {
-      const preview = await api.previewMove(w.workspaceId, from, to);
-      const changes = preview.changes;
-      model.setReview({
+  function showExplorerDirectory(directory: string) {
+    if (directory) modelRef.current.setExpanded((old) =>
+      old[directory] ? old : { ...old, [directory]: true });
+  }
+
+  function toggleExplorerDirectory(entry: TreeEntry) {
+    setExplorerSelection(entry.path);
+    const expanded = modelRef.current.expanded[entry.path];
+    modelRef.current.setExpanded((old) => ({ ...old, [entry.path]: !expanded }));
+    if (expanded) modelRef.current.cancelTreeLoad(entry.path);
+    else void modelRef.current.ensureTree(entry.path);
+  }
+
+  function openExplorerMenu(entry: TreeEntry | null, anchor: ExplorerContextAnchor) {
+    if (!w || busyActions || modal || model.review) return;
+    if (entry) setExplorerSelection(entry.path);
+    setExplorerName(null);
+    setExplorerContext({ entry, anchor });
+  }
+
+  function editExplorerName(
+    action: ExplorerNameRequest["action"],
+    parent: string,
+    anchor: ExplorerContextAnchor,
+    entry?: TreeEntry,
+  ) {
+    if (!w || busyActions) return;
+    setExplorerContext(null);
+    setExplorerName({ workspaceId: w.workspaceId, action, parent, anchor, entry });
+  }
+
+  async function moveExplorerEntry(
+    workspaceId: string, entry: TreeEntry, to: string, onApplied?: () => void,
+  ) {
+    const from = entry.path;
+    if (from === to) return;
+    const current = () => modelRef.current.workspace?.workspaceId === workspaceId;
+    if (!current()) return;
+    if (!modelRef.current.canMutatePath(from))
+      throw new Error(t(language, "saveBeforeMove"));
+    const preview = await api.previewMove(workspaceId, from, to);
+    if (!current()) return;
+    const changes = preview.changes;
+    const apply = async () => {
+      if (!current()) return;
+      if (!modelRef.current.canMutatePath(from) ||
+        changes.some((change) => !modelRef.current.canMutatePath(change.path))) {
+        throw new Error(t(language, "saveBeforeMove"));
+      }
+      await api.moveEntry(workspaceId, from, to, changes);
+      if (!current()) return;
+      const remap = (path: string) => containsEntry(from, path) ? to + path.slice(from.length) : path;
+      if (onApplied) onApplied();
+      else setExplorerClipboard((old) => {
+        if (!old || old.workspaceId !== workspaceId || !containsEntry(from, old.entry.path)) return old;
+        const path = remap(old.entry.path);
+        return { ...old, entry: { ...old.entry, path, name: path.slice(path.lastIndexOf("/") + 1) } };
+      });
+      await modelRef.current.remapOpenPaths(from, to);
+      if (!current()) return;
+      setGroups((old) => old.map((group) => {
+        const tabs = group.tabs.map((tab) =>
+          (tab.kind === "source" || tab.kind === "asset") && tab.path
+            ? { ...tab, path: remap(tab.path) } : tab);
+        const activeIndex = group.tabs.findIndex((tab) => tabKey(tab) === group.active);
+        return { ...group, tabs, active: activeIndex >= 0 ? tabKey(tabs[activeIndex]) : group.active };
+      }));
+      modelRef.current.setExpanded((old) => Object.fromEntries(
+        Object.entries(old).map(([path, expanded]) => [remap(path), expanded]),
+      ));
+      showExplorerDirectory(parentDirectory(to));
+      setExplorerSelection(to);
+      await Promise.all([modelRef.current.refreshTree(), modelRef.current.refreshConfig()]);
+    };
+    if (changes.length || preview.warnings.length) {
+      modelRef.current.setReview({
         title: t(language, "reviewTitle"),
         changes,
         warnings: preview.warnings,
         apply: async () => {
-          if (
-            !model.canMutatePath(from) ||
-            changes.some((change) => !model.canMutatePath(change.path))
-          )
-            throw new Error(t(language, "saveBeforeMove"));
-          await api.moveEntry(w.workspaceId, from, to, changes);
-          await model.remapOpenPaths(from, to);
-          setGroups((old) =>
-            old.map((group) => ({
-              ...group,
-              tabs: group.tabs.map((tab) =>
-                tab.kind === "source" &&
-                tab.path &&
-                (tab.path === from || tab.path.startsWith(`${from}/`))
-                  ? { ...tab, path: `${to}${tab.path.slice(from.length)}` }
-                  : tab,
-              ),
-              active:
-                group.active?.startsWith("source:") &&
-                (group.active.slice(7) === from ||
-                  group.active.slice(7).startsWith(`${from}/`))
-                  ? `source:${to}${group.active.slice(7 + from.length)}`
-                  : group.active,
-            })),
-          );
-          await Promise.all([model.refreshTree(), model.refreshConfig()]);
-          model.setReview(null);
+          await apply();
+          if (current()) modelRef.current.setReview(null);
         },
       });
-      setModal(null);
-    } catch (error) {
-      report(displayAppError(error, language));
+    } else {
+      await apply();
     }
   }
+
+  function explorerError(error: unknown) {
+    const code = asAppError(error).code;
+    if (code === "ALREADY_EXISTS") return t(language, "explorerNameExists");
+    if (code === "INVALID_COPY_TARGET") return t(language, "explorerInsideSelf");
+    if (code === "UNSUPPORTED_ENTRY") return t(language, "explorerUnsupportedEntry");
+    if (error instanceof Error && error.message === t(language, "saveBeforeMove"))
+      return error.message;
+    return displayAppError(error, language);
+  }
+
+  async function submitExplorerName(request: ExplorerNameRequest, name: string) {
+    if (explorerMutation.current) return t(language, "explorerOperationBusy");
+    if (modelRef.current.workspace?.workspaceId !== request.workspaceId) return;
+    const path = entryPath(request.parent, name);
+    explorerMutation.current = true;
+    try {
+      if (request.entry) await moveExplorerEntry(request.workspaceId, request.entry, path);
+      else {
+        const file = request.action === "newFile";
+        await api.createEntry(request.workspaceId, path, file ? "file" : "directory");
+        if (modelRef.current.workspace?.workspaceId !== request.workspaceId) return;
+        showExplorerDirectory(request.parent);
+        setExplorerSelection(path);
+        await modelRef.current.refreshTree(request.parent);
+        if (file && modelRef.current.workspace?.workspaceId === request.workspaceId) await openSource(path);
+      }
+    } catch (error) {
+      return explorerError(error);
+    } finally {
+      explorerMutation.current = false;
+    }
+  }
+
+  const canPasteExplorerEntry = (directory: string) => !!w && !!explorerClipboard &&
+    explorerClipboard.workspaceId === w.workspaceId &&
+    !(explorerClipboard.entry.kind === "directory" && directory &&
+      containsEntry(explorerClipboard.entry.path, directory)) &&
+    !(explorerClipboard.kind === "cut" && parentDirectory(explorerClipboard.entry.path) === directory);
+
+  async function copyExplorerEntry(workspaceId: string, entry: TreeEntry, directory: string, duplicate: boolean) {
+    for (let attempt = duplicate ? 1 : 0; attempt <= 100; attempt++) {
+      if (modelRef.current.workspace?.workspaceId !== workspaceId) return;
+      const name = attempt ? copiedEntryName(entry, t(language, "explorerCopySuffix"), attempt) : entry.name;
+      const path = entryPath(directory, name);
+      try {
+        await api.copyEntry(workspaceId, entry.path, path);
+        if (modelRef.current.workspace?.workspaceId !== workspaceId) return;
+        showExplorerDirectory(directory);
+        setExplorerSelection(path);
+        await modelRef.current.refreshTree(directory);
+        return;
+      } catch (error) {
+        if (asAppError(error).code !== "ALREADY_EXISTS" || attempt === 100) throw error;
+      }
+    }
+  }
+
+  async function explorerAction(command: ExplorerCommand, entry: TreeEntry | null, anchor: ExplorerContextAnchor) {
+    if (!w || busyActions || explorerMutation.current) return;
+    const workspaceId = w.workspaceId;
+    const directory = entry?.kind === "directory" ? entry.path
+      : command === "paste" && entry ? parentDirectory(entry.path) : "";
+    try {
+      switch (command) {
+        case "open":
+          if (entry) await openSource(entry.path);
+          break;
+        case "toggle":
+          if (entry) toggleExplorerDirectory(entry);
+          break;
+        case "newFile":
+        case "newFolder":
+          editExplorerName(command, directory, anchor);
+          break;
+        case "rename":
+          if (entry) editExplorerName("rename", parentDirectory(entry.path), anchor, entry);
+          break;
+        case "cut":
+        case "copy":
+          if (entry) setExplorerClipboard({ workspaceId, entry, kind: command });
+          break;
+        case "paste":
+          if (!explorerClipboard || !canPasteExplorerEntry(directory)) break;
+          explorerMutation.current = true;
+          if (explorerClipboard.kind === "cut") {
+            const clipboard = explorerClipboard;
+            await moveExplorerEntry(workspaceId, clipboard.entry, entryPath(directory, clipboard.entry.name),
+              () => setExplorerClipboard((old) => old === clipboard ? null : old));
+          } else await copyExplorerEntry(workspaceId, explorerClipboard.entry, directory, false);
+          break;
+        case "duplicate":
+          if (entry) {
+            explorerMutation.current = true;
+            await copyExplorerEntry(workspaceId, entry, parentDirectory(entry.path), true);
+          }
+          break;
+        case "reveal":
+          await api.revealEntry(workspaceId, entry?.path ?? "");
+          break;
+        case "copyPath":
+        case "copyRelativePath":
+          await writeClipboardText(command === "copyPath" ? displayEntryPath(w.rootPath, entry?.path ?? "") : entry?.path ?? "");
+          report(t(language, "problemCopied"));
+          break;
+        case "setMain":
+          if (entry) await modelRef.current.updateConfig({ ...w.projectConfig, mainDocument: entry.path });
+          break;
+        case "delete":
+          if (entry) {
+            setSelectedEntry(entry);
+            setModal("delete");
+          }
+          break;
+      }
+    } catch (error) {
+      report(explorerError(error));
+    } finally {
+      if (command === "paste" || command === "duplicate") explorerMutation.current = false;
+    }
+  }
+
+  function explorerKey(entry: TreeEntry | null, event: React.KeyboardEvent<HTMLDivElement>) {
+    const primary = event.ctrlKey || event.metaKey;
+    if (event.altKey || event.shiftKey) return;
+    const key = event.key.toLowerCase();
+    const command = !primary && key === "f2" && entry ? "rename"
+      : !primary && key === "delete" && entry ? "delete"
+      : primary && key === "x" && entry ? "cut"
+      : primary && key === "c" && entry ? "copy"
+      : primary && key === "v" ? "paste" : undefined;
+    if (!command) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const target = event.target instanceof HTMLElement ? event.target : event.currentTarget;
+    const rect = target.getBoundingClientRect();
+    void explorerAction(command, entry, { x: rect.left, y: rect.bottom, target });
+  }
+
   async function deleteEntry() {
-    if (!w || !selectedEntry) return;
+    if (!w || !selectedEntry || explorerMutation.current) return;
     const path = selectedEntry.path;
     if (!model.canMutatePath(path)) {
-      report(t(language, "saveBeforeMove"));
+      report(t(language, "saveBeforeDelete"));
       return;
     }
+    explorerMutation.current = true;
     try {
       await api.deleteEntry(
         w.workspaceId,
         path,
         model.documents[path]?.revision,
       );
+      if (modelRef.current.workspace?.workspaceId !== w.workspaceId) return;
       await model.removeOpenPaths(path);
       setGroups((old) =>
         old.map((group) => {
           const tabs = group.tabs.filter(
             (tab) =>
-              tab.kind !== "source" ||
+              (tab.kind !== "source" && tab.kind !== "asset") ||
               !tab.path ||
-              !(tab.path === path || tab.path.startsWith(`${path}/`)),
+              !containsEntry(path, tab.path),
           );
           return {
             ...group,
@@ -1221,10 +1429,15 @@ export function App() {
           };
         }),
       );
-      await model.refreshTree();
+      await model.refreshTree(parentDirectory(path));
+      if (modelRef.current.workspace?.workspaceId !== w.workspaceId) return;
+      setExplorerSelection((old) => old && containsEntry(path, old) ? null : old);
+      setExplorerClipboard((old) => old && containsEntry(path, old.entry.path) ? null : old);
       setModal(null);
     } catch (error) {
       report(displayAppError(error, language));
+    } finally {
+      explorerMutation.current = false;
     }
   }
   async function replaceAll() {
@@ -1687,21 +1900,13 @@ export function App() {
     label: item.label, enabled: item.enabled, action: item.onSelect,
   }));
   const visibleTree = useMemo(
-    () =>
-      model.tree
-        .filter((entry) => {
-          const parts = entry.path.split("/");
-          return parts
-            .slice(0, -1)
-            .every(
-              (_, index) => model.expanded[parts.slice(0, index + 1).join("/")],
-            );
-        })
-        .sort((a, b) =>
-          a.path.localeCompare(b.path, undefined, { numeric: true }),
-        ),
-    [model.tree, model.expanded],
+    () => flattenExplorerTree(model.tree, model.expanded, language),
+    [model.tree, model.expanded, language],
   );
+  const openExplorerCreate = (action: "newFile" | "newFolder", target: HTMLElement) => {
+    const rect = target.getBoundingClientRect();
+    void explorerAction(action, null, { x: rect.left, y: rect.bottom, target });
+  };
 
   return (
     <UILanguage language={language}>
@@ -1836,25 +2041,35 @@ export function App() {
                       display: sidebarCollapsed ? "none" : undefined,
                     }}
                   >
-                    <div className="section-header">
+                    <div
+                      className="section-header"
+                      tabIndex={sidebar === "explorer" ? 0 : undefined}
+                      onKeyDown={sidebar === "explorer" ? (event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          openExplorerMenu(null, { x: rect.left, y: rect.bottom, target: event.currentTarget });
+                        } else explorerKey(null, event);
+                      } : undefined}
+                      onContextMenu={sidebar === "explorer" ? (event) => {
+                        event.preventDefault();
+                        openExplorerMenu(null, { x: event.clientX, y: event.clientY, target: event.currentTarget });
+                      } : undefined}
+                    >
                       <strong>{t(language, sidebar)}</strong>
                       {sidebar === "explorer" && (
                         <div>
                           <IconButton
                             icon={<FilePlus2 size={16} />}
                             label={t(language, "newFile")}
-                            onClick={() => {
-                              setEntryName("");
-                              setModal("newFile");
-                            }}
+                            onClick={(event) => openExplorerCreate("newFile", event.currentTarget)}
                           />
                           <IconButton
                             icon={<FolderPlus size={16} />}
                             label={t(language, "newFolder")}
-                            onClick={() => {
-                              setEntryName("");
-                              setModal("newFolder");
-                            }}
+                            onClick={(event) => openExplorerCreate("newFolder", event.currentTarget)}
                           />
                         </div>
                       )}
@@ -1886,63 +2101,45 @@ export function App() {
                             }
                           />
                         </div>
-                        {Object.values(model.treeLoading).some(Boolean) && (
-                          <Notice>
-                            {t(language, "partialFiles").replace(
-                              "{count}",
-                              String(visibleTree.length),
-                            )}
-                          </Notice>
-                        )}
                         <FileTree
                           entries={visibleTree}
                           expanded={model.expanded}
-                          selected={model.active}
-                          onContext={(entry) => {
-                            setSelectedEntry(entry);
-                            setEntryName(entry.path);
-                            setModal("move");
-                          }}
-                          onExpand={(entry) => {
-                            if (model.expanded[entry.path])
-                              model.cancelTreeLoad(entry.path);
-                            model.setExpanded((old) => ({
-                              ...old,
-                              [entry.path]: !old[entry.path],
-                            }));
-                            if (!model.expanded[entry.path])
-                              void model.ensureTree(entry.path);
-                          }}
+                          selected={explorerSelection ?? model.active}
+                          label={t(language, "explorer")}
+                          loading={model.treeLoading}
+                          cutPath={explorerClipboard?.kind === "cut" ? explorerClipboard.entry.path : undefined}
+                          onContext={openExplorerMenu}
+                          onEntryKeyDown={explorerKey}
+                          onScroll={() => setExplorerContext(null)}
+                          onExpand={toggleExplorerDirectory}
                           onOpen={(entry) => {
-                            if (entry.kind === "directory") {
-                              if (model.expanded[entry.path])
-                                model.cancelTreeLoad(entry.path);
-                              model.setExpanded((old) => ({
-                                ...old,
-                                [entry.path]: !old[entry.path],
-                              }));
-                              if (!model.expanded[entry.path])
-                                void model.ensureTree(entry.path);
-                            } else void openSource(entry.path);
+                            if (entry.kind === "directory") toggleExplorerDirectory(entry);
+                            else {
+                              setExplorerSelection(entry.path);
+                              void openSource(entry.path);
+                            }
                           }}
                         />
-                        {selectedEntry && (
-                          <div className="sidebar-actions">
-                            <span>{selectedEntry.name}</span>
-                            <IconButton
-                              icon="✎"
-                              label={t(language, "rename")}
-                              onClick={() => {
-                                setEntryName(selectedEntry.path);
-                                setModal("move");
-                              }}
-                            />
-                            <IconButton
-                              icon="×"
-                              label={t(language, "delete")}
-                              onClick={() => setModal("delete")}
-                            />
-                          </div>
+                        {explorerContext && (
+                          <ExplorerMenu
+                            language={language}
+                            entry={explorerContext.entry}
+                            anchor={explorerContext.anchor}
+                            expanded={!!explorerContext.entry && !!model.expanded[explorerContext.entry.path]}
+                            canPaste={canPasteExplorerEntry(explorerContext.entry?.path ?? "")}
+                            isMain={w.projectConfig.mainDocument === explorerContext.entry?.path}
+                            onDismiss={() => setExplorerContext(null)}
+                            onAction={(command) => void explorerAction(command, explorerContext.entry, explorerContext.anchor)}
+                          />
+                        )}
+                        {explorerName && (
+                          <ExplorerNameEditor
+                            key={explorerName.action + ":" + (explorerName.entry?.path ?? explorerName.parent)}
+                            language={language}
+                            request={explorerName}
+                            onClose={() => setExplorerName(null)}
+                            onSubmit={(name) => submitExplorerName(explorerName, name)}
+                          />
                         )}
                       </>
                     )}
@@ -2337,7 +2534,7 @@ export function App() {
             onClose={() => setModal(null)}
           />
         )}
-        {(modal === "newFile" || modal === "newFolder") && (
+        {modal === "newFile" && (
           <Dialog
             title={t(language, modal)}
             onClose={() => setModal(null)}
@@ -2348,9 +2545,7 @@ export function App() {
                 </Button>
                 <Button
                   kind="primary"
-                  onClick={() =>
-                    void createEntry(modal === "newFile" ? "file" : "directory")
-                  }
+                  onClick={() => void createEntry()}
                 >
                   {t(language, "confirm")}
                 </Button>
@@ -2359,29 +2554,6 @@ export function App() {
           >
             <TextField
               label={t(language, "files")}
-              value={entryName}
-              onChange={(event) => setEntryName(event.target.value)}
-            />
-          </Dialog>
-        )}
-        {modal === "move" && (
-          <Dialog
-            title={t(language, "move")}
-            onClose={() => setModal(null)}
-            actions={
-              <>
-                <Button onClick={() => setModal(null)}>
-                  {t(language, "cancel")}
-                </Button>
-                <Button kind="primary" onClick={() => void moveEntry()}>
-                  {t(language, "previewChanges")}
-                </Button>
-              </>
-            }
-          >
-            <p>{selectedEntry?.path}</p>
-            <TextField
-              label={t(language, "move")}
               value={entryName}
               onChange={(event) => setEntryName(event.target.value)}
             />
@@ -2565,20 +2737,28 @@ export function App() {
           <Dialog
             title={model.review.title}
             onClose={() => model.setReview(null)}
+            dismissible={!reviewApplying}
             actions={
               <>
-                <Button onClick={() => model.setReview(null)}>
+                <Button disabled={reviewApplying} onClick={() => model.setReview(null)}>
                   {t(language, "cancel")}
                 </Button>
                 <Button
                   kind="primary"
-                  onClick={() =>
-                    void model
-                      .review!.apply()
-                      .catch((error) =>
-                        report(displayAppError(error, language, "staleReview")),
-                      )
-                  }
+                  disabled={reviewApplying}
+                  onClick={async () => {
+                    if (reviewPending.current || !model.review) return;
+                    reviewPending.current = true;
+                    setReviewApplying(true);
+                    try {
+                      await model.review.apply();
+                    } catch (error) {
+                      report(displayAppError(error, language, "staleReview"));
+                    } finally {
+                      reviewPending.current = false;
+                      setReviewApplying(false);
+                    }
+                  }}
                 >
                   {t(language, "apply")}
                 </Button>

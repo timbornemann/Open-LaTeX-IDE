@@ -2,6 +2,7 @@
 import type { ProjectConfig, UserSettings, Workspace } from "./bridge";
 import { graphite, type Theme } from "./theme";
 import { usesAutomaticPdfEngine } from "./pdfEngine";
+import { containsEntry, parentDirectory } from "./explorerPaths";
 
 export const fixtureEnabled =
   import.meta.env.DEV &&
@@ -55,6 +56,7 @@ German text: Überprüfung, Größe, Straße.
   "references.bib":
     "@book{knuth1984,\n  author = {Donald Knuth},\n  title = {The TeXbook},\n  year = {1984}\n}\n",
 };
+const directories = new Set(["sections"]);
 let settings: UserSettings = {
   schemaVersion: 1,
   language: "en",
@@ -121,7 +123,7 @@ export async function fixtureCall<T>(
     case "project_completion_symbols": {
       const buffers = r.buffers as { path: string; version: number; text: string }[];
       const active = buffers.find((buffer) => buffer.path === r.activePath);
-      const method = buffers.find((buffer) => buffer.path === "sections/method.tex")?.text ?? files["sections/method.tex"];
+      const method = buffers.find((buffer) => buffer.path === "sections/method.tex")?.text ?? files["sections/method.tex"] ?? "";
       result = {
         symbols: method.includes("\\newcommand{\\fixtureexample}") ? [{ name: "fixtureexample", kind: "command", signature: "\\fixtureexample{arg1}{arg2}", requiredArguments: 2, source: "sections/method.tex" }] : [],
         activeVersion: active?.version,
@@ -156,28 +158,53 @@ export async function fixtureCall<T>(
       break;
     case "list_tree": {
       const directory = String(r.directory ?? "");
-      const entries = Object.keys(files).flatMap((path) => {
-        const parts = path.split("/");
-        return [
-          { path, name: parts.at(-1)!, kind: "file" as const },
-          ...(parts.length > 1
-            ? [{ path: parts[0], name: parts[0], kind: "directory" as const }]
-            : []),
-        ];
-      });
       result = {
         entries: [
-          ...new Map(entries.map((entry) => [entry.path, entry])).values(),
-        ].filter((entry) =>
-          entry.path.includes("/")
-            ? entry.path.slice(0, entry.path.lastIndexOf("/")) === directory
-            : directory === "",
-        ),
+          ...[...directories].map((path) => ({ path, name: path.split("/").at(-1)!, kind: "directory" })),
+          ...Object.keys(files).map((path) => ({ path, name: path.split("/").at(-1)!, kind: "file" })),
+        ].filter((entry) => parentDirectory(entry.path) === directory),
         nextCursor: null,
         workspaceRevision: revision,
       };
       break;
     }
+    case "create_entry": {
+      const path = String(r.path);
+      if (directories.has(path) || Object.hasOwn(files, path)) fail("ALREADY_EXISTS", path);
+      if (r.kind === "directory") directories.add(path);
+      else files[path] = String(r.content ?? "");
+      result = { workspaceRevision: ++revision };
+      break;
+    }
+    case "preview_move":
+      result = { changes: [], warnings: [] };
+      break;
+    case "copy_entry":
+    case "move_entry":
+    case "delete_entry": {
+      const from = String(r.from ?? r.path);
+      const to = String(r.to ?? "");
+      const removeSource = name !== "copy_entry";
+      if (to && (directories.has(to) || Object.hasOwn(files, to))) fail("ALREADY_EXISTS", to);
+      for (const path of [...directories].filter((path) => containsEntry(from, path))) {
+        if (to) directories.add(to + path.slice(from.length));
+        if (removeSource) directories.delete(path);
+      }
+      for (const path of Object.keys(files).filter((path) => containsEntry(from, path))) {
+        if (to) files[to + path.slice(from.length)] = files[path];
+        if (removeSource) delete files[path];
+      }
+      for (const key of ["mainDocument", "bibliographyFile"] as const) {
+        const path = workspace.projectConfig[key];
+        if (removeSource && path && containsEntry(from, path))
+          workspace.projectConfig = { ...workspace.projectConfig, [key]: to ? to + path.slice(from.length) : null };
+      }
+      result = { workspaceRevision: ++revision };
+      break;
+    }
+    case "reveal_entry":
+      result = { revealed: true };
+      break;
     case "read_document": {
       const path = String(r.path);
       if (!(path in files)) fail("NOT_FOUND", path);

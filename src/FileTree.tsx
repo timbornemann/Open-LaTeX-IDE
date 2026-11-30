@@ -1,119 +1,235 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TreeEntry } from "./bridge";
+import { parentDirectory } from "./explorerPaths";
 import { TreeRow } from "./ui";
 
 const rowHeight = 28;
+const overscan = 8;
+
+export type ExplorerContextAnchor = {
+  x: number;
+  y: number;
+  target: HTMLElement;
+};
+
+function branchGuides(path: string, lastChildren: Map<string, string>) {
+  const guides: boolean[] = [];
+  for (let parent = parentDirectory(path); parent; parent = parentDirectory(path)) {
+    guides.push(lastChildren.get(parent) === path);
+    path = parent;
+  }
+  return guides.reverse();
+}
+
 export function FileTree({
   entries,
   expanded,
   selected,
+  cutPath,
+  label,
+  loading,
   onOpen,
   onExpand,
   onContext,
+  onEntryKeyDown,
+  onScroll,
 }: {
   entries: TreeEntry[];
   expanded: Record<string, boolean>;
   selected: string | null;
+  cutPath?: string | null;
+  label?: string;
+  loading?: Record<string, boolean>;
   onOpen: (entry: TreeEntry) => void;
   onExpand: (entry: TreeEntry) => void;
-  onContext: (entry: TreeEntry) => void;
+  onContext: (entry: TreeEntry | null, anchor: ExplorerContextAnchor) => void;
+  onEntryKeyDown?: (entry: TreeEntry | null, event: React.KeyboardEvent<HTMLDivElement>) => void;
+  onScroll?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const previousEntries = useRef(entries);
   const pendingKeyboardFocus = useRef(false);
+  const scrollOffset = useRef(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(400);
-  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [focusedPath, setFocusedPath] = useState<string | null>(null);
+
+  const { indices, lastChildren } = useMemo(() => {
+    const indices = new Map<string, number>();
+    const lastChildren = new Map<string, string>();
+    for (const [index, entry] of entries.entries()) {
+      indices.set(entry.path, index);
+      lastChildren.set(parentDirectory(entry.path), entry.path);
+    }
+    return { indices, lastChildren };
+  }, [entries]);
+
   useEffect(() => {
     if (!host.current) return;
-    const observer = new ResizeObserver((items) =>
-      setHeight(items[0].contentRect.height),
-    );
+    const observer = new ResizeObserver((items) => setHeight(items[0].contentRect.height));
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 8);
-  const count = Math.ceil(height / rowHeight) + 16;
-  const end = Math.min(entries.length, start + count);
+
+  const maxScroll = Math.max(0, entries.length * rowHeight - height);
+  const first = Math.floor(Math.min(scrollTop, maxScroll) / rowHeight);
+  const start = Math.max(0, first - overscan);
+  const end = Math.min(entries.length, first + Math.ceil(height / rowHeight) + overscan);
+  const currentIndex = indices.get(focusedPath ?? selected ?? "");
+  const focusedIndex = currentIndex !== undefined && currentIndex >= start && currentIndex < end
+    ? currentIndex
+    : first;
+
   useLayoutEffect(() => {
-    if (
-      !pendingKeyboardFocus.current ||
-      focusedIndex < start ||
-      focusedIndex >= end
-    )
-      return;
-    host.current
-      ?.querySelector<HTMLElement>(
-        `[data-tree-index="${focusedIndex}"] .tree-label`,
-      )
-      ?.focus();
-    pendingKeyboardFocus.current = false;
-  }, [focusedIndex, start, end]);
-  function stepFocus(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (!["ArrowUp", "ArrowDown"].includes(event.key) || !entries.length)
-      return;
-    const active = document.activeElement?.closest(
-      "[data-tree-index]",
-    ) as HTMLElement | null;
-    if (!active) return;
-    const current = Number(active.dataset.treeIndex);
-    const next = Math.max(
-      0,
-      Math.min(
-        entries.length - 1,
-        current + (event.key === "ArrowDown" ? 1 : -1),
-      ),
+    const previous = previousEntries.current;
+    if (previous === entries || !host.current) return;
+    previousEntries.current = entries;
+    const previousTop = scrollOffset.current;
+    if (previousTop === 0) return;
+    const anchorIndex = Math.floor(previousTop / rowHeight);
+    let path = previous[anchorIndex]?.path;
+    while (path && !indices.has(path)) path = parentDirectory(path);
+    const index = path ? indices.get(path) : undefined;
+    const nextTop = Math.min(
+      maxScroll,
+      index === undefined ? previousTop : index * rowHeight + previousTop % rowHeight,
     );
+    if (nextTop !== previousTop) {
+      host.current.scrollTop = nextTop;
+      scrollOffset.current = nextTop;
+      setScrollTop(nextTop);
+    }
+  }, [entries, indices, maxScroll]);
+
+  useLayoutEffect(() => {
+    if (!pendingKeyboardFocus.current) return;
+    const target = host.current?.querySelector<HTMLElement>(
+      `[data-tree-index="${focusedIndex}"] .tree-label`,
+    );
+    if (target) {
+      target.focus({ preventScroll: true });
+      pendingKeyboardFocus.current = false;
+    }
+  }, [focusedIndex, start, end]);
+
+  function rowFor(target: EventTarget) {
+    const row = target instanceof Element ? target.closest<HTMLElement>("[data-tree-index]") : null;
+    return row && host.current?.contains(row) ? row : null;
+  }
+
+  function stepFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented) return;
+    const row = rowFor(event.target);
+    const current = Number(row?.dataset.treeIndex);
+    const entry = entries[current] ?? null;
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const target = row?.querySelector<HTMLElement>(".tree-label") ?? event.currentTarget;
+      const rect = target.getBoundingClientRect();
+      onContext(entry, { x: rect.left, y: rect.bottom, target });
+      return;
+    }
+    onEntryKeyDown?.(entry, event);
+    if (event.defaultPrevented || !entry) return;
+
+    let next = current;
+    switch (event.key) {
+      case "ArrowUp": next = Math.max(0, current - 1); break;
+      case "ArrowDown": next = Math.min(entries.length - 1, current + 1); break;
+      case "Home": next = 0; break;
+      case "End": next = entries.length - 1; break;
+      case "ArrowRight":
+        if (expanded[entry.path] && parentDirectory(entries[current + 1]?.path ?? "") === entry.path)
+          next = current + 1;
+        break;
+      case "ArrowLeft": next = indices.get(parentDirectory(entry.path)) ?? current; break;
+      default: return;
+    }
     event.preventDefault();
     if (next === current) return;
     pendingKeyboardFocus.current = true;
-    setFocusedIndex(next);
-    const top = Math.max(
-      0,
-      Math.min(
-        next * rowHeight - height / 2,
-        entries.length * rowHeight - height,
-      ),
-    );
-    host.current?.scrollTo({ top });
-    setScrollTop(top);
+    setFocusedPath(entries[next].path);
+    const nextTop = next * rowHeight;
+    const top = Math.max(0, Math.min(maxScroll,
+      nextTop < scrollTop
+        ? nextTop
+        : Math.max(scrollTop, nextTop + rowHeight - height),
+    ));
+    if (top !== scrollTop) {
+      host.current?.scrollTo({ top });
+      scrollOffset.current = top;
+      setScrollTop(top);
+    }
   }
+
   return (
     <div
-      className="tree-scroll"
+      className="tree-scroll explorer-tree"
       role="tree"
+      aria-label={label}
+      aria-busy={entries.length === 0 && loading?.[""] ? true : undefined}
+      tabIndex={entries.length === 0 ? 0 : -1}
       ref={host}
-      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+      onScroll={(event) => {
+        scrollOffset.current = event.currentTarget.scrollTop;
+        setScrollTop(scrollOffset.current);
+        onScroll?.();
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        const row = rowFor(event.target);
+        const entry = entries[Number(row?.dataset.treeIndex)] ?? null;
+        const target = row?.querySelector<HTMLElement>(".tree-label") ?? event.currentTarget;
+        target.focus({ preventScroll: true });
+        onContext(entry, { x: event.clientX, y: event.clientY, target });
+      }}
       onKeyDown={stepFocus}
     >
-      <div style={{ height: entries.length * rowHeight, position: "relative" }}>
-        {entries.slice(start, end).map((entry, offset) => (
-          <div
-            key={entry.path}
-            data-tree-index={start + offset}
-            style={{
-              position: "absolute",
-              top: (start + offset) * rowHeight,
-              left: 0,
-              right: 0,
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              onContext(entry);
-            }}
-          >
-            <TreeRow
-              label={entry.name}
-              depth={entry.path.split("/").length - 1}
-              directory={entry.kind === "directory"}
-              expanded={expanded[entry.path]}
-              selected={selected === entry.path}
-              focused={focusedIndex === start + offset}
-              onFocus={() => setFocusedIndex(start + offset)}
-              onClick={() => onOpen(entry)}
-              onExpand={() => onExpand(entry)}
-            />
-          </div>
-        ))}
+      <div className="explorer-tree-list" style={{ height: entries.length * rowHeight }}>
+        {entries.slice(start, end).map((entry, offset) => {
+          const index = start + offset;
+          const guides = branchGuides(entry.path, lastChildren);
+          const directory = entry.kind === "directory";
+          const open = directory && !!expanded[entry.path];
+          const busy = directory && open && !!loading?.[entry.path];
+          const Icon = directory ? open ? FolderOpen : Folder : File;
+          return (
+            <div
+              key={entry.path}
+              data-tree-index={index}
+              data-cut={cutPath === entry.path ? "" : undefined}
+              className="explorer-tree-item"
+              style={{ top: index * rowHeight }}
+            >
+              <span className="explorer-guides" aria-hidden="true">
+                {guides.map((last, level) => (
+                  <span
+                    key={level}
+                    className={level === guides.length - 1
+                      ? `explorer-guide branch ${last ? "last" : "continues"}`
+                      : `explorer-guide ${last ? "" : "continues"}`}
+                  />
+                ))}
+              </span>
+              <TreeRow
+                label={entry.name}
+                depth={guides.length}
+                directory={directory}
+                expanded={open}
+                busy={busy}
+                icon={<Icon size={16} className={directory ? "explorer-folder-icon" : "explorer-file-icon"} />}
+                disclosure={directory ? open ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : false}
+                selected={selected === entry.path}
+                focused={focusedIndex === index}
+                onFocus={() => setFocusedPath(entry.path)}
+                onClick={() => onOpen(entry)}
+                onExpand={() => onExpand(entry)}
+              />
+            </div>
+          );
+        })}
       </div>
     </div>
   );

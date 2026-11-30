@@ -32,6 +32,8 @@ fn main() {
         "start_search",
         "cancel_search",
         "create_entry",
+        "copy_entry",
+        "reveal_entry",
         "delete_entry",
         "preview_move",
         "apply_reviewed_changes",

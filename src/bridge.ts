@@ -370,6 +370,14 @@ export const api = {
       kind,
       content,
     }),
+  copyEntry: (workspaceId: string, from: string, to: string) =>
+    call<{ workspaceRevision: number }>("copy_entry", {
+      workspaceId,
+      from,
+      to,
+    }),
+  revealEntry: (workspaceId: string, path: string) =>
+    call<{ revealed: boolean }>("reveal_entry", { workspaceId, path }),
   deleteEntry: (workspaceId: string, path: string, expectedRevision?: string) =>
     call<{ workspaceRevision: number }>("delete_entry", {
       workspaceId,

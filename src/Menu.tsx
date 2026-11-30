@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 
 export interface MenuAction {
@@ -10,21 +10,46 @@ export interface MenuAction {
   children?: MenuAction[];
   separatorBefore?: boolean;
   description?: string;
+  icon?: ReactNode;
+}
+
+export type MenuAnchor = { x: number; y: number; target: HTMLElement };
+
+export function anchoredPanelPosition(element: HTMLElement, x: number, y: number) {
+  const margin = 8;
+  const zoom = element.currentCSSZoom || 1;
+  const maxWidth = Math.max(0, window.innerWidth - margin * 2);
+  const maxHeight = Math.max(0, window.innerHeight - margin * 2);
+  const width = Math.min(element.offsetWidth * zoom, maxWidth);
+  const height = Math.min(element.scrollHeight * zoom, maxHeight);
+  return {
+    left: Math.max(margin, Math.min(x, window.innerWidth - width - margin)) / zoom,
+    top: Math.max(margin, Math.min(y, window.innerHeight - height - margin)) / zoom,
+    maxWidth: maxWidth / zoom,
+    maxHeight: maxHeight / zoom,
+  };
 }
 
 export function Menu({
   label,
   mnemonic,
   actions,
+  context,
+  onDismiss,
 }: {
   label: string;
   mnemonic?: string;
   actions: MenuAction[];
+  context?: MenuAnchor;
+  onDismiss?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [triggerOpen, setOpen] = useState(false);
+  const open = context !== undefined || triggerOpen;
   const [submenuId, setSubmenuId] = useState<string | null>(null);
   const [submenuPosition, setSubmenuPosition] = useState({ left: 0, top: 0 });
-  const [panelPosition, setPanelPosition] = useState({ left: 0, top: 0, maxHeight: 0 });
+  const [panelPosition, setPanelPosition] = useState<{ left: number; top: number; maxHeight: number; maxWidth?: number }>(
+    { left: 0, top: 0, maxHeight: 0 },
+  );
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -56,7 +81,8 @@ export function Menu({
   function close(restoreFocus: boolean) {
     setOpen(false);
     setSubmenuId(null);
-    if (restoreFocus) triggerRef.current?.focus();
+    if (restoreFocus) (context?.target ?? triggerRef.current)?.focus({ preventScroll: true });
+    onDismiss?.();
   }
 
   function openMenu(focus: "first" | "last" = "first") {
@@ -78,20 +104,28 @@ export function Menu({
     }
     // Unmount and dismiss before a native picker or a dialog can take focus.
     flushSync(() => close(false));
-    triggerRef.current?.focus();
+    (context?.target ?? triggerRef.current)?.focus({ preventScroll: true });
     void action.onSelect();
   }
 
   useLayoutEffect(() => {
-    if (!open || !focusWhenOpen.current) return;
+    if (!open || (!context && !focusWhenOpen.current)) return;
     const entries = buttons("root");
-    focusItem("root", focusWhenOpen.current === "first" ? 0 : entries.length - 1, focusWhenOpen.current === "first" ? 1 : -1);
+    const last = focusWhenOpen.current === "last";
+    focusItem("root", last ? entries.length - 1 : 0, last ? -1 : 1);
     focusWhenOpen.current = null;
-  }, [open]);
+  }, [open, context]);
 
   useLayoutEffect(() => {
     if (!open) return;
     function placePanel() {
+      if (context && panelRef.current) {
+        const position = anchoredPanelPosition(panelRef.current, context.x, context.y);
+        setPanelPosition((previous) =>
+          previous.left === position.left && previous.top === position.top &&
+          previous.maxHeight === position.maxHeight && previous.maxWidth === position.maxWidth ? previous : position);
+        return;
+      }
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
@@ -115,7 +149,7 @@ export function Menu({
       window.removeEventListener("resize", changedViewport);
       document.removeEventListener("scroll", changedViewport, true);
     };
-  }, [open]);
+  }, [open, context]);
 
   useLayoutEffect(() => {
     if (!open || !submenuActions || !submenuRef.current) return;
@@ -139,6 +173,7 @@ export function Menu({
   }, [open, submenuId, submenuActions]);
 
   useEffect(() => {
+    if (context) return;
     function key(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || document.querySelector('[aria-modal="true"]')) return;
       const mnemonicPressed = !!mnemonic && event.altKey && event.key.toLowerCase() === mnemonic.toLowerCase();
@@ -150,7 +185,7 @@ export function Menu({
     }
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [mnemonic, open]);
+  }, [mnemonic, open, context]);
 
   useEffect(() => {
     if (!open) return;
@@ -169,7 +204,7 @@ export function Menu({
       document.removeEventListener("pointerdown", pointer, true);
       document.removeEventListener("focusin", focus, true);
     };
-  }, [open]);
+  }, [open, context, onDismiss]);
 
   function onMenuKey(event: React.KeyboardEvent<HTMLDivElement>, level: "root" | "sub") {
     const target = event.target as HTMLElement;
@@ -232,6 +267,7 @@ export function Menu({
           }}
           onClick={() => activate(action)}
         >
+          {action.icon && <span aria-hidden="true" className="menu-item-icon">{action.icon}</span>}
           <span className="menu-item-copy"><span className="menu-item-label">{action.label}</span>{action.description && <span className="menu-item-description" aria-hidden="true">{action.description}</span>}</span>
           {action.shortcut && <kbd className="menu-shortcut" aria-hidden="true">{action.shortcut}</kbd>}
           {hasChildren && <span className="menu-chevron" aria-hidden="true">›</span>}
@@ -240,9 +276,9 @@ export function Menu({
     );
   }
 
-  return (
+  const content = (
     <div className="menu-root" ref={rootRef}>
-      <button
+      {!context && <button
         ref={triggerRef}
         className="menu-trigger"
         type="button"
@@ -259,8 +295,8 @@ export function Menu({
             close(true);
           }
         }}
-      >{label}</button>
-      {open && <div id={menuId} className="menu-panel" role="menu" aria-label={label} ref={panelRef} style={panelPosition} onKeyDown={(event) => onMenuKey(event, "root")}>
+      >{label}</button>}
+      {open && <div id={menuId} className={context ? "menu-panel context-menu" : "menu-panel"} role="menu" aria-label={label} ref={panelRef} style={panelPosition} onKeyDown={(event) => onMenuKey(event, "root")}>
         {actions.map((action) => renderItem(action, "root"))}
       </div>}
       {open && submenuActions && createPortal(
@@ -269,4 +305,5 @@ export function Menu({
         </div>, document.body)}
     </div>
   );
+  return context ? createPortal(content, document.body) : content;
 }

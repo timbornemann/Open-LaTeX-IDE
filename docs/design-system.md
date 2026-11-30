@@ -111,6 +111,8 @@ The missing-package dialog composes Dialog, Button, and Notice. It first reports
 
 A background update check offers an available version through a dismissible, localized shell notice. Its install action uses the same confirmation and installation flow as Settings. The notice leaves focus where the user is working. Settings display availability, progress, and installation errors. A Windows installer blocked by locked runtime files provides a localized next step before any package files are replaced.
 
+Explorer rows use file and open/closed folder icons, branch guides, and the shared tree focus and selection states. Folder loading is indicated on its row without changing the surrounding layout. Context menus open at the pointer or focused row and stay within the viewport. Create and rename forms anchor to their invoking row or toolbar button. Confirmations for permanent changes use the shared Dialog.
+
 ## Themes
 
 Theme files are declarative JSON, not arbitrary CSS. The public theme contract is versioned:

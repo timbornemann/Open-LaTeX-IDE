@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { Editor } from "../Editor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Workspace } from "../bridge";
+import type { TreeEntry, TreePage, Workspace } from "../bridge";
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -409,6 +409,17 @@ describe("completion snapshots", () => {
 });
 
 describe("progressive workspace tree", () => {
+  const entry = (path: string, kind: TreeEntry["kind"] = "file"): TreeEntry => ({
+    path,
+    name: path.split("/").at(-1)!,
+    kind,
+  });
+  const page = (entries: TreeEntry[], workspaceRevision = 1, nextCursor: number | null = null): TreePage => ({
+    entries,
+    nextCursor,
+    workspaceRevision,
+  });
+
   it("renders the first page before the rest of a large folder completes", async () => {
     let finishSecond!: (page: unknown) => void;
     mocks.api.listTree
@@ -496,6 +507,141 @@ describe("progressive workspace tree", () => {
       ),
     ).toBe(false);
     expect(result.result.current.treeLoading.chapters).toBe(false);
+  });
+
+  it("keeps an expanded branch when a later page of its parent arrives", async () => {
+    let finishParent!: (nextPage: TreePage) => void;
+    mocks.api.listTree
+      .mockResolvedValueOnce(page([entry("chapters", "directory")], 1, 200))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishParent = resolve; }))
+      .mockResolvedValueOnce(page([entry("chapters/first.tex")]));
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => {
+      result.current.setExpanded((old) => ({ ...old, chapters: true }));
+      await result.current.ensureTree("chapters");
+    });
+    expect(result.current.tree.map(({ path }) => path)).toContain("chapters/first.tex");
+    await act(async () => finishParent(page([entry("main.tex")])));
+    expect(result.current.tree.map(({ path }) => path)).toEqual([
+      "chapters", "main.tex", "chapters/first.tex",
+    ]);
+    expect(result.current.expanded.chapters).toBe(true);
+  });
+
+  it("retains existing rows and nested branches while a refresh reads its replacement", async () => {
+    const chapters = entry("chapters", "directory");
+    const appendix = entry("chapters/appendix", "directory");
+    const existing = entry("chapters/old.tex");
+    const nested = entry("chapters/appendix/tables.tex");
+    mocks.api.listTree
+      .mockResolvedValueOnce(page([chapters]))
+      .mockResolvedValueOnce(page([appendix, existing]))
+      .mockResolvedValueOnce(page([nested]));
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => {
+      result.current.setExpanded({ "": true, chapters: true, "chapters/appendix": true });
+      await result.current.ensureTree("chapters");
+    });
+    const before = result.current.tree;
+    let finish!: (nextPage: TreePage) => void;
+    mocks.api.listTree
+      .mockResolvedValueOnce(page([appendix], 2, 200))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    let refreshing!: Promise<void>;
+    act(() => { refreshing = result.current.refreshTree("chapters"); });
+    await waitFor(() => expect(mocks.api.listTree).toHaveBeenLastCalledWith("one", "chapters", 200));
+    expect(result.current.tree).toBe(before);
+    expect(result.current.treeLoading.chapters).toBe(false);
+    const replacement = entry("chapters/new.tex");
+    await act(async () => {
+      finish(page([replacement], 2));
+      await refreshing;
+    });
+    expect(result.current.tree).toEqual([chapters, appendix, replacement, nested]);
+    expect(result.current.tree.at(-1)).toBe(nested);
+    expect(result.current.expanded["chapters/appendix"]).toBe(true);
+  });
+
+  it("restarts pagination when two pages describe different workspace revisions", async () => {
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    mocks.api.listTree.mockClear();
+    mocks.api.listTree
+      .mockResolvedValueOnce(page([entry("older.tex")], 1, 200))
+      .mockResolvedValueOnce(page([entry("unmatched.tex")], 2))
+      .mockResolvedValueOnce(page([entry("current.tex")], 2));
+    await act(async () => result.current.refreshTree(""));
+    expect(mocks.api.listTree.mock.calls).toEqual([
+      ["one", "", 0], ["one", "", 200], ["one", "", 0],
+    ]);
+    expect(result.current.tree.map(({ path }) => path)).toEqual(["current.tex"]);
+  });
+
+  it("drops a pending page when the workspace watcher removes its folder", async () => {
+    let finish!: (nextPage: TreePage) => void;
+    const main = entry("main.tex");
+    mocks.api.listTree
+      .mockResolvedValueOnce(page([entry("chapters", "directory"), main]))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(page([main], 2));
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    act(() => {
+      result.current.setExpanded((old) => ({ ...old, chapters: true }));
+      void result.current.ensureTree("chapters");
+    });
+    await act(async () => mocks.handlers.get("treeChanged")?.({
+      workspaceId: "one",
+      workspaceRevision: 2,
+      paths: ["chapters"],
+    }));
+    await act(async () => finish(page([entry("chapters/deleted.tex")])));
+    expect(result.current.tree).toEqual([main]);
+    expect(result.current.expanded.chapters).toBeUndefined();
+    expect(result.current.treeLoading.chapters).toBeUndefined();
+    expect(mocks.api.listTree).toHaveBeenCalledTimes(3);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("refreshes only affected visible directories and reloads hidden children when reopened", async () => {
+    mocks.api.listTree
+      .mockResolvedValueOnce(page([entry("chapters", "directory"), entry("images", "directory")]))
+      .mockResolvedValueOnce(page([entry("chapters/old.tex")]))
+      .mockResolvedValueOnce(page([entry("images/old.png")]));
+    const report = vi.fn();
+    const { result } = renderHook(() => useWorkspace(settings, report));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => {
+      result.current.setExpanded({ "": true, chapters: true, images: true });
+      await result.current.ensureTree("chapters");
+      await result.current.ensureTree("images");
+    });
+    act(() => result.current.setExpanded((old) => ({ ...old, images: false })));
+    mocks.api.listTree.mockClear();
+    mocks.api.listTree.mockResolvedValueOnce(page([entry("chapters/new.tex")], 2));
+    await act(async () => mocks.handlers.get("treeChanged")?.({
+      workspaceId: "one",
+      workspaceRevision: 2,
+      paths: ["chapters/new.tex", "images/new.png"],
+    }));
+    expect(mocks.api.listTree.mock.calls).toEqual([["one", "chapters", 0]]);
+    expect(result.current.tree.map(({ path }) => path)).toEqual([
+      "chapters", "images", "chapters/new.tex", "images/old.png",
+    ]);
+    mocks.api.listTree.mockResolvedValueOnce(page([entry("images/new.png")], 2));
+    await act(async () => {
+      result.current.setExpanded((old) => ({ ...old, images: true }));
+      await result.current.ensureTree("images");
+    });
+    expect(result.current.tree.map(({ path }) => path)).toEqual([
+      "chapters", "images", "chapters/new.tex", "images/new.png",
+    ]);
   });
 });
 

@@ -174,7 +174,7 @@ The exact transport may follow Tauri conventions, but these fields and meanings 
 
 | Command group | Operations |
 | --- | --- |
-| Workspace | open/focus/close, get tree page, search, read document, save revision, apply reviewed multi-file edit, rename/move/delete |
+| Workspace | open/focus/close, get tree page, search, read document, save revision, apply reviewed multi-file edit, create/rename/move/copy/delete, reveal in the system file manager |
 | Project and settings | read/update versioned project config, read/update user settings, record/revoke project trust, import/export theme |
 | Build and preview | start/cancel build, get build log/diagnostics/artifact, SyncTeX forward/inverse, open/export/print PDF, export a validated HTML ZIP bundle with local assets |
 | Research | search local Zotero, preview/import selected citation, preview/apply index/glossary/nomenclature changes |
@@ -183,6 +183,8 @@ The exact transport may follow Tauri conventions, but these fields and meanings 
 The corresponding events include `treeChanged`, `externalDocumentChanged`, `buildProgress`, `buildFinished`, `diagnosticsChanged`, `artifactReady`, `languageServiceState`, `terminalOutput`, and `updateAvailable`. A build result identifies target (`pdf` or `html`), source revision, profile, status, artifact path, and diagnostics. A diagnostic identifies source (`texlab`, `ltex`, `latexmk`, or `make4ht`), file, range when available, severity, and message.
 
 Document saves use a revision precondition: if the on-disk version changed since read, the backend returns `EXTERNAL_CHANGE` with both versions instead of overwriting. Reviewed multi-file edits validate all preconditions, stage changes, and either commit every file or leave the originals intact. The backend refuses workspace-relative paths that resolve outside the folder for ordinary file operations; explicit external resources require a separate user selection.
+
+The Explorer caches directory pages by relative path and refreshes affected branches while keeping their last visible rows. The view uses relative paths as row identities and anchors scroll to a visible entry. Copy and reveal commands accept workspace-relative paths and validate the current window's workspace ownership. A copy is published only after its contents have been staged, and an existing destination is preserved.
 
 Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `MIKTEX_PERL_MISSING`, `PACKAGE_INSTALL_DENIED`, `PACKAGE_INSTALL_FAILED`, `PROJECT_UNTRUSTED`, `PATH_OUTSIDE_WORKSPACE`, `EXTERNAL_CHANGE`, `BUILD_FAILED`, `BUILD_CANCELED`, `STALE_BUILD`, `LSP_UNAVAILABLE`, `ZOTERO_UNAVAILABLE`, `THEME_INVALID`, and `UPDATE_SIGNATURE_INVALID`. `MIKTEX_PERL_MISSING` is emitted only for a failed built-in MiKTeX latexmk PDF build when MiKTeX reports that Perl is unavailable as its script engine. Errors retain technical logs for inspection and offer a localized next action.
 

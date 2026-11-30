@@ -414,6 +414,9 @@ export function TreeRow({
   selected,
   expanded,
   directory,
+  icon,
+  disclosure,
+  busy,
   focused,
   onFocus,
   onClick,
@@ -424,6 +427,9 @@ export function TreeRow({
   selected: boolean;
   expanded?: boolean;
   directory: boolean;
+  icon?: ReactNode;
+  disclosure?: ReactNode;
+  busy?: boolean;
   focused?: boolean;
   onFocus?: () => void;
   onClick: () => void;
@@ -447,7 +453,7 @@ export function TreeRow({
           }
         }}
       >
-        {directory ? (expanded ? "▾" : "▸") : "·"}
+        {disclosure ?? (directory ? (expanded ? "▾" : "▸") : "·")}
       </span>
       <button
         className="tree-label"
@@ -455,6 +461,7 @@ export function TreeRow({
         aria-level={depth + 1}
         aria-selected={selected}
         aria-expanded={directory ? !!expanded : undefined}
+        aria-busy={busy || undefined}
         tabIndex={focused ? 0 : -1}
         onFocus={onFocus}
         onKeyDown={(event) => {
@@ -475,7 +482,12 @@ export function TreeRow({
         }}
         title={label}
       >
-        {label}
+        {icon ? (
+          <>
+            <span className="tree-entry-icon" aria-hidden="true">{icon}</span>
+            <span className="tree-entry-name">{label}</span>
+          </>
+        ) : label}
       </button>
     </div>
   );

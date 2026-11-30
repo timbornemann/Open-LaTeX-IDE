@@ -144,6 +144,26 @@ h3 {
   z-index: 41;
   max-height: calc(100vh - 16px);
 }
+.context-menu {
+  width: min(284px, calc(100vw - 16px));
+}
+.menu-item-icon {
+  display: flex;
+  flex: none;
+  color: var(--textMuted);
+}
+.explorer-name-editor {
+  display: grid;
+  gap: var(--space-2);
+  width: min(284px, calc(100vw - 16px));
+  padding: var(--space-3);
+}
+.explorer-name-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
 .menu-item-wrap {
   position: relative;
 }
@@ -399,17 +419,114 @@ h3 {
   text-align: left;
   padding: 0 4px;
 }
-.sidebar-actions {
+.explorer-tree {
+  overflow-anchor: none;
+}
+.explorer-tree-list {
+  position: relative;
+}
+.explorer-tree-item {
+  position: absolute;
+  inset-inline: 0;
+  min-width: 0;
+}
+.explorer-guides {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  inset-block: 0;
+  inset-inline-start: calc(var(--space-2) + var(--space-4) / 2);
+  pointer-events: none;
+  --explorer-guide-color: color-mix(in srgb, var(--border), var(--textMuted) 24%);
+}
+.explorer-guide {
+  position: relative;
+  inline-size: var(--space-4);
+}
+.explorer-guide.continues::before,
+.explorer-guide.branch.last::before,
+.explorer-guide.branch::after {
+  position: absolute;
+  content: "";
+  inset-inline-start: 0;
+  background: var(--explorer-guide-color);
+}
+.explorer-guide.continues::before,
+.explorer-guide.branch.last::before {
+  inset-block-start: 0;
+  block-size: 100%;
+  inline-size: 1px;
+}
+.explorer-guide.branch.last::before {
+  block-size: 50%;
+}
+.explorer-guide.branch::after {
+  inset-block-start: 50%;
+  block-size: 1px;
+  inline-size: calc(var(--space-4) / 2);
+}
+.explorer-tree .tree-row {
+  position: relative;
+}
+.explorer-tree .tree-row.selected::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--focus-width);
+  background: var(--accent);
+  pointer-events: none;
+}
+.explorer-tree .tree-disclosure {
+  inline-size: var(--space-4);
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  color: var(--textMuted);
+}
+.explorer-tree .tree-disclosure:not(:empty) {
+  cursor: pointer;
+}
+.explorer-tree .tree-label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 4px;
-  border-top: 1px solid var(--border);
-}
-.sidebar-actions span {
+  gap: var(--space-2);
   min-width: 0;
+  padding-inline: var(--space-1) var(--space-5);
+}
+.explorer-tree .tree-label:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.explorer-tree .tree-entry-icon {
+  display: flex;
+  flex: none;
+}
+.explorer-tree .tree-entry-name {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.explorer-tree .explorer-folder-icon {
+  color: var(--warning);
+}
+.explorer-tree .explorer-file-icon {
+  color: var(--textMuted);
+}
+.explorer-tree .tree-label[aria-expanded] .tree-entry-name {
+  font-weight: 550;
+}
+.explorer-tree .tree-label[aria-busy="true"]::after {
+  position: absolute;
+  content: "";
+  inset-inline-end: var(--space-2);
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border: 1px solid var(--textMuted);
+  border-block-start-color: transparent;
+  border-radius: 50%;
+}
+.explorer-tree-item[data-cut] .tree-entry-name {
+  color: var(--textMuted);
+  font-style: italic;
 }
 .splitter {
   z-index: 1;

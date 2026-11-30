@@ -810,6 +810,7 @@ fn start_watcher(
         for changed in event.paths {
             let normalized = changed.canonicalize().unwrap_or_else(|_|changed.clone());
             let Ok(relative) = normalized.strip_prefix(&ws.root) else { continue };
+            if workspace::is_copy_staging_path(relative) { continue; }
             let relative = relative.to_string_lossy().replace('\\', "/");
             if normalized.file_name().is_some_and(|name|name.to_string_lossy().to_ascii_lowercase().starts_with(".oli-t")) { continue; }
             if relative.is_empty() || ignore_watched_path(&ws, &changed) { continue; }
@@ -4455,6 +4456,56 @@ fn create_entry(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct CopyEntryRequest {
+    workspace_id: String,
+    from: String,
+    to: String,
+}
+#[tauri::command]
+async fn copy_entry(
+    request: CopyEntryRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<Value> {
+    let ws = owned(&state, &window, &request.workspace_id)?;
+    let CopyEntryRequest { from, to, .. } = request;
+    let destination = to.clone();
+    let workspace = ws.clone();
+    let revision = tauri::async_runtime::spawn_blocking(move || workspace.copy_entry(&from, &to))
+        .await
+        .map_err(|e| AppError::new("INTERNAL", e.to_string()))??;
+    state.build_coordinator.invalidate(&ws.root, revision);
+    let _ = window.emit_to(
+        tauri::EventTarget::webview_window(window.label()),
+        "treeChanged",
+        json!({"workspaceId":ws.id,"workspaceRevision":revision,"paths":[destination]}),
+    );
+    Ok(json!({"workspaceRevision":revision}))
+}
+
+#[tauri::command]
+async fn reveal_entry(
+    request: PathRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<Value> {
+    let ws = owned(&state, &window, &request.workspace_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = ws.reveal_path(&request.path)?;
+        if request.path.is_empty() {
+            tauri_plugin_opener::open_path(&path, None::<&str>)
+        } else {
+            tauri_plugin_opener::reveal_item_in_dir(&path)
+        }
+        .map_err(|e| AppError::new("OPEN_FAILED", e.to_string()))?;
+        Ok(json!({"revealed":true}))
+    })
+    .await
+    .map_err(|e| AppError::new("INTERNAL", e.to_string()))?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DeleteRequest {
     workspace_id: String,
     path: String,
@@ -5653,6 +5704,8 @@ pub fn run() {
             start_search,
             cancel_search,
             create_entry,
+            copy_entry,
+            reveal_entry,
             delete_entry,
             preview_move,
             apply_reviewed_changes,
@@ -5746,7 +5799,7 @@ mod host_tests {
     }
 
     #[test]
-    fn session_commands_match_bridge_handler_manifest_and_capability() {
+    fn workspace_commands_match_bridge_handler_manifest_and_capability() {
         let commands = [
             "prepare_workspace_open",
             "complete_workspace_open",
@@ -5754,6 +5807,8 @@ mod host_tests {
             "restore_last_workspace",
             "acknowledge_requested_file",
             "project_completion_symbols",
+            "copy_entry",
+            "reveal_entry",
         ];
         let build_source = include_str!("../build.rs");
         let manifest = build_source
