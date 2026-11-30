@@ -1488,8 +1488,8 @@ fn service_build_request(
     ws: &workspace::Workspace,
     wire: &BuildWireRequest,
 ) -> AppResult<PreparedServiceBuild> {
-    let revision = ws.revision();
-    if wire.workspace_revision != revision {
+    let revision = wire.workspace_revision;
+    if !ws.accepts_revision(revision) {
         return Err(AppError::new("STALE_BUILD", "Workspace revision changed"));
     }
     ws.resolve(&wire.main_document)?;
@@ -1569,7 +1569,7 @@ fn service_build_request(
             request.trusted_fingerprint = Some(fingerprint);
         }
     }
-    if ws.revision() != revision {
+    if !ws.accepts_revision(revision) {
         return Err(AppError::new("STALE_BUILD", "Workspace revision changed"));
     }
     let profile_id = pdf_engine_resolution.map_or_else(
@@ -1765,35 +1765,50 @@ fn finished_build_payload(
 }
 
 #[tauri::command]
-fn start_build(
+async fn start_build(
     request: BuildWireRequest,
     app: AppHandle,
     window: WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let PreparedServiceBuild {
-        request: mut build,
-        profile_id,
-        pdf_engine_resolution,
-    } = service_build_request(&ws, &request)?;
-    if build.trusted_fingerprint.is_none() {
-        match &mut build.profile {
-            latex_services::BuildProfile::Latexmk { use_project_rc, .. } => *use_project_rc = false,
-            latex_services::BuildProfile::Make4ht { use_project_mk4 } => *use_project_mk4 = false,
-            latex_services::BuildProfile::Custom { .. } => {
-                return Err(AppError::new(
-                    "PROJECT_UNTRUSTED",
-                    latex_services::trust_fingerprint(&build)
-                        .map_err(service_error)?
-                        .unwrap_or_default(),
-                ))
+    let task_ws = ws.clone();
+    let task_request = request.clone();
+    let (prepared, distribution) = tauri::async_runtime::spawn_blocking(move || {
+        let mut prepared = service_build_request(&task_ws, &task_request)?;
+        let build = &mut prepared.request;
+        if build.trusted_fingerprint.is_none() {
+            match &mut build.profile {
+                latex_services::BuildProfile::Latexmk { use_project_rc, .. } => {
+                    *use_project_rc = false
+                }
+                latex_services::BuildProfile::Make4ht { use_project_mk4 } => {
+                    *use_project_mk4 = false
+                }
+                latex_services::BuildProfile::Custom { .. } => {
+                    return Err(AppError::new(
+                        "PROJECT_UNTRUSTED",
+                        latex_services::trust_fingerprint(build)
+                            .map_err(service_error)?
+                            .unwrap_or_default(),
+                    ));
+                }
             }
         }
-    }
-    let distribution = selected_distribution()?;
+        Ok((prepared, selected_distribution()?))
+    })
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))??;
+    let PreparedServiceBuild {
+        request: build,
+        profile_id,
+        pdf_engine_resolution,
+    } = prepared;
     let build_id = uuid::Uuid::new_v4().to_string();
     let revision = build.revision;
+    if !ws.accepts_revision(revision) {
+        return Err(AppError::new("STALE_BUILD", "Workspace revision changed"));
+    }
     let event = with_pdf_engine_resolution(
         json!({"workspaceId":ws.id,"buildId":build_id,"workspaceRevision":revision,"mainDocument":request.main_document,"target":request.target,"profileId":profile_id,"state":"queued","log":"","logSequence":0,"diagnostics":[]}),
         pdf_engine_resolution,
@@ -3830,6 +3845,9 @@ fn complete_window_close(
 
 fn close_workspace_state(state: &AppState, workspace_id: &str) -> AppResult<()> {
     let ws = state.workspaces.get(workspace_id)?;
+    state
+        .build_coordinator
+        .retire_workspace(&ws.root, ws.retire());
     if let Ok(searches) = state.searches.lock() {
         for (id, cancelled) in searches.values() {
             if id == workspace_id {
@@ -3837,7 +3855,6 @@ fn close_workspace_state(state: &AppState, workspace_id: &str) -> AppResult<()> 
             }
         }
     }
-    state.build_coordinator.cancel(&ws.root);
     state
         .lsp_sessions
         .lock()

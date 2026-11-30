@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Artifact } from "../bridge";
 
@@ -111,6 +111,46 @@ describe("PDF replacement", () => {
     await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("second"));
   });
 
+  it("keeps the page-relative reading position and zoom when a live PDF is replaced", async () => {
+    mocks.tasks.push(
+      { promise: Promise.resolve(document("first", 3)), destroy: vi.fn() },
+      { promise: Promise.resolve(document("second", 3)), destroy: vi.fn() },
+    );
+    const renderPreview = (id: string) => (
+      <Preview target="pdf" artifact={artifact(id)} workspaceId="w" language="en" onError={vi.fn()} onInverse={vi.fn()} />
+    );
+    const { container, rerender } = render(renderPreview("a"));
+    const scroll = container.querySelector<HTMLElement>(".pdf-scroll")!;
+    Object.defineProperties(scroll, {
+      clientWidth: { configurable: true, value: 132 },
+      clientHeight: { configurable: true, value: 120 },
+    });
+    vi.spyOn(scroll, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 132, 120));
+    notifyResize?.();
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("first"));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(await screen.findByText("110%")).toBeInTheDocument();
+    for (const [index, element] of Array.from(scroll.querySelectorAll<HTMLElement>("[data-page-number]")).entries()) {
+      const top = 16 + index * 120;
+      Object.defineProperties(element, {
+        offsetTop: { configurable: true, value: top },
+        offsetHeight: { configurable: true, value: 110 },
+      });
+      vi.spyOn(element, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(20, top - scroll.scrollTop, 110, 110),
+      );
+    }
+    scroll.scrollTop = 153;
+    fireEvent.scroll(scroll);
+    expect(await screen.findByText("Page 2 / 3")).toBeInTheDocument();
+
+    rerender(renderPreview("b"));
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("second"));
+    expect(screen.getByText("Page 2 / 3")).toBeInTheDocument();
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    expect(scroll.scrollTop).toBe(153);
+  });
+
   it("keeps the prior parsed document when replacement parsing fails", async () => {
     const first = {
       promise: Promise.resolve(document("first")),
@@ -145,8 +185,37 @@ describe("PDF replacement", () => {
     );
     rejectReplacement(new Error("bad PDF"));
     await waitFor(() => expect(onError).toHaveBeenCalled());
+    expect(screen.getByRole("status")).toHaveTextContent("The new PDF could not be displayed.");
+    expect(screen.getByRole("status")).toHaveTextContent("Preview is from an earlier successful build");
     expect(first.destroy).not.toHaveBeenCalled();
     expect(mocks.rendered).not.toHaveBeenCalledWith("bad");
+  });
+
+  it("discards a pending PDF replacement when the user edits again before it loads", async () => {
+    let finish!: (value: ReturnType<typeof document>) => void;
+    const first = { promise: Promise.resolve(document("first")), destroy: vi.fn() };
+    const replacement = {
+      promise: new Promise<ReturnType<typeof document>>((resolve) => { finish = resolve; }),
+      destroy: vi.fn(),
+    };
+    mocks.tasks.push(first, replacement, { promise: Promise.resolve(document("current")), destroy: vi.fn() });
+    const renderPreview = (pdf: Artifact) => (
+      <Preview target="pdf" artifact={pdf} workspaceId="w" language="en" onError={vi.fn()} onInverse={vi.fn()} />
+    );
+    const { rerender } = render(renderPreview(artifact("a")));
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("first"));
+    rerender(renderPreview(artifact("b")));
+    rerender(renderPreview({ ...artifact("b"), stale: true }));
+    await act(async () => finish(document("obsolete")));
+
+    expect(replacement.destroy).toHaveBeenCalledOnce();
+    expect(first.destroy).not.toHaveBeenCalled();
+    expect(mocks.rendered).not.toHaveBeenCalledWith("obsolete");
+    expect(screen.getByRole("status")).toHaveTextContent("Preview is from an earlier successful build");
+
+    rerender(renderPreview(artifact("c")));
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("current"));
+    expect(screen.getByRole("status")).toHaveTextContent("Preview up to date");
   });
 
   it("fits page width after the preview pane is resized", async () => {
@@ -199,16 +268,29 @@ describe("PDF replacement", () => {
       <Preview
         target="pdf"
         artifact={{ ...artifact("good"), stale: true }}
+        autoPreview="waiting"
         workspaceId="w"
         language="en"
         onError={onError}
         onInverse={onInverse}
       />,
     );
-    expect(
-      getByText("Preview is from an earlier successful build"),
-    ).toBeTruthy();
+    expect(getByText(/Waiting to update the preview/)).toHaveTextContent("Preview is from an earlier successful build");
+    rerender(
+      <Preview
+        target="pdf"
+        artifact={{ ...artifact("good"), stale: true }}
+        autoPreview="failed"
+        workspaceId="w"
+        language="en"
+        onError={onError}
+        onInverse={onInverse}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Preview build failed. See Problems and Build log.");
+    expect(screen.getByRole("status")).toHaveTextContent("Preview is from an earlier successful build");
     expect(mocks.rendered).toHaveBeenCalledWith("good");
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it("keeps pages in document order and updates navigation as the viewer scrolls", async () => {

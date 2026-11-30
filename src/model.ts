@@ -29,6 +29,7 @@ import { t } from "./i18n";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { containsEntry, parentDirectory } from "./explorerPaths";
 import { effectiveMainDocument } from "./mainDocumentState";
+import type { AutoPreviewState } from "./livePreview";
 
 export type OpenDocument = DocumentData & {
   dirty: boolean;
@@ -42,6 +43,18 @@ export type Review = {
   warnings?: string[];
   apply: () => Promise<void>;
 };
+
+type AutomaticReason = Exclude<BuildReason, "manual">;
+type AutoPreviewConfiguration = { epoch: number; enabled: boolean; targets: readonly BuildTarget[] };
+type AutomaticAttempt = { key: string; revision: number; edits: number; reason: AutomaticReason; settingsKey: string; packageRetry?: boolean };
+
+function buildEnvironment(settings: UserSettings): string {
+  return JSON.stringify([settings.texBinPath, settings.packageInstallMode]);
+}
+
+function hasUnsavedDocuments(documents: Record<string, OpenDocument>): boolean {
+  return Object.values(documents).some((document) => document.dirty || document.conflict);
+}
 
 function workspaceWithProjectConfig(
   workspace: Workspace,
@@ -96,6 +109,7 @@ export type PackageInstallation = {
   log: string;
   truncated: boolean;
   canceling: boolean;
+  background?: boolean;
 };
 
 type BuildLogEvent = {
@@ -224,10 +238,25 @@ export function useWorkspace(
   const [packageRequest, setPackageRequest] = useState<PackageProposal | null>(null);
   const [packagePreparation, setPackagePreparation] = useState<PackagePreparation | null>(null);
   const [packageInstall, setPackageInstall] = useState<PackageInstallation | null>(null);
-  const [previewTarget, setPreviewTarget] = useState<BuildTarget>("pdf");
-  const previewTargetRef = useRef<BuildTarget>("pdf");
-  previewTargetRef.current = previewTarget;
-  const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [autoConfiguration, setAutoConfiguration] = useState<AutoPreviewConfiguration>({ epoch: 0, enabled: true, targets: [] });
+  const autoConfigurationRef = useRef(autoConfiguration);
+  const [autoPreview, setAutoPreview] = useState<Partial<Record<BuildTarget, AutoPreviewState>>>({});
+  const [checkedArtifacts, setCheckedArtifacts] = useState<Partial<Record<BuildTarget, boolean>>>({});
+  const artifactRestores = useRef(new Set<BuildTarget>());
+  const [scheduleTick, setScheduleTick] = useState(0);
+  const wakeBuildSchedule = useCallback(() => setScheduleTick((tick) => tick + 1), []);
+  const autoAttempts = useRef<Partial<Record<BuildTarget, AutomaticAttempt>>>({});
+  const manualAttempts = useRef<Partial<Record<BuildTarget, string>>>({});
+  const automaticPreparation = useRef<AutomaticAttempt | null>(null);
+  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveEdits = useRef(new Map<string, number>());
+  const composingDocuments = useRef(new Set<string>());
+  const lastEditAt = useRef(Number.NEGATIVE_INFINITY);
+  const editGeneration = useRef(0);
+  const lastEditorSave = useRef<number | null>(null);
+  const intervalRevision = useRef<number | null>(null);
   const recoveryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>(
     {},
   );
@@ -244,6 +273,30 @@ export function useWorkspace(
   const [completionGraphEpoch, setCompletionGraphEpoch] = useState(0);
   const lspTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const sessionEpoch = useRef(0);
+  const configureAutoPreview = useCallback((targets: readonly BuildTarget[], enabled: boolean) => {
+    const current = autoConfigurationRef.current;
+    const epoch = sessionEpoch.current;
+    if (current.epoch === epoch && current.enabled === enabled &&
+      current.targets.length === targets.length && current.targets.every((target, index) => target === targets[index])) return;
+    const next = { epoch, enabled, targets };
+    autoConfigurationRef.current = next;
+    if (!enabled) clearTimeout(autoSaveTimer.current);
+    setAutoConfiguration(next);
+  }, []);
+  const setAutoPreviewState = useCallback((target: BuildTarget, state?: AutoPreviewState) => {
+    setAutoPreview((old) => old[target] === state ? old : { ...old, [target]: state });
+  }, []);
+  const setDocumentComposing = useCallback((path: string, composing: boolean) => {
+    if (composing === composingDocuments.current.has(path)) return;
+    if (composing) {
+      composingDocuments.current.add(path);
+      clearTimeout(autoSaveTimer.current);
+    } else {
+      composingDocuments.current.delete(path);
+      lastEditAt.current = Date.now();
+    }
+    wakeBuildSchedule();
+  }, [wakeBuildSchedule]);
   const completionSnapshot = useCallback((path: string, includeBuffers = true): ProjectCompletionSnapshot | null => {
     const w = workspaceRef.current;
     const activeVersion = lspVersions.current[path];
@@ -289,13 +342,13 @@ export function useWorkspace(
       .map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion]),
   ]);
   const pendingSaves = useRef<Partial<Record<string, Promise<void>>>>({});
-  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const buildRequests = useRef<Record<BuildTarget, number>>({
     pdf: 0,
     html: 0,
   });
   const activeBuildIds = useRef<Partial<Record<BuildTarget, string>>>({});
   const activeBuildMainDocuments = useRef<Partial<Record<BuildTarget, string>>>({});
+  const activeBuildInputs = useRef<Partial<Record<BuildTarget, { edits: number; automatic?: AutomaticAttempt; settingsKey: string }>>>({});
   const preparationSequence = useRef(0);
   const installInFlight = useRef<string | null>(null);
   const cancelingInstallTokens = useRef(new Set<string>());
@@ -322,10 +375,21 @@ export function useWorkspace(
   const successfulBuildIds = useRef<Partial<Record<BuildTarget, string>>>({});
   const processedBuildIds = useRef<Set<string>>(new Set());
 
+  const automaticCurrent = useCallback((target: BuildTarget, attempt: AutomaticAttempt, epoch: number) => {
+    const configuration = autoConfigurationRef.current;
+    return epoch === sessionEpoch.current && configuration.epoch === epoch && configuration.enabled &&
+      configuration.targets.includes(target) && autoAttempts.current[target] === attempt &&
+      settingsRef.current.previewMode === attempt.reason && buildEnvironment(settingsRef.current) === attempt.settingsKey &&
+      workspaceRef.current?.workspaceRevision === attempt.revision &&
+      editGeneration.current === attempt.edits && !composingDocuments.current.size &&
+      !hasUnsavedDocuments(documentsRef.current) && Object.keys(pendingSaves.current).length === 0;
+  }, []);
+
   const markArtifactStale = useCallback((target?: BuildTarget) => {
     const targets: BuildTarget[] = target ? [target] : ["pdf", "html"];
     for (const item of targets) artifactStale.current[item] = true;
     setArtifacts((old) => {
+      if (!targets.some((item) => old[item] && !old[item]!.stale)) return old;
       const next = { ...old };
       for (const item of targets)
         if (next[item]) next[item] = { ...next[item]!, stale: true };
@@ -552,16 +616,29 @@ export function useWorkspace(
 
   const loadWorkspace = useCallback(
     async (w: Workspace | null) => {
+      clearTimeout(autoSaveTimer.current);
       await Promise.all(
         Object.keys(recoveryPending.current).map(flushRecovery),
       );
       await Promise.all(Object.values(recoveryWrites.current));
       sessionEpoch.current += 1;
       const epoch = sessionEpoch.current;
-      Object.values(saveTimers.current).forEach(clearTimeout);
       Object.values(lspTimers.current).forEach(clearTimeout);
-      if (previewTimer.current) clearTimeout(previewTimer.current);
-      saveTimers.current = {};
+      saveEdits.current.clear();
+      composingDocuments.current.clear();
+      lastEditAt.current = Number.NEGATIVE_INFINITY;
+      editGeneration.current = 0;
+      lastEditorSave.current = null;
+      intervalRevision.current = null;
+      autoAttempts.current = {};
+      manualAttempts.current = {};
+      automaticPreparation.current = null;
+      const configuration = { epoch, enabled: autoConfigurationRef.current.enabled, targets: [] };
+      autoConfigurationRef.current = configuration;
+      setAutoConfiguration(configuration);
+      setAutoPreview({});
+      setCheckedArtifacts({});
+      artifactRestores.current.clear();
       recoveryTimers.current = {};
       recoveryPending.current = {};
       recoveryWrites.current = {};
@@ -576,6 +653,7 @@ export function useWorkspace(
       logRefreshes.current.clear();
       buildRequests.current = { pdf: 0, html: 0 };
       activeBuildMainDocuments.current = {};
+      activeBuildInputs.current = {};
       preparationSequence.current += 1;
       installInFlight.current = null;
       cancelingInstallTokens.current.clear();
@@ -798,7 +876,8 @@ export function useWorkspace(
       }
       const remaining = { ...documentsRef.current };
       for (const path of closing) {
-        clearTimeout(saveTimers.current[path]);
+        saveEdits.current.delete(path);
+        composingDocuments.current.delete(path);
         clearTimeout(lspTimers.current[path]);
         delete diskRevisions.current[path];
         delete lspVersions.current[path];
@@ -817,21 +896,21 @@ export function useWorkspace(
     closeDocuments([path], discardDirty), [closeDocuments]);
   const saveDocument = useCallback(
     (path: string, options?: { preserveText?: boolean }): Promise<void> => {
-      if (options?.preserveText) clearTimeout(saveTimers.current[path]);
+      const epoch = sessionEpoch.current;
       const prior = pendingSaves.current[path];
       if (prior)
         return prior.then(() =>
-          documentsRef.current[path]?.dirty ? saveDocument(path, options) : undefined,
+          sessionEpoch.current === epoch && documentsRef.current[path]?.dirty ? saveDocument(path, options) : undefined,
         );
       const w = workspaceRef.current;
       const doc = documentsRef.current[path];
       if (!w || !doc?.dirty) return Promise.resolve();
-      const epoch = sessionEpoch.current;
       const snapshot = {
         content: doc.content,
         editVersion: editVersions.current[path] ?? doc.editVersion,
         revision: diskRevisions.current[path] ?? doc.revision,
       };
+      if (saveEdits.current.get(path) === snapshot.editVersion) saveEdits.current.delete(path);
       const task = (async () => {
         try {
           if (settings.formatOnSave && !options?.preserveText) {
@@ -859,6 +938,7 @@ export function useWorkspace(
           )
             return;
           diskRevisions.current[path] = saved.revision;
+          lastEditorSave.current = saved.workspaceRevision;
           const newerEdit = editVersions.current[path] !== snapshot.editVersion;
           if (!newerEdit && documentsRef.current[path]?.content !== snapshot.content) {
             const version = (lspVersions.current[path] ?? 1) + 1;
@@ -918,28 +998,6 @@ export function useWorkspace(
               };
               await flushRecovery(path);
             }
-          } else if (settings.autoSave) {
-            saveTimers.current[path] = setTimeout(
-              () => void saveDocument(path),
-              settings.previewIdleMs,
-            );
-          }
-          if (
-            settings.previewMode === "save" ||
-            settings.previewMode === "idle"
-          ) {
-            if (previewTimer.current) clearTimeout(previewTimer.current);
-            previewTimer.current = setTimeout(() => {
-              if (sessionEpoch.current !== epoch) return;
-              if (
-                Object.values(documentsRef.current).some(
-                  (item) => item.dirty,
-                ) ||
-                Object.keys(pendingSaves.current).length > 0
-              )
-                return;
-              void startBuild(previewTargetRef.current, settings.previewMode);
-            }, 350);
           }
         } catch (error) {
           if (sessionEpoch.current !== epoch) return;
@@ -950,6 +1008,8 @@ export function useWorkspace(
                 diskContent: string;
                 diskRevision: string;
               };
+              const current = documentsRef.current[path];
+              if (current) documentsRef.current = { ...documentsRef.current, [path]: { ...current, conflict } };
               setDocuments((old) =>
                 old[path]
                   ? { ...old, [path]: { ...old[path], conflict } }
@@ -962,8 +1022,10 @@ export function useWorkspace(
         }
       })();
       const tracked = task.finally(() => {
-        if (pendingSaves.current[path] === tracked)
+        if (pendingSaves.current[path] === tracked) {
           delete pendingSaves.current[path];
+          wakeBuildSchedule();
+        }
       });
       pendingSaves.current[path] = tracked;
       return tracked;
@@ -972,20 +1034,23 @@ export function useWorkspace(
       report,
       dropRecovery,
       flushRecovery,
-      settings.previewMode,
-      settings.previewIdleMs,
       settings.formatOnSave,
-      settings.autoSave,
+      settings.language,
+      wakeBuildSchedule,
     ],
   );
   const changeDocument = useCallback(
     (path: string, content: string) => {
       const w = workspaceRef.current;
       if (!w) return;
+      const current = documentsRef.current[path];
+      if (!current || current.content === content) return;
       markArtifactStale();
       editVersions.current[path] = (editVersions.current[path] ?? 0) + 1;
-      const current = documentsRef.current[path];
-      if (!current) return;
+      editGeneration.current += 1;
+      lastEditAt.current = Date.now();
+      clearTimeout(autoSaveTimer.current);
+      saveEdits.current.set(path, editVersions.current[path]);
       const next = {
         ...documentsRef.current,
         [path]: {
@@ -997,18 +1062,12 @@ export function useWorkspace(
       };
       documentsRef.current = next;
       setDocuments(next);
-      clearTimeout(saveTimers.current[path]);
       recoveryPending.current[path] = { workspaceId: w.workspaceId, content };
       clearTimeout(recoveryTimers.current[path]);
       recoveryTimers.current[path] = setTimeout(
         () => void flushRecovery(path).catch(() => {}),
         250,
       );
-      if (settings.autoSave)
-        saveTimers.current[path] = setTimeout(
-          () => void saveDocument(path),
-          settings.previewIdleMs,
-        );
       clearTimeout(lspTimers.current[path]);
       const version = (lspVersions.current[path] ?? 1) + 1;
       lspVersions.current[path] = version;
@@ -1020,11 +1079,8 @@ export function useWorkspace(
       }, 220);
     },
     [
-      saveDocument,
       flushRecovery,
       markArtifactStale,
-      settings.autoSave,
-      settings.previewIdleMs,
     ],
   );
   const resolveConflict = useCallback(
@@ -1037,20 +1093,12 @@ export function useWorkspace(
       const version = editVersions.current[path] ?? doc.editVersion;
       if (!keepMine) {
         diskRevisions.current[path] = conflict.diskRevision;
-        setDocuments((old) =>
-          old[path]
-            ? {
-                ...old,
-                [path]: {
-                  ...old[path],
-                  content: conflict.diskContent,
-                  revision: conflict.diskRevision,
-                  dirty: false,
-                  conflict: undefined,
-                },
-              }
-            : old,
-        );
+        saveEdits.current.delete(path);
+        const next = { ...documentsRef.current, [path]: {
+          ...doc, content: conflict.diskContent, revision: conflict.diskRevision, dirty: false, conflict: undefined,
+        } };
+        documentsRef.current = next;
+        setDocuments(next);
         const lspVersion = (lspVersions.current[path] ?? 1) + 1;
         lspVersions.current[path] = lspVersion;
         void api
@@ -1088,6 +1136,7 @@ export function useWorkspace(
       )
         return;
       diskRevisions.current[path] = saved.revision;
+      lastEditorSave.current = saved.workspaceRevision;
       workspaceRef.current = {
         ...workspaceRef.current!,
         workspaceRevision: Math.max(
@@ -1107,6 +1156,7 @@ export function useWorkspace(
           : old,
       );
       const newerEdit = editVersions.current[path] !== version;
+      if (!newerEdit) saveEdits.current.delete(path);
       setDocuments((old) =>
         old[path]
           ? {
@@ -1130,11 +1180,6 @@ export function useWorkspace(
           };
           await flushRecovery(path);
         }
-        if (settings.autoSave)
-          saveTimers.current[path] = setTimeout(
-            () => void saveDocument(path),
-            settings.previewIdleMs,
-          );
       } else {
         await dropRecovery(path);
         await api.clearRecovery(w.workspaceId, path);
@@ -1154,9 +1199,6 @@ export function useWorkspace(
     [
       dropRecovery,
       flushRecovery,
-      saveDocument,
-      settings.autoSave,
-      settings.previewIdleMs,
     ],
   );
 
@@ -1190,7 +1232,10 @@ export function useWorkspace(
       const before = workspaceRef.current;
       if (!before) return;
       const epoch = sessionEpoch.current;
-      if (!saveDirty && !effectiveMainDocument(before)) {
+      const automatic = reason === "manual" ? undefined : autoAttempts.current[target];
+      if (reason !== "manual" && !automatic) return;
+      if (automatic && !automaticCurrent(target, automatic, epoch)) return;
+      if (!automatic && !saveDirty && !effectiveMainDocument(before)) {
         if (reason === "manual") report(t(settings.language, "mainRequired"));
         return;
       }
@@ -1205,24 +1250,31 @@ export function useWorkspace(
         await Promise.all(dirtyPaths.map((path) => saveDocument(path)));
       }
       if (sessionEpoch.current !== epoch) return;
-      if (saveDirty && before.mainDocumentResolution !== undefined && !before.projectConfig.mainDocument) {
+      if (before.mainDocumentResolution !== undefined && !before.projectConfigError &&
+        (automatic || (saveDirty && !before.projectConfig.mainDocument))) {
         try {
           await refreshConfig();
         } catch (error) {
-          if (sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
+          if (automatic && automaticCurrent(target, automatic, epoch)) {
+            setAutoPreviewState(target, "failed");
+            const message = displayAppError(error, settings.language);
+            setLogs((old) => ({ ...old, [target]: message }));
+          } else if (!automatic && sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
           return;
         }
       }
       const w = workspaceRef.current;
       if (
         !w || sessionEpoch.current !== epoch ||
-        Object.values(documentsRef.current).some((doc) => doc.dirty) ||
+        hasUnsavedDocuments(documentsRef.current) ||
         Object.keys(pendingSaves.current).length > 0
       )
         return;
+      if (automatic && !automaticCurrent(target, automatic, epoch)) return;
       const mainDocument = effectiveMainDocument(w);
       if (!mainDocument) {
-        if (onMainDocumentRequired) onMainDocumentRequired();
+        if (automatic) setAutoPreviewState(target, "mainRequired");
+        else if (onMainDocumentRequired) onMainDocumentRequired();
         else if (reason === "manual") report(t(settings.language, "mainRequired"));
         return;
       }
@@ -1247,16 +1299,36 @@ export function useWorkspace(
           workspaceRef.current?.workspaceRevision ??
           w.workspaceRevision,
       };
+      const settingsKey = buildEnvironment(settingsRef.current);
+      const attemptKey = JSON.stringify([request.workspaceRevision, settingsKey]);
+      const runningId = activeBuildIds.current[target];
+      if (!automatic) {
+        manualAttempts.current[target] = attemptKey;
+        const active = activeBuildInputs.current[target];
+        if (active?.automatic && active.edits === editGeneration.current && active.settingsKey === settingsKey && (
+          pendingBuildRevisions.current[target] === request.workspaceRevision ||
+          (activeBuildRevisions.current[target] === request.workspaceRevision && runningId && !processedBuildIds.current.has(runningId))
+        )) {
+          activeBuildInputs.current[target] = { ...active, automatic: undefined };
+          setAutoPreviewState(target);
+          return;
+        }
+      }
       let sequence: number | null = null;
       try {
-        setBusy(true);
+        if (!automatic) setBusy(true);
         const trust = await api.getBuildTrustFingerprint(request);
         if (
           sessionEpoch.current !== epoch ||
           workspaceRef.current?.workspaceId !== w.workspaceId
         )
           return;
+        if (automatic && (!automaticCurrent(target, automatic, epoch) || manualAttempts.current[target] === attemptKey)) return;
         if (trust.recipeFingerprint && !trust.trusted) {
+          if (automatic) {
+            setAutoPreviewState(target, "trustRequired");
+            return;
+          }
           setTrustRequest({
             request,
             fingerprint: trust.recipeFingerprint,
@@ -1265,6 +1337,9 @@ export function useWorkspace(
           return;
         }
         sequence = ++buildRequests.current[target];
+        const edits = editGeneration.current;
+        activeBuildInputs.current[target] = { edits, automatic, settingsKey };
+        setAutoPreviewState(target, automatic ? "building" : undefined);
         activeBuildMainDocuments.current[target] = request.mainDocument;
         delete activeBuildIds.current[target];
         delete activeBuildRevisions.current[target];
@@ -1382,13 +1457,20 @@ export function useWorkspace(
               : old,
           );
         }
-        if (sessionEpoch.current === epoch)
-          report(displayAppError(error, settings.language));
+        if (automatic && automaticCurrent(target, automatic, epoch)) {
+          const message = displayAppError(error, settings.language);
+          setAutoPreviewState(target, asAppError(error).code === "STALE_BUILD" ? "stale" : "failed");
+          setLogs((old) => ({ ...old, [target]: message }));
+          setDiagnostics((old) => [
+            ...old.filter((item) => item.buildTarget !== target),
+            { source: target === "pdf" ? "latexmk" : "make4ht", uri: null, severity: "error", message, buildTarget: target },
+          ]);
+        } else if (!automatic && sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
       } finally {
-        if (sessionEpoch.current === epoch) setBusy(false);
+        if (!automatic && sessionEpoch.current === epoch) setBusy(false);
       }
     },
-    [applyLogSnapshot, refreshConfig, report, saveDocument, settings.language],
+    [applyLogSnapshot, automaticCurrent, refreshConfig, report, saveDocument, setAutoPreviewState, settings.language],
   );
   const grantTrustAndBuild = useCallback(async () => {
     const pending = trustRequest;
@@ -1406,14 +1488,13 @@ export function useWorkspace(
     );
   }, [trustRequest, startBuild]);
   const preparePackageProposal = useCallback(
-    async (context: Pick<PackageProposal, "workspaceId" | "initialMissingFile" | "mainDocument" | "workspaceRevision" | "target" | "installLog" | "installTruncated" | "priorInstallError">) => {
+    async (context: Pick<PackageProposal, "workspaceId" | "initialMissingFile" | "mainDocument" | "workspaceRevision" | "target" | "installLog" | "installTruncated" | "priorInstallError">, quiet = false) => {
       const epoch = sessionEpoch.current;
-      const sequence = ++preparationSequence.current;
-      setPackageRequest(null);
-      setPackagePreparation({
-        workspaceId: context.workspaceId,
-        initialMissingFile: context.initialMissingFile,
-      });
+      const sequence = quiet ? preparationSequence.current : ++preparationSequence.current;
+      if (!quiet) {
+        setPackageRequest(null);
+        setPackagePreparation({ workspaceId: context.workspaceId, initialMissingFile: context.initialMissingFile });
+      }
       try {
         const prepared = await api.preparePackageInstall(
           context.workspaceId,
@@ -1438,14 +1519,14 @@ export function useWorkspace(
           requiresConfirmation: prepared.requiresConfirmation,
         };
       } finally {
-        if (sessionEpoch.current === epoch && preparationSequence.current === sequence)
+        if (!quiet && sessionEpoch.current === epoch && preparationSequence.current === sequence)
           setPackagePreparation(null);
       }
     },
     [settings.packageInstallMode],
   );
   const runPackageInstall = useCallback(
-    async (pending: PackageProposal) => {
+    async (pending: PackageProposal, background?: { isCurrent: () => boolean; rebuild: () => Promise<void> }) => {
       const epoch = sessionEpoch.current;
       if (
         workspaceRef.current?.workspaceId !== pending.workspaceId ||
@@ -1462,6 +1543,7 @@ export function useWorkspace(
         log: "",
         truncated: false,
         canceling: false,
+        background: !!background,
       });
       let unlisten: (() => void) | undefined;
       let observedLog = "";
@@ -1505,6 +1587,7 @@ export function useWorkspace(
             localizationKey: "packageInstallCanceled",
             retryable: true,
           };
+        if (background && !background.isCurrent()) return;
         const result = await api.installPackage(
           pending.workspaceId,
           pending.token,
@@ -1532,13 +1615,25 @@ export function useWorkspace(
             localizationKey: "packageInstallFailed",
             retryable: true,
           };
-        setPackageRequest(null);
-        await startBuild(pending.target, "manual");
+        if (background) {
+          if (background.isCurrent()) await background.rebuild();
+        } else {
+          setPackageRequest(null);
+          await startBuild(pending.target, "manual");
+        }
       } catch (error) {
         if (
           sessionEpoch.current === epoch &&
           workspaceRef.current?.workspaceId === pending.workspaceId
         ) {
+          if (background) {
+            if (background.isCurrent()) {
+              setAutoPreviewState(pending.target, "packagesRequired");
+              const message = displayAppError(error, settings.language);
+              setLogs((old) => ({ ...old, [pending.target]: [old[pending.target], observedLog, message].filter(Boolean).join("\n") }));
+            }
+            return;
+          }
           report(displayAppError(error, settings.language));
           setPackageInstall((current) =>
             current?.token === pending.token ? null : current,
@@ -1580,7 +1675,7 @@ export function useWorkspace(
           );
       }
     },
-    [preparePackageProposal, report, settings.language, startBuild],
+    [preparePackageProposal, report, setAutoPreviewState, settings.language, startBuild],
   );
   const installAndRetry = useCallback(async () => {
     const pending = packageRequest;
@@ -1625,7 +1720,7 @@ export function useWorkspace(
     setPackageRequest(null);
   }, []);
   const refreshArtifact = useCallback(
-    async (target: BuildTarget) => {
+    async (target: BuildTarget, quiet = false, acceptsResult: () => boolean = () => true) => {
       const w = workspaceRef.current;
       if (!w) return;
       const epoch = sessionEpoch.current;
@@ -1635,34 +1730,39 @@ export function useWorkspace(
         if (
           sessionEpoch.current !== epoch ||
           workspaceRef.current?.workspaceId !== w.workspaceId ||
-          artifactRequests.current[target] !== request
+          artifactRequests.current[target] !== request || !acceptsResult()
         )
           return;
         if (artifact) {
-          const freshSuccess =
-            successfulBuildIds.current[target] === artifact.buildId;
+          const unsaved = hasUnsavedDocuments(documentsRef.current);
+          const revisionChanged = artifact.workspaceRevision < (workspaceRef.current?.workspaceRevision ?? 0);
+          const freshSuccess = !unsaved && !revisionChanged && successfulBuildIds.current[target] === artifact.buildId;
           if (freshSuccess) artifactStale.current[target] = false;
-          const stale =
-            artifact.stale ||
-            artifactStale.current[target] ||
-            artifact.workspaceRevision <
-              (workspaceRef.current?.workspaceRevision ?? 0);
-          setArtifacts((old) =>
-            old[target] &&
-            old[target]!.workspaceRevision > artifact.workspaceRevision
-              ? old
-              : { ...old, [target]: { ...artifact, stale } },
-          );
+          const stale = artifact.stale || artifactStale.current[target] || unsaved || revisionChanged;
+          setArtifacts((old) => {
+            const shown = old[target];
+            if (shown && (shown.workspaceRevision > artifact.workspaceRevision ||
+              (shown.artifactId !== artifact.artifactId && stale && !freshSuccess))) return old;
+            return { ...old, [target]: { ...artifact, stale } };
+          });
         }
       } catch (error) {
         if (
           sessionEpoch.current === epoch &&
-          artifactRequests.current[target] === request
-        )
-          report(displayAppError(error, settings.language));
+          artifactRequests.current[target] === request && acceptsResult()
+        ) {
+          if (quiet) {
+            setAutoPreviewState(target, "failed");
+            setLogs((old) => ({ ...old, [target]: displayAppError(error, settings.language) }));
+          } else report(displayAppError(error, settings.language));
+        }
+      } finally {
+        if (sessionEpoch.current === epoch && artifactRequests.current[target] === request) {
+          setCheckedArtifacts((old) => old[target] ? old : { ...old, [target]: true });
+        }
       }
     },
-    [report, settings.language],
+    [report, setAutoPreviewState, settings.language],
   );
   const cancelBuild = useCallback(
     async (target: BuildTarget) => {
@@ -1788,7 +1888,8 @@ export function useWorkspace(
         throw new Error(t(settings.language, "saveBeforeDelete"));
       const affected = affectedPaths(path);
       for (const open of affected) {
-        clearTimeout(saveTimers.current[open]);
+        saveEdits.current.delete(open);
+        composingDocuments.current.delete(open);
         clearTimeout(lspTimers.current[open]);
         await dropRecovery(open);
         await api.clearRecovery(w.workspaceId, open);
@@ -1946,6 +2047,17 @@ export function useWorkspace(
     if (processedBuildIds.current.has(event.buildId)) return;
     processedBuildIds.current.add(event.buildId);
     const epoch = sessionEpoch.current;
+    const input = activeBuildInputs.current[event.target];
+    const background = input?.automatic;
+    const currentInputs = () =>
+      workspaceRef.current?.workspaceRevision === event.workspaceRevision &&
+      input?.edits === editGeneration.current && input.settingsKey === buildEnvironment(settingsRef.current) &&
+      !hasUnsavedDocuments(documentsRef.current) && !composingDocuments.current.size;
+    const currentBackground = () => !!background && automaticCurrent(event.target, background, epoch) &&
+      activeBuildIds.current[event.target] === event.buildId;
+    const acceptsArtifact = () => currentInputs() && (!background || (
+      autoConfigurationRef.current.enabled && settingsRef.current.previewMode === background.reason
+    ));
     setBuilds((old) => ({ ...old, [event.target]: event }));
     void api
       .getBuild(event.workspaceId, event.buildId)
@@ -1957,6 +2069,7 @@ export function useWorkspace(
           activeBuildRevisions.current[event.target] !== event.workspaceRevision
         )
           return;
+        if (background && !currentInputs()) return;
         setLogs((old) => ({ ...old, [event.target]: result.log }));
         const errorCode = result.errorCode ?? event.errorCode;
         if (errorCode) {
@@ -1964,10 +2077,10 @@ export function useWorkspace(
             ...old,
             [event.target]: { ...event, errorCode },
           }));
-          report(displayErrorCode(errorCode, settings.language));
+          if (!background) report(displayErrorCode(errorCode, settings.language));
         }
         const parsed = normalizeBuildDiagnostics(result.diagnostics);
-        if (parsed.rejected)
+        if (parsed.rejected && !background)
           report(t(settings.language, "invalidBuildDiagnostics"));
         const buildDiagnostics = parsed.diagnostics;
         if (
@@ -1990,6 +2103,12 @@ export function useWorkspace(
           ...buildDiagnostics.map((item) => ({ ...item, buildTarget: event.target })),
         ]);
         if (result.missingPackage && errorCode !== "PACKAGE_POLICY_UNSAFE") {
+          if (background) {
+            if (!currentBackground()) return;
+            setAutoPreviewState(event.target, "packagesRequired");
+            if (settingsRef.current.packageInstallMode !== "automatic" || background.packageRetry ||
+              installInFlight.current || packageRequest || packagePreparation) return;
+          }
           try {
             const mainDocument = activeBuildMainDocuments.current[event.target];
             if (!mainDocument) return;
@@ -1999,7 +2118,7 @@ export function useWorkspace(
               mainDocument,
               workspaceRevision: event.workspaceRevision,
               target: event.target,
-            });
+            }, !!background);
             if (
               !prepared ||
               sessionEpoch.current !== epoch ||
@@ -2007,25 +2126,40 @@ export function useWorkspace(
               activeBuildRevisions.current[event.target] !== event.workspaceRevision
             )
               return;
+            if (background && !currentBackground()) return;
             if (
               settings.packageInstallMode === "automatic" &&
               prepared.canInstall &&
               !prepared.requiresConfirmation
             ) {
-              await runPackageInstall(prepared);
-            } else {
+              if (background) {
+                await runPackageInstall(prepared, {
+                  isCurrent: currentBackground,
+                  rebuild: async () => {
+                    background.packageRetry = true;
+                    await startBuild(event.target, background.reason);
+                  },
+                });
+              } else await runPackageInstall(prepared);
+            } else if (!background) {
               setPackageRequest(prepared);
             }
           } catch (error) {
-            report(displayAppError(error, settings.language));
+            if (!background) report(displayAppError(error, settings.language));
           }
         }
       })
       .catch(() => {});
-    if (event.state === "succeeded") {
+    if (event.state === "succeeded" && acceptsArtifact()) {
       successfulBuildIds.current[event.target] = event.buildId;
-      void refreshArtifact(event.target);
-    } else markArtifactStale(event.target);
+      if (background) setAutoPreviewState(event.target);
+      void refreshArtifact(event.target, !!background, acceptsArtifact);
+    } else {
+      markArtifactStale(event.target);
+      if (background && currentBackground()) {
+        setAutoPreviewState(event.target, event.state === "failed" ? "failed" : "stale");
+      }
+    }
   };
   useEffect(() => {
     if (!workspace) return;
@@ -2309,18 +2443,99 @@ export function useWorkspace(
     applyLogSnapshot,
   ]);
   useEffect(() => {
-    if (!workspace || settings.previewMode !== "interval") return;
-    const timer = setInterval(
-      () => void startBuild(previewTargetRef.current, "interval"),
-      settings.previewIntervalSeconds * 1000,
-    );
+    const epoch = autoConfiguration.epoch;
+    if (!workspace || !autoConfiguration.enabled || !settings.autoSave || composingDocuments.current.size) return;
+    const eligible = () => [...saveEdits.current.keys()].filter((path) => {
+      const document = documentsRef.current[path];
+      return document?.dirty && !document.conflict && !pendingSaves.current[path];
+    });
+    if (!eligible().length) return;
+    const saveAfterPause = () => {
+      if (sessionEpoch.current !== epoch || !autoConfigurationRef.current.enabled ||
+        !settingsRef.current.autoSave || composingDocuments.current.size) return;
+      const remaining = lastEditAt.current + settingsRef.current.previewIdleMs - Date.now();
+      if (remaining > 0) {
+        autoSaveTimer.current = setTimeout(saveAfterPause, remaining);
+        return;
+      }
+      for (const path of eligible()) void saveDocument(path);
+    };
+    const delay = lastEditAt.current + settings.previewIdleMs - Date.now();
+    autoSaveTimer.current = setTimeout(saveAfterPause, Math.max(0, delay));
+    return () => clearTimeout(autoSaveTimer.current);
+  }, [workspace?.workspaceId, autoConfiguration.epoch, autoConfiguration.enabled, documents, scheduleTick,
+    settings.autoSave, settings.previewIdleMs, saveDocument]);
+
+  useEffect(() => {
+    if (!workspace || !autoConfiguration.enabled) return;
+    for (const target of autoConfiguration.targets) {
+      if (artifactRestores.current.has(target)) continue;
+      artifactRestores.current.add(target);
+      void refreshArtifact(target, true);
+    }
+  }, [workspace?.workspaceId, autoConfiguration, refreshArtifact]);
+
+  useEffect(() => {
+    intervalRevision.current = null;
+    if (!workspace || !autoConfiguration.enabled || settings.previewMode !== "interval") return;
+    const timer = setInterval(() => {
+      intervalRevision.current = workspaceRef.current?.workspaceRevision ?? null;
+      wakeBuildSchedule();
+    }, settings.previewIntervalSeconds * 1000);
     return () => clearInterval(timer);
-  }, [
-    workspace?.workspaceId,
-    settings.previewMode,
-    settings.previewIntervalSeconds,
-    startBuild,
-  ]);
+  }, [workspace?.workspaceId, autoConfiguration.epoch, autoConfiguration.enabled,
+    settings.previewMode, settings.previewIntervalSeconds, wakeBuildSchedule]);
+
+  const environment = buildEnvironment(settings);
+  useEffect(() => {
+    const w = workspaceRef.current;
+    const { epoch, enabled, targets } = autoConfiguration;
+    const reason = settings.previewMode;
+    if (reason === "manual") {
+      setAutoPreview((old) => Object.values(old).some(Boolean) ? {} : old);
+      return;
+    }
+    if (!w || !enabled || epoch !== sessionEpoch.current) return;
+    const writesPending = Object.keys(pendingSaves.current).length > 0;
+    const waitingForSave = hasUnsavedDocuments(documentsRef.current) || writesPending || composingDocuments.current.size > 0;
+    const revision = w.workspaceRevision;
+    const key = JSON.stringify([revision, environment]);
+    for (const target of targets) {
+      if (waitingForSave) {
+        const canSave = settings.autoSave && [...saveEdits.current.keys()].some((path) => !documentsRef.current[path]?.conflict);
+        setAutoPreviewState(target, writesPending || canSave ? "waiting" : artifacts[target] ? "stale" : undefined);
+        continue;
+      }
+      if (!checkedArtifacts[target] || automaticPreparation.current || installInFlight.current ||
+        autoAttempts.current[target]?.key === key || manualAttempts.current[target] === key) continue;
+      const initialPdf = reason === "idle" && target === "pdf";
+      const eligible = reason === "interval" ? intervalRevision.current === revision :
+        lastEditorSave.current !== null || initialPdf;
+      if (!eligible || (artifacts[target] && artifacts[target]!.workspaceRevision === revision && !artifacts[target]!.stale)) {
+        if (artifacts[target] && !artifacts[target]!.stale) setAutoPreviewState(target);
+        continue;
+      }
+      const remaining = lastEditAt.current + settings.previewIdleMs - Date.now();
+      if (reason === "idle" && remaining > 0) {
+        setAutoPreviewState(target, "waiting");
+        const timer = setTimeout(wakeBuildSchedule, remaining);
+        return () => clearTimeout(timer);
+      }
+      const attempt: AutomaticAttempt = { key, revision, edits: editGeneration.current, reason, settingsKey: environment };
+      autoAttempts.current[target] = attempt;
+      automaticPreparation.current = attempt;
+      setAutoPreviewState(target, "waiting");
+      void startBuild(target, reason).finally(() => {
+        if (sessionEpoch.current !== epoch) return;
+        if (automaticPreparation.current === attempt) automaticPreparation.current = null;
+        if (autoAttempts.current[target] === attempt && activeBuildInputs.current[target]?.automatic !== attempt &&
+          !automaticCurrent(target, attempt, epoch)) delete autoAttempts.current[target];
+        wakeBuildSchedule();
+      });
+      break;
+    }
+  }, [workspace, documents, autoConfiguration, settings.previewMode, settings.previewIdleMs, settings.autoSave, environment, artifacts,
+    checkedArtifacts, packageInstall, scheduleTick, automaticCurrent, setAutoPreviewState, startBuild, wakeBuildSchedule]);
   useEffect(() => {
     if (!workspace || tabs.length === 0) return;
     const timer = setInterval(() => {
@@ -2410,6 +2625,8 @@ export function useWorkspace(
     installAndRetry,
     cancelPackageInstall,
     dismissPackageProposal,
-    setPreviewTarget,
+    configureAutoPreview,
+    setDocumentComposing,
+    autoPreview,
   };
 }

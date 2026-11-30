@@ -201,6 +201,30 @@ describe("App settings navigation", () => {
 });
 
 describe("App project session flow", () => {
+  it("starts the first idle build when the generated PDF preview becomes visible", async () => {
+    restoredEditorSession();
+    const editorSession = settings.workspaceSessions[first.workspaceId];
+    editorSession.groups = [editorSession.groups![0]];
+    editorSession.groupSizes = [100];
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    const getArtifact = vi.spyOn(api, "getArtifact").mockResolvedValue(null);
+    vi.spyOn(api, "getBuildTrustFingerprint").mockResolvedValue({ recipeFingerprint: null, trusted: false });
+    const startBuild = vi.spyOn(api, "startBuild").mockResolvedValue({ buildId: "live-pdf", state: "running" });
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: "Editor main.tex" });
+    expect(getArtifact).not.toHaveBeenCalled();
+    expect(startBuild).not.toHaveBeenCalled();
+
+    await choosePaletteCommand("Open PDF preview");
+    await waitFor(() => expect(startBuild).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: first.workspaceId, mainDocument: "main.tex", target: "pdf",
+      profileId: "latexmk:pdflatex", reason: "idle", workspaceRevision: first.workspaceRevision,
+    }));
+    expect(getArtifact).toHaveBeenCalledWith(first.workspaceId, "pdf");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("shows the detected PDF engine and keeps an explicit pdfLaTeX override", async () => {
     const pdfEngineResolution = { engine: "lualatex", source: "directive" } as const;
     vi.mocked(api.currentWorkspace).mockResolvedValue({

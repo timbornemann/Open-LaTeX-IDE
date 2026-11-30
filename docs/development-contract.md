@@ -102,6 +102,8 @@ The native host integrates `latex-services` and owns the bounded command facade.
 
 For a built-in PDF build, the request's `profileId` identifies the configured engine or automatic fallback. The native host validates that choice before resolving the effective engine. The `profileId` in the start response and build events identifies the engine actually used. Built-in PDF build events, build snapshots, and trust previews include `pdfEngineResolution`.
 
+Build requests use the saved `workspaceRevision`. During one application process, reopening the same canonical workspace advances its revision. Automatic preview requests use the existing `idle`, `save`, or `interval` build reasons. The frontend scopes them to the current workspace session and applies successful artifacts only when the result is current. The `manual` reason identifies explicitly requested builds that can open prerequisite approvals.
+
 Artifact bytes are returned only for validated last-good artifacts; PDF.js consumes the bounded Base64 result. HTML is rendered with an isolated sandboxed iframe using `srcdoc`, no scripts, no same-origin permission and an asset resolver that serves only validated artifact-relative assets. Remote network loads are blocked by its CSP. There is no generic file URL/protocol and no arbitrary artifact path command.
 
 ## Terminal and lifecycle

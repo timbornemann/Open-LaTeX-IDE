@@ -10,6 +10,7 @@ import type {
   ReviewedChange,
 } from "./bridge";
 import type { OpenDocument } from "./model";
+import type { AutoPreviewState } from "./livePreview";
 import type { Language } from "./i18n";
 import { t } from "./i18n";
 import { Editor, type EditorSearchRequest } from "./Editor";
@@ -114,6 +115,7 @@ type Props = {
   diagnostics: Diagnostic[];
   artifacts: Partial<Record<BuildTarget, Artifact>>;
   builds: Partial<Record<BuildTarget, BuildEvent>>;
+  autoPreview?: Partial<Record<BuildTarget, AutoPreviewState>>;
   assetPreviews: Record<string, { mimeType: string; artifact: Artifact }>;
   assetErrors: Record<string, string>;
   onRetryAsset: (path: string) => void;
@@ -125,6 +127,7 @@ type Props = {
   onSourceSelect: (path: string) => void;
   onCloseTabs: (groupId: string, keys: readonly string[]) => void | Promise<void>;
   onSourceChange: (path: string, content: string) => void;
+  onSourceCompositionChange?: (path: string, composing: boolean) => void;
   onSourceSave: (path: string) => void;
   completionSnapshot?: (path: string, includeBuffers?: boolean) => import("./bridge").ProjectCompletionSnapshot | null;
   completionContextKey?: (path: string) => string;
@@ -429,6 +432,7 @@ export function WorkspaceGroups(props: Props) {
                   path={active.path}
                   value={props.documents[active.path].content}
                   onChange={(text) => props.onSourceChange(active.path!, text)}
+                  onCompositionChange={(composing) => props.onSourceCompositionChange?.(active.path!, composing)}
                   onSave={() => props.onSourceSave(active.path!)}
                   completionSnapshot={props.completionSnapshot}
                   completionContextKey={props.completionContextKey?.(active.path)}
@@ -505,6 +509,7 @@ export function WorkspaceGroups(props: Props) {
                   <Preview
                     target={target}
                     artifact={props.artifacts[target]}
+                    autoPreview={props.autoPreview?.[target]}
                     workspaceId={props.workspaceId}
                     language={props.language}
                     jump={props.jump}

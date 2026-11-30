@@ -103,6 +103,8 @@ Every component documents appearance, keyboard behavior, accessible name, loadin
 
 Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `disabled`, `busy`, `error`, `empty`, `dirty`, and `stale`. A stale preview shows a visible but quiet marker and retains its last successful content. A dirty tab has a shape marker and accessible label. A busy build reports progress in text as well as animation. Dialogs have predictable initial focus, Escape handling, and focus restoration.
 
+Live preview keeps the editor focused and uses localized status text for waiting, building, and a stale result. When the preview has no artifact yet, show the same status in its empty view. Keep diagnostics in Problems and the build log. Missing main documents and required approvals use a quiet preview status during background builds. An explicit manual build opens the applicable chooser or confirmation.
+
 Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
 
 The Zotero browser places searchable, keyboard-navigable results beside source metadata and import settings. At narrow widths the sections stack in reading order. Result rows stay readable with long titles and creator lists. The import workflow keeps the selected source and target when showing the citation, BibTeX, and suggested file changes. Use distinct status text for an empty search, a disabled local API, and an unavailable connection.

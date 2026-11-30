@@ -3,16 +3,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "./pdfTextLayer.css";
-import { Button, IconButton, Notice, Select, TextField } from "./ui";
+import { Button, IconButton, Select, TextField } from "./ui";
 import { api, asAppError, type Artifact, type BuildTarget } from "./bridge";
+import type { AutoPreviewState } from "./livePreview";
 import type { PdfJump, PdfPoint } from "./outlineNavigation";
 import { chooseOutlinePdfPoint } from "./outlinePdfMatch";
-import type { Language } from "./i18n";
+import type { Key, Language } from "./i18n";
 import { t } from "./i18n";
 import { sanitizeHtmlPage, searchHtmlPages } from "./htmlPreview";
 import { PdfPageStack, pdfPageSize, type PdfScrollRequest, type PdfZoomMode } from "./PdfPageStack";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+const previewStatus: Record<Exclude<AutoPreviewState, "stale">, Key> = {
+  waiting: "previewWaiting",
+  building: "previewBuilding",
+  mainRequired: "previewMainRequired",
+  trustRequired: "previewTrustRequired",
+  packagesRequired: "previewPackagesRequired",
+  failed: "previewBuildFailed",
+};
 
 function releasePdfTask(task: pdfjs.PDFDocumentLoadingTask) {
   void Promise.resolve(task.destroy()).catch(() => {});
@@ -81,6 +91,7 @@ function highlightHtml(html: string, query: string): string {
 export function Preview({
   target,
   artifact,
+  autoPreview,
   workspaceId,
   language,
   jump,
@@ -90,6 +101,7 @@ export function Preview({
 }: {
   target: BuildTarget;
   artifact?: Artifact;
+  autoPreview?: AutoPreviewState;
   workspaceId: string;
   language: Language;
   jump?: PdfJump | null;
@@ -113,8 +125,12 @@ export function Preview({
     firstSize: ReturnType<typeof pdfPageSize>;
     task: pdfjs.PDFDocumentLoadingTask;
   } | null>(null);
+  const [unreadablePdf, setUnreadablePdf] = useState<{ artifactId: string; workspaceId: string } | null>(null);
   const displayed = target === "pdf" && loaded?.workspaceId === workspaceId &&
     loaded.projectAsset === projectAsset ? loaded : null;
+  const blockPdfReplacement = !!(artifact?.stale && displayed && displayed.artifactId !== artifact.artifactId);
+  const currentPdf = useRef(0);
+  useLayoutEffect(() => () => { currentPdf.current += 1; }, [artifact?.artifactId, target, workspaceId, projectAsset, blockPdfReplacement]);
   const pdf = displayed?.document ?? null;
   const pages = pdf?.numPages ?? 0;
   const [navigation, setNavigation] = useState<PdfScrollRequest | null>(null);
@@ -172,8 +188,9 @@ export function Preview({
 
   useEffect(() => () => { if (loaded) releasePdfTask(loaded.task); }, [loaded]);
   useEffect(() => {
-    if (target !== "pdf" || !artifact) return;
-    let active = true;
+    if (target !== "pdf" || !artifact || blockPdfReplacement) return;
+    const request = currentPdf.current;
+    const active = () => request === currentPdf.current;
     let accepted = false;
     let task: pdfjs.PDFDocumentLoadingTask | undefined;
     void (async () => {
@@ -184,19 +201,21 @@ export function Preview({
         stopAtErrors: true,
       });
       const document = await task.promise;
-      if (!active) return;
+      if (!active()) return;
       const firstSize = pdfPageSize(await document.getPage(1));
-      if (!active) return;
+      if (!active()) return;
       setLoaded({ artifactId: artifact.artifactId, workspaceId, projectAsset, document, firstSize, task });
       accepted = true;
     })().catch((error) => {
-      if (active) reportPdfError(error);
+      if (active()) {
+        setUnreadablePdf({ artifactId: artifact.artifactId, workspaceId });
+        reportPdfError(error);
+      }
     });
     return () => {
-      active = false;
       if (task && !accepted) releasePdfTask(task);
     };
-  }, [artifact?.artifactId, target, workspaceId, projectAsset, reportPdfError]);
+  }, [artifact?.artifactId, target, workspaceId, projectAsset, blockPdfReplacement, reportPdfError]);
 
   useEffect(() => {
     if (!currentJump || !pdf) return;
@@ -292,8 +311,23 @@ export function Preview({
     if (next) scrollToPage(next);
   }
 
-  if (!artifact)
-    return <div className="empty-preview">{t(language, "previewEmpty")}</div>;
+  const loadingPdf = !blockPdfReplacement && target === "pdf" && !!artifact && artifact.artifactId !== displayed?.artifactId;
+  const failedPdf = loadingPdf && unreadablePdf?.workspaceId === workspaceId && unreadablePdf.artifactId === artifact.artifactId;
+  const stalePdf = loadingPdf && !!displayed;
+  const activity = autoPreview && autoPreview !== "stale" ? previewStatus[autoPreview]
+    : failedPdf ? "previewPdfLoadFailed" : loadingPdf ? "previewLoadingPdf" : undefined;
+  const stale = artifact && (artifact.stale || stalePdf || autoPreview === "stale");
+  const status = [activity, stale ? "statusStale" : undefined]
+    .filter((key): key is Key => key !== undefined)
+    .map((key) => t(language, key))
+    .join(" · ");
+
+  if (!artifact) return (
+    <div className="empty-preview" role={status ? "status" : undefined}>
+      {status || t(language, "previewEmpty")}
+    </div>
+  );
+  const statusLine = status || (!projectAsset ? t(language, "previewCurrent") : undefined);
   return (
     <div className="preview">
       <div className="preview-toolbar">
@@ -494,9 +528,7 @@ export function Preview({
           ))}
         </div>
       )}
-      {artifact.stale && (
-        <Notice kind="warning">{t(language, "statusStale")}</Notice>
-      )}
+      {statusLine && <div className="preview-status" role="status" title={statusLine}>{statusLine}</div>}
       {target === "pdf" ? (
         <PdfPageStack
           key={workspaceId + (projectAsset ? ":asset" : ":generated")}

@@ -613,6 +613,19 @@ h3 {
   flex: 1;
   min-height: 0;
 }
+.empty-preview[role="status"] {
+  padding: var(--space-3);
+  text-align: center;
+}
+.preview-status {
+  flex: none;
+  color: var(--textMuted);
+  font-size: var(--type-metadata);
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .preview-toolbar {
   min-height: 36px;
   display: flex;
@@ -834,6 +847,18 @@ h3 {
   max-inline-size: min(34%, 22rem);
 }
 .statusbar-main-document > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statusbar-package-install {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 30%;
+}
+.statusbar-package-install > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -151,6 +151,7 @@ export function Editor({
   path,
   value,
   onChange,
+  onCompositionChange,
   onSave,
   onCursor,
   onSelection,
@@ -177,6 +178,7 @@ export function Editor({
   language?: Language;
   value: string;
   onChange: (text: string) => void;
+  onCompositionChange?: (composing: boolean) => void;
   onSave: () => void;
   onCursor: (line: number, column: number) => void;
   onSelection?: (text: string) => void;
@@ -204,6 +206,8 @@ export function Editor({
   valueRef.current = value;
   const changeRef = useRef(onChange);
   changeRef.current = onChange;
+  const compositionRef = useRef(onCompositionChange);
+  compositionRef.current = onCompositionChange;
   const saveRef = useRef(onSave);
   saveRef.current = onSave;
   const cursorRef = useRef(onCursor);
@@ -272,6 +276,14 @@ export function Editor({
   }
   useEffect(() => {
     if (!host.current) return;
+    let composing = false;
+    let notifyComposition = compositionRef.current;
+    function setComposing(next: boolean) {
+      if (composing === next) return;
+      if (next) notifyComposition = compositionRef.current;
+      composing = next;
+      notifyComposition?.(next);
+    }
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -284,6 +296,10 @@ export function Editor({
           bracketMatching(),
           search.extension,
           editorContextHandlers(quickFix.open),
+          EditorView.domEventObservers({
+            compositionstart: () => setComposing(true),
+            compositionend: () => setComposing(false),
+          }),
           lintGutter(),
           autocompletion({
             override: isLatex || isBib
@@ -326,6 +342,7 @@ export function Editor({
     });
     view.current = editor;
     return () => {
+      setComposing(false);
       editor.destroy();
       view.current = null;
     };

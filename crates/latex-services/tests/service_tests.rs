@@ -1349,6 +1349,49 @@ fn invalidated_build_never_promotes_stale_artifact() {
 
 #[cfg(windows)]
 #[test]
+fn retiring_a_workspace_rejects_late_tasks_and_keeps_the_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("main.tex"), "hello").unwrap();
+    let mut request = custom_request(
+        dir.path(),
+        "powershell.exe".into(),
+        vec![
+            "-NoProfile".into(),
+            "-Command".into(),
+            "[IO.File]::WriteAllText('result.pdf','%PDF-1234567890')".into(),
+        ],
+    );
+    request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
+    let coordinator = BuildCoordinator::new();
+    let initial = coordinator
+        .build(request.clone(), &fake_distribution())
+        .unwrap()
+        .artifact
+        .unwrap();
+
+    let reopened_revision = request.revision + 1;
+    coordinator.retire_workspace(dir.path(), reopened_revision);
+    let late = coordinator
+        .build_with_progress_and_start(
+            request.clone(),
+            &fake_distribution(),
+            |_| panic!("a retired request started a compiler"),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(late.state, BuildState::Superseded);
+    let retained = coordinator.last_good(dir.path(), BuildTarget::Pdf).unwrap();
+    assert_eq!(retained.id, initial.id);
+    assert!(retained.revision < reopened_revision);
+
+    request.revision = reopened_revision;
+    let updated = coordinator.build(request, &fake_distribution()).unwrap();
+    assert_eq!(updated.state, BuildState::Succeeded, "{}", updated.log);
+    assert_eq!(updated.artifact.unwrap().revision, reopened_revision);
+}
+
+#[cfg(windows)]
+#[test]
 fn queued_pdf_precedes_html_and_cancellation_stops_child() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();
@@ -1753,6 +1796,85 @@ fn required_external_tool_matrix() {
             result.log
         );
     }
+    check_pdf_replacement_after_source_error(&workspace.join("live-preview"), &distribution);
+}
+
+#[cfg(windows)]
+fn check_pdf_replacement_after_source_error(workspace: &Path, distribution: &Distribution) {
+    fs::create_dir(workspace).unwrap();
+    let source = workspace.join("main.tex");
+    let coordinator = BuildCoordinator::new();
+    let render = |revision, second_page| {
+        fs::write(
+            &source,
+            format!("\\documentclass{{article}}\n\\begin{{document}}\nFirst page.\n\\newpage\n{second_page}\n\\end{{document}}\n"),
+        )
+        .unwrap();
+        coordinator.invalidate(workspace, revision);
+        coordinator
+            .build(
+                BuildRequest {
+                    workspace: workspace.into(),
+                    main_document: "main.tex".into(),
+                    target: BuildTarget::Pdf,
+                    profile: BuildProfile::Latexmk {
+                        engine: PdfEngine::Pdflatex,
+                        shell_escape: false,
+                        use_project_rc: false,
+                    },
+                    revision,
+                    package_mode: PackageMode::Never,
+                    trusted_fingerprint: None,
+                    output_directory: None,
+                },
+                distribution,
+            )
+            .unwrap()
+    };
+    let first = render(1, "Second page.");
+    assert_eq!(first.state, BuildState::Succeeded, "{}", first.log);
+    let first = first.artifact.unwrap();
+    let broken = render(2, "\\textbf{Unfinished command");
+    assert_eq!(broken.state, BuildState::Failed, "{}", broken.log);
+    assert!(broken.artifact.is_none());
+    assert!(broken
+        .diagnostics
+        .iter()
+        .any(|item| item.severity == "error"));
+    assert_eq!(
+        coordinator
+            .last_good(workspace, BuildTarget::Pdf)
+            .unwrap()
+            .id,
+        first.id
+    );
+    assert!(first.path.is_file());
+
+    let repaired = render(3, "\\textbf{Repaired second page.}");
+    assert_eq!(repaired.state, BuildState::Succeeded, "{}", repaired.log);
+    let repaired = repaired.artifact.unwrap();
+    assert_ne!(repaired.id, first.id);
+    assert_eq!(
+        coordinator
+            .last_good(workspace, BuildTarget::Pdf)
+            .unwrap()
+            .id,
+        repaired.id
+    );
+    let points = synctex_forward(distribution, &repaired.path, &source, 5, 1).unwrap();
+    let page_two = points
+        .iter()
+        .find(|point| point.page == 2)
+        .expect("source on second page");
+    let inverse = synctex_inverse(
+        distribution,
+        &repaired.path,
+        page_two.page,
+        page_two.x,
+        page_two.y,
+    )
+    .unwrap();
+    assert!(inverse.iter().any(|point| point.line == 5));
 }
 
 #[cfg(windows)]

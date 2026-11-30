@@ -94,6 +94,22 @@ pub struct BuildResult {
     #[serde(default)]
     pub error_code: Option<String>,
 }
+
+impl BuildResult {
+    fn interrupted(build_id: String, revision: u64, state: BuildState) -> Self {
+        Self {
+            build_id,
+            revision,
+            state,
+            artifact: None,
+            diagnostics: vec![],
+            log: String::new(),
+            error: None,
+            error_code: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildLogChunk {
     pub build_id: String,
@@ -118,6 +134,27 @@ struct Schedule {
     latest_revision: u64,
     cancel_epoch: u64,
 }
+
+impl Schedule {
+    fn interruption(
+        &self,
+        id: u64,
+        target: BuildTarget,
+        revision: u64,
+        epoch: u64,
+    ) -> Option<BuildState> {
+        if epoch != self.cancel_epoch {
+            Some(BuildState::Canceled)
+        } else if revision < self.latest_revision
+            || self.latest_request.get(&(target, revision)) != Some(&id)
+        {
+            Some(BuildState::Superseded)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 struct WorkspaceSlot {
     schedule: Mutex<Schedule>,
@@ -153,6 +190,16 @@ impl BuildCoordinator {
             let slot = self.slot(&path);
             let mut schedule = slot.schedule.lock().unwrap();
             schedule.latest_revision = schedule.latest_revision.max(new_revision);
+            slot.wake.notify_all();
+        }
+    }
+    pub fn retire_workspace(&self, workspace: &Path, next_revision: u64) {
+        if let Ok(path) = workspace.canonicalize() {
+            let slot = self.slot(&path);
+            let mut schedule = slot.schedule.lock().unwrap();
+            // A task already dispatched by the host may enter the queue after cancellation.
+            schedule.latest_revision = schedule.latest_revision.max(next_revision);
+            schedule.cancel_epoch += 1;
             slot.wake.notify_all();
         }
     }
@@ -209,12 +256,8 @@ impl BuildCoordinator {
                 .insert((request.target, request.revision), numeric_id);
             slot.wake.notify_all();
             loop {
-                if epoch != schedule.cancel_epoch
-                    || request.revision < schedule.latest_revision
-                    || schedule
-                        .latest_request
-                        .get(&(request.target, request.revision))
-                        != Some(&numeric_id)
+                if let Some(state) =
+                    schedule.interruption(numeric_id, request.target, request.revision, epoch)
                 {
                     schedule
                         .queue
@@ -223,20 +266,7 @@ impl BuildCoordinator {
                     if schedule.latest_request.get(&key) == Some(&numeric_id) {
                         schedule.latest_request.remove(&key);
                     }
-                    return Ok(BuildResult {
-                        build_id: id,
-                        revision: request.revision,
-                        state: if epoch != schedule.cancel_epoch {
-                            BuildState::Canceled
-                        } else {
-                            BuildState::Superseded
-                        },
-                        artifact: None,
-                        diagnostics: vec![],
-                        log: String::new(),
-                        error: None,
-                        error_code: None,
-                    });
+                    return Ok(BuildResult::interrupted(id, request.revision, state));
                 }
                 let next = schedule
                     .queue
@@ -446,9 +476,17 @@ impl BuildCoordinator {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let mut child = command
-            .spawn()
-            .map_err(|e| ServiceError::new("TOOL_MISSING", e.to_string()))?;
+        let mut child = {
+            let schedule = slot.schedule.lock().unwrap();
+            if let Some(state) =
+                schedule.interruption(numeric_id, request.target, request.revision, epoch)
+            {
+                return Ok(BuildResult::interrupted(id, request.revision, state));
+            }
+            command
+                .spawn()
+                .map_err(|e| ServiceError::new("TOOL_MISSING", e.to_string()))?
+        };
         on_started(BuildStarted {
             build_id: id.clone(),
             revision: request.revision,
@@ -605,18 +643,7 @@ impl BuildCoordinator {
             });
         }
         let schedule = slot.schedule.lock().unwrap();
-        let changed = if epoch != schedule.cancel_epoch {
-            Some(BuildState::Canceled)
-        } else if request.revision < schedule.latest_revision
-            || schedule
-                .latest_request
-                .get(&(request.target, request.revision))
-                != Some(&numeric_id)
-        {
-            Some(BuildState::Superseded)
-        } else {
-            None
-        };
+        let changed = schedule.interruption(numeric_id, request.target, request.revision, epoch);
         let state = changed.unwrap_or(if state == BuildState::Succeeded && artifact.is_none() {
             BuildState::Failed
         } else {

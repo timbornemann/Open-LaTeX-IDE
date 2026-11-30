@@ -6,10 +6,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
-    },
+    sync::{Arc, Mutex},
 };
 
 pub const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
@@ -61,10 +58,16 @@ pub fn read_bounded(path: &Path, limit: usize) -> AppResult<Vec<u8>> {
 }
 
 #[derive(Debug)]
+struct WorkspaceRevision {
+    value: u64,
+    retired: bool,
+}
+
+#[derive(Debug)]
 pub struct Workspace {
     pub id: String,
     pub root: PathBuf,
-    revision: AtomicU64,
+    revision: Mutex<WorkspaceRevision>,
     write_lock: Mutex<()>,
     tree_cache: Mutex<TreeCache>,
     main_documents: Mutex<Option<MainDocumentCache>>,
@@ -72,10 +75,26 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::SeqCst)
+        self.revision.lock().unwrap().value
+    }
+    pub(crate) fn accepts_revision(&self, expected: u64) -> bool {
+        let revision = self.revision.lock().unwrap();
+        !revision.retired && revision.value == expected
+    }
+    pub(crate) fn retire(&self) -> u64 {
+        let mut revision = self.revision.lock().unwrap();
+        if !revision.retired {
+            revision.value += 1;
+            revision.retired = true;
+        }
+        revision.value
     }
     fn changed(&self) -> u64 {
-        self.revision.fetch_add(1, Ordering::SeqCst) + 1
+        let mut revision = self.revision.lock().unwrap();
+        if !revision.retired {
+            revision.value += 1;
+        }
+        revision.value
     }
     pub fn external_changed(&self) -> u64 {
         self.changed()
@@ -820,8 +839,14 @@ pub(crate) fn atomic_create(path: &Path, content: &[u8]) -> AppResult<()> {
 }
 
 #[derive(Default)]
+struct WorkspaceRegistry {
+    active: HashMap<String, Arc<Workspace>>,
+    retired_revisions: HashMap<String, u64>,
+}
+
+#[derive(Default)]
 pub struct Workspaces {
-    pub items: Mutex<HashMap<String, Arc<Workspace>>>,
+    registry: Mutex<WorkspaceRegistry>,
     owners: Mutex<HashMap<String, String>>,
 }
 
@@ -835,29 +860,34 @@ impl Workspaces {
             ));
         }
         let id = fingerprint(canonical.to_string_lossy().to_lowercase().as_bytes());
-        let mut items = self
-            .items
+        let mut registry = self
+            .registry
             .lock()
             .map_err(|_| AppError::new("INTERNAL", "workspace lock"))?;
-        Ok(items
-            .entry(id.clone())
-            .or_insert_with(|| {
-                Arc::new(Workspace {
-                    id,
-                    root: canonical,
-                    revision: AtomicU64::new(0),
-                    write_lock: Mutex::new(()),
-                    tree_cache: Mutex::new(HashMap::new()),
-                    main_documents: Mutex::new(None),
-                })
-            })
-            .clone())
+        if let Some(workspace) = registry.active.get(&id) {
+            return Ok(workspace.clone());
+        }
+        let revision = registry.retired_revisions.remove(&id).unwrap_or(0);
+        let workspace = Arc::new(Workspace {
+            id: id.clone(),
+            root: canonical,
+            revision: Mutex::new(WorkspaceRevision {
+                value: revision,
+                retired: false,
+            }),
+            write_lock: Mutex::new(()),
+            tree_cache: Mutex::new(HashMap::new()),
+            main_documents: Mutex::new(None),
+        });
+        registry.active.insert(id, workspace.clone());
+        Ok(workspace)
     }
 
     pub fn get(&self, id: &str) -> AppResult<Arc<Workspace>> {
-        self.items
+        self.registry
             .lock()
             .map_err(|_| AppError::new("INTERNAL", "workspace lock"))?
+            .active
             .get(id)
             .cloned()
             .ok_or_else(|| AppError::new("WORKSPACE_NOT_OPEN", id))
@@ -925,10 +955,15 @@ impl Workspaces {
     }
 
     pub fn close(&self, id: &str) -> AppResult<()> {
-        self.items
+        let mut registry = self
+            .registry
             .lock()
-            .map_err(|_| AppError::new("INTERNAL", "workspace lock"))?
-            .remove(id);
+            .map_err(|_| AppError::new("INTERNAL", "workspace lock"))?;
+        if let Some(workspace) = registry.active.remove(id) {
+            registry
+                .retired_revisions
+                .insert(id.to_owned(), workspace.retire());
+        }
         self.owners
             .lock()
             .map_err(|_| AppError::new("INTERNAL", "owner lock"))?
@@ -990,6 +1025,34 @@ pub struct ReviewedChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopened_workspace_advances_past_its_previous_session() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let spaces = Workspaces::default();
+        let old = spaces.open(first.path()).unwrap();
+        let other = spaces.open(second.path()).unwrap();
+        let revision = old.external_changed();
+        let retired_revision = old.retire();
+        assert!(!old.accepts_revision(revision));
+        assert!(!old.accepts_revision(retired_revision));
+        spaces.close(&old.id).unwrap();
+
+        let reopened = spaces.open(first.path()).unwrap();
+        assert_eq!(reopened.id, old.id);
+        assert!(reopened.revision() > revision);
+        assert!(!reopened.accepts_revision(revision));
+        assert!(reopened.accepts_revision(retired_revision));
+        assert_eq!(old.external_changed(), retired_revision);
+        assert_eq!(other.revision(), 0);
+        assert_eq!(reopened.external_changed(), retired_revision + 1);
+        assert_eq!(
+            spaces.open(first.path()).unwrap().revision(),
+            reopened.revision()
+        );
+    }
+
     #[test]
     fn replace_binding_checks_current_owner_and_preserves_old_on_failure() {
         let first = tempfile::tempdir().unwrap();

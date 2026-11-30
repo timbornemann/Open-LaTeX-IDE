@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -210,6 +211,7 @@ export function App() {
     setModal("settings");
   }
   const [closeRequested, setCloseRequested] = useState(false);
+  const [windowClosing, setWindowClosing] = useState(false);
   const [pendingTabClose, setPendingTabClose] = useState<TabCloseRequest | null>(null);
   const pendingTabCloseRef = useRef<TabCloseRequest | null>(null);
   const closingTabs = useRef(false);
@@ -332,6 +334,17 @@ export function App() {
   const w = model.workspace;
   const workspaceEpoch = model.getWorkspaceEpoch();
   const mainDocument = effectiveMainDocument(w);
+  const backgroundPackageInstall = model.packageInstall?.background ? model.packageInstall : null;
+  const pdfVisible = groups.some((group) => group.active === "pdf");
+  const htmlVisible = groups.some((group) => group.active === "html");
+  const previewReady = !!w && sessionReady && !transitionBusy && !transitionGuard &&
+    !windowClosing && updateStatus !== "installing" && updateStatus !== "installed";
+  useLayoutEffect(() => {
+    const targets: BuildTarget[] = [];
+    if (pdfVisible) targets.push("pdf");
+    if (htmlVisible) targets.push("html");
+    modelRef.current.configureAutoPreview(targets, previewReady);
+  });
   useEffect(() => {
     if (mainDocumentRequest && mainDocumentRequest.epoch !== workspaceEpoch) {
       setMainDocumentRequest(null);
@@ -605,6 +618,8 @@ export function App() {
           void api.completeWindowClose("cancel");
           return;
         }
+        modelRef.current.configureAutoPreview([], false);
+        setWindowClosing(true);
         if (
           Object.values(modelRef.current.documents).some(
             (document) => document.dirty,
@@ -618,17 +633,18 @@ export function App() {
               if (ready) {
                 await flushVisibleSettingsRef.current();
                 await api.completeWindowClose("close");
-              }
+              } else setWindowClosing(false);
             })
-            .catch((error) =>
+            .catch((error) => {
+              setWindowClosing(false);
               report(
                 displayAppError(
                   error,
                   settingsRef.current.language,
                   "operationFailed",
                 ),
-              ),
-            );
+              );
+            });
       },
     );
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -1030,7 +1046,6 @@ export function App() {
       ]);
     }
     setRightTab(selectedPreviewTarget);
-    model.setPreviewTarget(selectedPreviewTarget);
     setSessionReady(true);
     sessionReadyRef.current = true;
   }
@@ -1101,6 +1116,7 @@ export function App() {
   }
   async function flushForTransition(replacesCurrent: boolean): Promise<boolean> {
     if (replacesCurrent && modelRef.current.workspace) {
+      modelRef.current.configureAutoPreview([], false);
       const dirty = Object.values(modelRef.current.documents).some((doc) => doc.dirty);
       const choice = dirty ? await askTransitionChoice() : "preserve";
       if (!choice) return false;
@@ -1546,7 +1562,6 @@ export function App() {
     setGroupSizes(next.sizes);
     if (next.sizes.length === 2) setWorkSplit(next.sizes[0]);
     setRightTab("pdf");
-    modelRef.current.setPreviewTarget("pdf");
     return true;
   }
   async function forward(path: string, line: number, column: number) {
@@ -1877,6 +1892,7 @@ export function App() {
   async function installUpdate(version: string) {
     if (transitionInFlight.current || updateInFlight.current) return;
     updateInFlight.current = true;
+    modelRef.current.configureAutoPreview([], false);
     try {
       setUpdateProgress({ downloadedBytes: 0 });
       setUpdateStatus("installing");
@@ -1917,8 +1933,6 @@ export function App() {
 
   function selectPreviewTarget(target: BuildTarget) {
     setRightTab(target);
-    modelRef.current.setPreviewTarget(target);
-    void modelRef.current.refreshArtifact(target);
   }
 
   function documentPathsForTabClose(groupId: string, keys: ReadonlySet<string>) {
@@ -2515,6 +2529,7 @@ export function App() {
                     diagnostics={model.diagnostics}
                     artifacts={model.artifacts}
                     builds={model.builds}
+                    autoPreview={model.autoPreview}
                     assetPreviews={assetPreviews}
                     assetErrors={assetErrors}
                     onRetryAsset={(path) =>
@@ -2533,6 +2548,7 @@ export function App() {
                     onSourceSelect={model.setActive}
                     onCloseTabs={requestTabsClose}
                     onSourceChange={model.changeDocument}
+                    onSourceCompositionChange={model.setDocumentComposing}
                     onSourceSave={(path) => void model.saveDocument(path)}
                     completionSnapshot={model.completionSnapshot}
                     completionContextKey={model.completionContextKey}
@@ -2705,6 +2721,22 @@ export function App() {
                   ? t(language, buildStateKey[model.builds[rightTab].state])
                   : t(language, "statusReady")}
               </span>
+              {backgroundPackageInstall && (
+                <div className="statusbar-package-install">
+                  <span role="status" title={backgroundPackageInstall.packages[backgroundPackageInstall.packageIndex - 1]}>
+                    {t(language, backgroundPackageInstall.canceling ? "packageInstallCanceling" : "packageInstalling")}
+                    {!backgroundPackageInstall.canceling && ` ${backgroundPackageInstall.packageIndex}/${backgroundPackageInstall.packageCount}`}
+                  </span>
+                  <Button
+                    kind="quiet"
+                    disabled={backgroundPackageInstall.canceling}
+                    onClick={() => void model.cancelPackageInstall()}
+                    aria-label={t(language, "packageCancelInstall")}
+                  >
+                    {t(language, "cancel")}
+                  </Button>
+                </div>
+              )}
               <span className="spacer" />
               <span>
                 {cursor.line}:{cursor.column}
@@ -3030,7 +3062,7 @@ export function App() {
           language={language}
           preparation={model.packagePreparation}
           proposal={model.packageRequest}
-          installation={model.packageInstall}
+          installation={backgroundPackageInstall ? null : model.packageInstall}
           onDismiss={model.dismissPackageProposal}
           onInstall={() =>
             void model.installAndRetry().catch((error) =>
@@ -3279,6 +3311,7 @@ export function App() {
             title={t(language, "unsavedClose")}
             onClose={() => {
               setCloseRequested(false);
+              setWindowClosing(false);
               void api.completeWindowClose("cancel");
             }}
             actions={
@@ -3286,6 +3319,7 @@ export function App() {
                 <Button
                   onClick={() => {
                     setCloseRequested(false);
+                    setWindowClosing(false);
                     void api.completeWindowClose("cancel");
                   }}
                 >
