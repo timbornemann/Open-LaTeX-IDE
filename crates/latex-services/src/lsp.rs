@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use crate::tools::WindowsToolJob;
 use crate::ServiceError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +29,8 @@ pub struct LspSupervisor {
     kind: LanguageServer,
     executable: PathBuf,
     child: Option<Child>,
+    #[cfg(windows)]
+    job: Option<WindowsToolJob>,
     incoming: Option<Receiver<Result<Value, ServiceError>>>,
     outgoing: Option<SyncSender<Vec<u8>>>,
     outbound_pending: Arc<Mutex<VecDeque<Instant>>>,
@@ -39,6 +43,8 @@ impl LspSupervisor {
             kind,
             executable: executable.as_ref().to_owned(),
             child: None,
+            #[cfg(windows)]
+            job: None,
             incoming: None,
             outgoing: None,
             outbound_pending: Arc::new(Mutex::new(VecDeque::new())),
@@ -50,7 +56,7 @@ impl LspSupervisor {
         self.kind
     }
     pub fn start(&mut self) -> Result<(), ServiceError> {
-        self.shutdown();
+        self.shutdown_checked()?;
         self.stderr.lock().unwrap().clear();
         let mut command = Command::new(&self.executable);
         command
@@ -62,10 +68,9 @@ impl LspSupervisor {
             command.env_remove("JAVA_HOME").env_remove("JAVACMD");
         }
         #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
+        let (mut child, job) = WindowsToolJob::spawn(&mut command)
+            .map_err(|e| ServiceError::new("LSP_UNAVAILABLE", e.to_string()))?;
+        #[cfg(not(windows))]
         let mut child = command
             .spawn()
             .map_err(|e| ServiceError::new("LSP_UNAVAILABLE", e.to_string()))?;
@@ -149,6 +154,10 @@ impl LspSupervisor {
             }
         });
         self.child = Some(child);
+        #[cfg(windows)]
+        {
+            self.job = Some(job);
+        }
         self.incoming = Some(rx);
         self.outgoing = Some(out_tx);
         Ok(())
@@ -207,6 +216,9 @@ impl LspSupervisor {
         self.incoming.as_ref()?.try_recv().ok()
     }
     pub fn is_alive(&mut self) -> bool {
+        if self.outgoing.is_none() {
+            return false;
+        }
         let stalled = self.outbound_failed.load(Ordering::SeqCst)
             || self
                 .outbound_pending
@@ -218,10 +230,14 @@ impl LspSupervisor {
             self.shutdown();
             return false;
         }
-        self.child
+        let alive = self
+            .child
             .as_mut()
-            .map(|c| c.try_wait().ok().flatten().is_none())
-            .unwrap_or(false)
+            .is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+        if !alive {
+            self.shutdown();
+        }
+        alive
     }
     pub fn process_id(&self) -> Option<u32> {
         self.child.as_ref().map(Child::id)
@@ -230,21 +246,46 @@ impl LspSupervisor {
         String::from_utf8_lossy(&self.stderr.lock().unwrap()).into_owned()
     }
     pub fn shutdown(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                let _ = Command::new("taskkill")
-                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
-                    .creation_flags(0x08000000)
-                    .output();
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        let _ = self.shutdown_checked();
+    }
+    fn shutdown_checked(&mut self) -> Result<(), ServiceError> {
         self.incoming = None;
         self.outgoing = None;
         self.outbound_pending.lock().unwrap().clear();
+        self.stop_processes()
+            .map_err(|error| ServiceError::new("LSP_UNAVAILABLE", error.to_string()))
+    }
+
+    #[cfg(windows)]
+    fn stop_processes(&mut self) -> std::io::Result<()> {
+        // Job accounting may retain exited processes until our process handle is closed.
+        self.child = None;
+        if let Some(job) = self.job.as_ref() {
+            job.terminate_and_wait(Duration::from_secs(4))?;
+        }
+        self.job = None;
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    fn stop_processes(&mut self) -> std::io::Result<()> {
+        if let Some(child) = self.child.as_mut() {
+            if child.try_wait()?.is_none() {
+                child.kill()?;
+            }
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while child.try_wait()?.is_none() {
+                if Instant::now() >= deadline {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "Language server did not stop before the timeout",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        self.child = None;
+        Ok(())
     }
 }
 fn read_capped_line(
@@ -274,6 +315,63 @@ fn read_capped_line(
 impl Drop for LspSupervisor {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_supervision_tests {
+    use super::*;
+    use std::fs::{self, File};
+
+    #[test]
+    fn shutdown_releases_descendant_file_lock_after_launcher_exits() {
+        let workspace = tempfile::tempdir().unwrap();
+        let launcher = workspace.path().join("launcher.bat");
+        let runtime_file = workspace.path().join("runtime.dll");
+        let marker = workspace.path().join("locked");
+        fs::write(&runtime_file, b"fixture").unwrap();
+        let quoted = |path: &Path| {
+            path.to_string_lossy()
+                .replace('%', "%%")
+                .replace('\'', "''")
+        };
+        fs::write(
+            &launcher,
+            format!(
+                "@echo off\r\nstart \"\" /b powershell.exe -NoProfile -NonInteractive -Command \"$file = [IO.File]::Open('{}', 'Open', 'Read', 'None'); [IO.File]::WriteAllText('{}', 'ready'); Start-Sleep -Seconds 30; $file.Dispose()\"\r\nexit /b 0\r\n",
+                quoted(&runtime_file),
+                quoted(&marker),
+            ),
+        )
+        .unwrap();
+
+        let mut supervisor = LspSupervisor::new(LanguageServer::LtexPlus, &launcher);
+        supervisor.start().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !marker.exists()
+            || supervisor
+                .child
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "Fixture did not lock the runtime and exit its launcher: {}",
+                supervisor.stderr_tail(),
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            File::open(&runtime_file).unwrap_err().raw_os_error(),
+            Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32),
+        );
+
+        supervisor.shutdown_checked().unwrap();
+        File::open(&runtime_file)
+            .expect("The descendant must release the file before shutdown returns");
     }
 }
 
@@ -666,8 +764,12 @@ impl LspSession {
         Ok(events)
     }
     pub fn shutdown(&mut self) {
-        self.supervisor.shutdown();
+        let _ = self.shutdown_checked();
+    }
+    /// Wait for the language service to stop while retaining the document replay cache.
+    pub fn shutdown_checked(&mut self) -> Result<(), ServiceError> {
         self.ready = false;
+        self.supervisor.shutdown_checked()
     }
     pub fn set_language(&mut self, language: &str) -> Result<(), ServiceError> {
         if !matches!(

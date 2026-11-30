@@ -781,49 +781,185 @@ const DISTRIBUTION_PROBE_CODES: ToolErrorCodes = ToolErrorCodes {
 };
 
 #[cfg(windows)]
-struct WindowsToolJob(windows_sys::Win32::Foundation::HANDLE);
+pub(crate) struct WindowsToolJob(std::os::windows::io::OwnedHandle);
 
 #[cfg(windows)]
 impl WindowsToolJob {
+    pub(crate) fn spawn(command: &mut Command) -> std::io::Result<(std::process::Child, Self)> {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+
+        let mut child = command
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
+            .spawn()?;
+        let job = Self::attach(&child).and_then(|job| {
+            resume_suspended_child(&child)?;
+            Ok(job)
+        });
+        match job {
+            Ok(job) => Ok((child, job)),
+            Err(error) => {
+                let _ = child.kill();
+                Err(error)
+            }
+        }
+    }
+
     fn attach(child: &std::process::Child) -> std::io::Result<Self> {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::{
-            Foundation::CloseHandle,
-            System::JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-                SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            },
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         };
         unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
                 return Err(std::io::Error::last_os_error());
             }
+            let job = OwnedHandle::from_raw_handle(handle);
             let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             let configured = SetInformationJobObject(
-                job,
+                job.as_raw_handle(),
                 JobObjectExtendedLimitInformation,
                 &limits as *const _ as *const _,
                 std::mem::size_of_val(&limits) as u32,
             );
-            if configured == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as _) == 0 {
-                let error = std::io::Error::last_os_error();
-                CloseHandle(job);
-                return Err(error);
+            if configured == 0
+                || AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) == 0
+            {
+                return Err(std::io::Error::last_os_error());
             }
             Ok(Self(job))
         }
     }
-}
 
-#[cfg(windows)]
-impl Drop for WindowsToolJob {
-    fn drop(&mut self) {
-        unsafe {
-            windows_sys::Win32::Foundation::CloseHandle(self.0);
+    pub(crate) fn terminate_and_wait(&self, timeout: Duration) -> std::io::Result<()> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::{
+                JobObjects::{
+                    JobObjectBasicAccountingInformation, QueryInformationJobObject,
+                    TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+                },
+                Threading::WaitForSingleObject,
+            },
+        };
+        let job = self.0.as_raw_handle();
+        let processes = self.process_handles();
+        if unsafe { TerminateJobObject(job, 1) } == 0 {
+            return Err(std::io::Error::last_os_error());
         }
+        let deadline = Instant::now() + timeout;
+        let timed_out = || {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Child processes did not stop before the timeout",
+            )
+        };
+        // Job accounting can reach zero before a terminating process releases its files.
+        for process in processes? {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let milliseconds = remaining.as_millis().min(u32::MAX as u128 - 1) as u32;
+            match unsafe { WaitForSingleObject(process.as_raw_handle(), milliseconds) } {
+                WAIT_OBJECT_0 => {}
+                WAIT_TIMEOUT => return Err(timed_out()),
+                _ => return Err(std::io::Error::last_os_error()),
+            }
+        }
+        loop {
+            let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            // Termination is requested for the job, including descendants whose parent has exited.
+            let queried = unsafe {
+                QueryInformationJobObject(
+                    job,
+                    JobObjectBasicAccountingInformation,
+                    (&mut accounting as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                    std::mem::size_of_val(&accounting) as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            if queried == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if accounting.ActiveProcesses == 0 {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(timed_out());
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn process_handles(&self) -> std::io::Result<Vec<std::os::windows::io::OwnedHandle>> {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::{
+            Foundation::ERROR_INVALID_PARAMETER,
+            System::{
+                JobObjects::{
+                    IsProcessInJob, JobObjectBasicProcessIdList, QueryInformationJobObject,
+                },
+                Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
+            },
+        };
+        // The native list has a variable-length array of pointer-sized process IDs.
+        #[repr(C)]
+        struct JobProcessIds {
+            assigned: u32,
+            count: u32,
+            ids: [usize; 128],
+        }
+        let mut list = JobProcessIds {
+            assigned: 0,
+            count: 0,
+            ids: [0; 128],
+        };
+        let job = self.0.as_raw_handle();
+        if unsafe {
+            QueryInformationJobObject(
+                job,
+                JobObjectBasicProcessIdList,
+                (&mut list as *mut JobProcessIds).cast(),
+                std::mem::size_of_val(&list) as u32,
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let count = list.count as usize;
+        if count > list.ids.len() || list.count != list.assigned {
+            return Err(std::io::Error::other("Incomplete child process list"));
+        }
+        let mut processes = Vec::with_capacity(count);
+        for pid in &list.ids[..count] {
+            let handle = unsafe {
+                OpenProcess(
+                    PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                    0,
+                    *pid as u32,
+                )
+            };
+            if handle.is_null() {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+                    continue;
+                }
+                return Err(error);
+            }
+            let process = unsafe { OwnedHandle::from_raw_handle(handle) };
+            let mut is_member = 0;
+            if unsafe { IsProcessInJob(process.as_raw_handle(), job, &mut is_member) } == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if is_member != 0 {
+                processes.push(process);
+            }
+        }
+        Ok(processes)
     }
 }
 

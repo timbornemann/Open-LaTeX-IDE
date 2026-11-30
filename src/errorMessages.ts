@@ -12,6 +12,7 @@ const codeMessages: Record<string, Key> = {
   UPDATE_NOT_CONFIGURED: "updateUnconfigured",
   UPDATE_FAILED: "updateOffline",
   UPDATE_INSTALL_FAILED: "updateInstallFailed",
+  UPDATE_RESOURCES_BUSY: "updateResourcesBusy",
   UPDATE_SIGNATURE_INVALID: "updateSignatureInvalid",
   UPDATE_WINDOWS_OPEN: "updateWindowsOpen",
   SYNCTEX_FAILED: "syncUnavailable",

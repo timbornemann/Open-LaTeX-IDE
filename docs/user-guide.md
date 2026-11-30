@@ -81,6 +81,8 @@ Theme imports validate their tokens and contrast before activation. The personal
 
 Signed release builds check for updates at startup and daily. You can also check under **Settings → Updates**. Checks send only requests for release metadata. When a newer version is available, choose **Install update** from the app's notice or the Updates page. The app checks the signature and asks you to close other project windows and handle pending work before installation. On Linux, the app replaces the AppImage in place and restarts. A development build without the release key needs a one-time installation of a signed package before it can receive in-app updates.
 
+On Windows, the app stops its language services before launching the installer. If an older process still holds bundled runtime files open, save your work and restart Windows. Run the downloaded Windows setup before opening the IDE again.
+
 ## Troubleshooting
 
 For build problems, check the build log and the TeX installation path under **Settings → Build & preview**. Verify your distribution has `latexmk` for PDF builds and `make4ht` for HTML builds. For grammar or completion problems, use the language-service restart action and inspect its status. For failed package installation, check the distribution's permissions and the package policy in **Build & preview**. A missing Zotero connection does not prevent normal bibliography editing.

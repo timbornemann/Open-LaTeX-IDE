@@ -11,7 +11,8 @@
       "nsis": {
         "displayLanguageSelector": false,
         "languages": ["English", "German"],
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh"
       }
     }
   }

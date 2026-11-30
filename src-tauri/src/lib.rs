@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -46,7 +46,8 @@ struct AppState {
     watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
     own_writes: Arc<Mutex<HashMap<PathBuf, String>>>,
     terminals: Mutex<HashMap<String, TerminalSession>>,
-    lsp_sessions: Mutex<HashMap<(String, String), latex_services::LspSession>>,
+    lsp_sessions: Mutex<LanguageSessions>,
+    update_lsp_handoff: AtomicBool,
     completion_indexes: Mutex<HashMap<String, Arc<Mutex<latex_services::ProjectCompletionIndex>>>>,
     approved_closes: Mutex<HashSet<String>>,
     update_installing: AtomicBool,
@@ -66,6 +67,59 @@ struct PendingUpdate {
     prepared_at: std::time::Instant,
     update: tauri_plugin_updater::Update,
     bytes: Vec<u8>,
+}
+
+type LanguageSessions = HashMap<(String, String), latex_services::LspSession>;
+
+fn lock_language_sessions(state: &AppState) -> AppResult<MutexGuard<'_, LanguageSessions>> {
+    let check_handoff = || {
+        if state.update_lsp_handoff.load(Ordering::SeqCst) {
+            return Err(AppError::new(
+                "UPDATE_IN_PROGRESS",
+                "language services are stopped for the Windows installer",
+            ));
+        }
+        Ok(())
+    };
+    check_handoff()?;
+    let sessions = state
+        .lsp_sessions
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    check_handoff()?;
+    Ok(sessions)
+}
+
+#[cfg(windows)]
+fn install_after_language_shutdown(
+    state: &AppState,
+    install: impl FnOnce() -> AppResult<()>,
+) -> AppResult<()> {
+    struct ResumeOnReturn<'a>(&'a AtomicBool);
+    impl Drop for ResumeOnReturn<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+
+    // The updater starts NSIS and exits the process without a window-destroyed event.
+    state.update_lsp_handoff.store(true, Ordering::SeqCst);
+    let _handoff = ResumeOnReturn(&state.update_lsp_handoff);
+    {
+        let mut sessions = state
+            .lsp_sessions
+            .lock()
+            .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+        for ((_, server), session) in sessions.iter_mut() {
+            session.shutdown_checked().map_err(|error| {
+                AppError::new(
+                    "UPDATE_RESOURCES_BUSY",
+                    format!("{server}: {}", error.detail),
+                )
+            })?;
+        }
+    }
+    install()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2962,10 +3016,7 @@ fn lsp_open_document(
         .ok_or_else(|| AppError::new("LSP_DOCUMENT_INVALID", "missing text"))?;
     let language = request.language_id.unwrap_or_else(|| "latex".into());
     let version = request.version.unwrap_or(1);
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     for server in ["texlab", "ltex"] {
         match ensure_lsp(window.app_handle(), &ws, server, &mut sessions) {
             Ok(session) => session
@@ -2992,10 +3043,7 @@ fn lsp_change_document(
     let version = request
         .version
         .ok_or_else(|| AppError::new("LSP_DOCUMENT_INVALID", "missing version"))?;
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     for server in ["texlab", "ltex"] {
         if let Some(session) = sessions.get_mut(&(ws.id.clone(), server.into())) {
             session
@@ -3012,10 +3060,7 @@ fn lsp_close_document(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     for server in ["texlab", "ltex"] {
         if let Some(session) = sessions.get_mut(&(ws.id.clone(), server.into())) {
             session
@@ -3064,10 +3109,7 @@ fn lsp_request(
     } else {
         None
     };
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     let session = ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?;
     if let Some(path) = document_path {
         params["textDocument"] = json!({"uri":session.document_uri(path).map_err(service_error)?});
@@ -3219,10 +3261,7 @@ fn lsp_poll(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     let session = ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?;
     let events = session.poll().map_err(service_error)?;
     emit_lsp_events(&window, &ws, &request.server, &events);
@@ -3241,10 +3280,7 @@ fn lsp_set_language(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     ensure_lsp(window.app_handle(), &ws, "ltex", &mut sessions)?
         .set_language(&request.language)
         .map_err(service_error)?;
@@ -3264,10 +3300,7 @@ fn restart_language_service(
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
     lsp_kind(&request.server)?;
-    let mut sessions = state
-        .lsp_sessions
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "lsp lock"))?;
+    let mut sessions = lock_language_sessions(&state)?;
     ensure_lsp(window.app_handle(), &ws, &request.server, &mut sessions)?
         .start()
         .map_err(service_error)?;
@@ -3480,7 +3513,7 @@ struct CompleteUpdateInstallRequest {
 }
 
 #[tauri::command]
-fn complete_update_install(
+async fn complete_update_install(
     request: CompleteUpdateInstallRequest,
     app: AppHandle,
     window: WebviewWindow,
@@ -3489,18 +3522,19 @@ fn complete_update_install(
     if !matches!(request.action.as_str(), "install" | "cancel") {
         return Err(AppError::new("UPDATE_FAILED", "invalid update action"));
     }
-    let mut pending = state
-        .pending_update
-        .lock()
-        .map_err(|_| AppError::new("INTERNAL", "pending update lock"))?;
-    let Some(current) = pending.as_ref() else {
-        return Err(AppError::new("UPDATE_FAILED", "no prepared update"));
+    let prepared = {
+        let mut pending = state
+            .pending_update
+            .lock()
+            .map_err(|_| AppError::new("INTERNAL", "pending update lock"))?;
+        let Some(current) = pending.as_ref() else {
+            return Err(AppError::new("UPDATE_FAILED", "no prepared update"));
+        };
+        if current.owner_label != window.label() || current.token != request.token {
+            return Err(AppError::new("UPDATE_FAILED", "update token mismatch"));
+        }
+        pending.take().unwrap()
     };
-    if current.owner_label != window.label() || current.token != request.token {
-        return Err(AppError::new("UPDATE_FAILED", "update token mismatch"));
-    }
-    let prepared = pending.take().unwrap();
-    drop(pending);
     if request.action == "cancel" {
         state.update_installing.store(false, Ordering::SeqCst);
         return Ok(json!({"installed":false}));
@@ -3516,6 +3550,21 @@ fn complete_update_install(
             "another project window opened",
         ));
     }
+    #[cfg(windows)]
+    let result = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            install_after_language_shutdown(&app.state::<AppState>(), || {
+                prepared
+                    .update
+                    .install(prepared.bytes)
+                    .map_err(update_error)
+            })
+        })
+        .await
+        .unwrap_or_else(|error| Err(AppError::new("UPDATE_INSTALL_FAILED", error.to_string())))
+    };
+    #[cfg(not(windows))]
     let result = prepared
         .update
         .install(prepared.bytes)
@@ -5665,6 +5714,37 @@ pub fn run() {
 
 #[cfg(test)]
 mod host_tests {
+    #[cfg(windows)]
+    #[test]
+    fn windows_update_keeps_language_services_paused_until_installer_handoff_returns() {
+        let state = super::AppState::default();
+        let workspace = tempfile::tempdir().unwrap();
+        let session = latex_services::LspSession::new(
+            latex_services::LanguageServer::LtexPlus,
+            "unused",
+            workspace.path(),
+        )
+        .unwrap();
+        super::lock_language_sessions(&state)
+            .unwrap()
+            .insert(("workspace".into(), "ltex".into()), session);
+
+        let outcome = super::install_after_language_shutdown(&state, || {
+            assert_eq!(
+                super::lock_language_sessions(&state).err().unwrap().code,
+                "UPDATE_IN_PROGRESS"
+            );
+            assert!(state.lsp_sessions.try_lock().is_ok());
+            Err(super::AppError::new(
+                "UPDATE_INSTALL_FAILED",
+                "test handoff",
+            ))
+        });
+
+        assert_eq!(outcome.unwrap_err().code, "UPDATE_INSTALL_FAILED");
+        assert_eq!(super::lock_language_sessions(&state).unwrap().len(), 1);
+    }
+
     #[test]
     fn session_commands_match_bridge_handler_manifest_and_capability() {
         let commands = [

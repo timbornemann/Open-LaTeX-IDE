@@ -636,6 +636,7 @@ const workflowEn = {
   updateUnconfigured: "Updates are not configured for this build.",
   updateOffline: "Update check unavailable. Check the connection and retry.",
   updateInstallFailed: "The update could not be installed. Try again.",
+  updateResourcesBusy: "The IDE could not stop its language services for the update. Save your work, restart Windows, and retry the update.",
   updateSignatureInvalid: "The update signature could not be verified.",
   updateWindowsOpen: "Save your work and close the other project windows before updating.",
   updateInstalling: "Installing update",
@@ -746,6 +747,7 @@ const workflowDe: Record<keyof typeof workflowEn, string> = {
   updateOffline:
     "Update-Prüfung nicht verfügbar. Prüfe die Verbindung und versuche es erneut.",
   updateInstallFailed: "Das Update konnte nicht installiert werden. Versuche es erneut.",
+  updateResourcesBusy: "Die IDE konnte ihre Sprachdienste für das Update nicht beenden. Speichere deine Arbeit, starte Windows neu und versuche es erneut.",
   updateSignatureInvalid: "Die Signatur des Updates konnte nicht geprüft werden.",
   updateWindowsOpen: "Speichere deine Arbeit und schließe die anderen Projektfenster vor dem Update.",
   updateInstalling: "Update wird installiert",

@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
-    [switch]$CheckSingleInstance
+    [switch]$CheckSingleInstance,
+    [switch]$SkipApplicationLaunch
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -61,18 +62,47 @@ foreach ($entry in $manifest.excluded) {
 }
 if ((QaRegistration).Count -ne 1) { throw 'Expected one per-user Installer QA uninstall registration.' }
 
-$app = Start-Process -FilePath $exe -ArgumentList @('--open', $fixture) -WindowStyle Hidden -PassThru
-Start-Sleep -Seconds 4
-$live = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
-if (-not $live -or -not $live.Responding) { throw 'Installed application did not respond.' }
-if ($CheckSingleInstance) {
-    $duplicate = Start-Process -FilePath $exe -ArgumentList @('--open', $fixture) -WindowStyle Hidden -PassThru
-    if (-not $duplicate.WaitForExit(15000)) { throw 'Duplicate launch did not yield to the first process.' }
-    if ($duplicate.ExitCode -ne 0) { throw "Duplicate launch failed: $($duplicate.ExitCode)" }
-    if (-not (Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) { throw 'Duplicate launch closed the owning process.' }
+# An update from an older process can reach setup with a Java runtime file locked.
+# Change only this disposable executable to detect any writes before the abort.
+$javaDll = @($manifest.files | Where-Object path -Match '^jdk-[^/]+/bin/java\.dll$')
+if ($javaDll.Count -ne 1) { throw 'Expected one bundled Java DLL to test the update guard.' }
+$lockedPath = Join-Path $ltexRoot $javaDll[0].path
+$executableHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+Set-Content -LiteralPath $exe -Value 'Installer QA update must stop before replacing this executable.' -Encoding utf8
+$sentinelHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+$lock = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+try {
+    $blockedUpdate = Start-Process -FilePath $installerPath -ArgumentList @('/S', '/UPDATE', "/D=$install") -WindowStyle Hidden -PassThru
+    if (-not $blockedUpdate.WaitForExit(30000)) { throw 'The locked update did not stop in time.' }
+    if ($blockedUpdate.ExitCode -ne 2 -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $sentinelHash) {
+        throw 'The locked update did not abort before replacing the old executable.'
+    }
+} finally {
+    $lock.Dispose()
 }
-if (-not $live.CloseMainWindow()) { throw 'Installed application did not accept a normal close request.' }
-if (-not $app.WaitForExit(30000)) { throw 'Installed application did not close cleanly.' }
+$retryUpdate = Start-Process -FilePath $installerPath -ArgumentList @('/S', '/UPDATE', "/D=$install") -WindowStyle Hidden -PassThru
+if (-not $retryUpdate.WaitForExit(120000)) { throw 'NSIS update retry timed out.' }
+if ($retryUpdate.ExitCode -ne 0 -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $executableHash) {
+    throw 'The update did not complete after releasing the Java DLL.'
+}
+if ((Get-FileHash -LiteralPath $lockedPath -Algorithm SHA256).Hash -ne $javaDll[0].sha256) {
+    throw 'The Java DLL does not match the pinned runtime after the update.'
+}
+
+if (-not $SkipApplicationLaunch) {
+    $app = Start-Process -FilePath $exe -ArgumentList @('--open', $fixture) -WindowStyle Hidden -PassThru
+    Start-Sleep -Seconds 4
+    $live = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+    if (-not $live -or -not $live.Responding) { throw 'Installed application did not respond.' }
+    if ($CheckSingleInstance) {
+        $duplicate = Start-Process -FilePath $exe -ArgumentList @('--open', $fixture) -WindowStyle Hidden -PassThru
+        if (-not $duplicate.WaitForExit(15000)) { throw 'Duplicate launch did not yield to the first process.' }
+        if ($duplicate.ExitCode -ne 0) { throw "Duplicate launch failed: $($duplicate.ExitCode)" }
+        if (-not (Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) { throw 'Duplicate launch closed the owning process.' }
+    }
+    if (-not $live.CloseMainWindow()) { throw 'Installed application did not accept a normal close request.' }
+    if (-not $app.WaitForExit(30000)) { throw 'Installed application did not close cleanly.' }
+}
 
 $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -PassThru
 if (-not $remove.WaitForExit(120000)) { throw 'NSIS uninstaller timed out.' }
@@ -90,8 +120,10 @@ if ((Test-Path -LiteralPath $install) -and @(Get-ChildItem -LiteralPath $install
 [pscustomobject]@{
     InstallerSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
     RunDirectory = $run
-    InstalledExecutableResponded = $true
-    DuplicateLaunchReusedFirstProcess = [bool]$CheckSingleInstance
+    InstalledExecutableResponded = -not $SkipApplicationLaunch
+    DuplicateLaunchReusedFirstProcess = (-not $SkipApplicationLaunch -and $CheckSingleInstance)
     CuratedLtexFilesVerified = 481
+    LockedUpdateAbortedBeforeOverwrite = $true
+    UpdateRetriedAfterUnlock = $true
     UninstallRemovedExecutableAndRegistration = $true
 } | ConvertTo-Json -Depth 3
