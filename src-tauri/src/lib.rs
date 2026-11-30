@@ -3634,11 +3634,15 @@ async fn format_document(
     let ws = owned(&state, &window, &request.workspace_id)?;
     ws.resolve(&request.path)?;
     if request.content.len() > 4 * 1024 * 1024 {
-        return Err(AppError::new("FORMAT_FAILED", "document too large"));
+        return Err(AppError::new(
+            "FORMAT_INPUT_LIMIT",
+            "document exceeds 4 MiB",
+        ));
     }
-    let distribution = selected_distribution()?;
     let content = tauri::async_runtime::spawn_blocking(move || {
-        latex_services::format_latex(&distribution, &request.content).map_err(service_error)
+        let distribution = selected_distribution()?;
+        latex_services::format_latex(&distribution, &ws.root, &request.content)
+            .map_err(service_error)
     })
     .await
     .map_err(|e| AppError::new("INTERNAL", e.to_string()))??;

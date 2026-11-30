@@ -1600,6 +1600,30 @@ fn required_make4ht_math_assets_with_selected_helper() {
 }
 
 #[cfg(windows)]
+fn check_installed_formatter(distribution: &Distribution, workspace: &Path) {
+    let text = "\\begin{itemize}\n\\item Gr\u{00fc}\u{00df}e\n\\end{itemize}\n";
+    let formatted = format_latex(distribution, workspace, text).unwrap();
+    assert!(formatted
+        .lines()
+        .any(|line| { line != line.trim_start() && line.trim() == "\\item Gr\u{00fc}\u{00df}e" }));
+}
+
+#[cfg(windows)]
+#[test]
+fn configured_latexindent_formats_utf8() {
+    let Some(bin) = std::env::var_os("OPEN_LATEX_TEST_TEX_BIN") else {
+        return;
+    };
+    let bin = PathBuf::from(bin).canonicalize().unwrap();
+    let distribution = detect_distributions(Some(&bin))
+        .into_iter()
+        .find(|distribution| distribution.bin_dir == bin)
+        .expect("Formatter test distribution was not detected");
+    let workspace = tempfile::tempdir().unwrap();
+    check_installed_formatter(&distribution, workspace.path());
+}
+
+#[cfg(windows)]
 #[test]
 fn required_external_tool_matrix() {
     if std::env::var("OPEN_LATEX_REQUIRE_INTEGRATION")
@@ -1730,12 +1754,7 @@ fn required_external_tool_matrix() {
         !workspace.join("escaped.txt").exists(),
         "Standard PDF/HTML builds executed shell escape"
     );
-    let formatted = format_latex(
-        &distribution,
-        "\\begin{itemize}\n\\item Hello\n\\end{itemize}\n",
-    )
-    .unwrap();
-    assert!(formatted.contains("\\item Hello"));
+    check_installed_formatter(&distribution, &workspace);
     fs::write(
         workspace.join("refs.bib"),
         "@book{smith2020,author={Smith, Jane},title={Example},year={2020},publisher={Test}}\n",

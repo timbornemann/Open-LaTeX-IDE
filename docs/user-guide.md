@@ -52,7 +52,7 @@ When the built PDF has matching SyncTeX data, use **Forward search** (default **
 
 HTML builds use `make4ht` and appear in an isolated preview with local assets, navigation, and search. Automatic HTML updates run only while its preview is visible. **Export PDF** saves a `.pdf`. **Export HTML bundle** saves a `.zip` containing the HTML plus its local CSS, images, fonts, and linked pages. Extract the ZIP before opening its HTML file elsewhere. The export does not replace an existing file. PDF and HTML retain their last successful results independently.
 
-The **Format** command uses the installed `latexindent`. It does not rewrite every file automatically; format-on-save is opt-in. The app can open a project terminal on explicit request. Terminal commands are your own local commands, so review them as you would in a normal terminal.
+The **Format** command uses the selected TeX installation's `latexindent`. Enable **Format on save** under **Settings → Editor** to format LaTeX and BibTeX files as they are saved. If the formatter fails, the app saves the current text and shows a formatting warning. MiKTeX's `latexindent` needs Perl with the required modules, such as `YAML::Tiny`. The app can open a project terminal on explicit request. Terminal commands are your own local commands, so review them as you would in a normal terminal.
 
 In **Problems**, read the full message, its severity, the reporting tool, and the available file position. Jump to a project file from its location. Use the search box, severity and source filters, and sort selector to find relevant findings. Copy an individual problem or choose **Copy displayed problems** to copy the current list. The build log shows the raw tool output.
 

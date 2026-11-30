@@ -30,6 +30,9 @@ const codeMessages: Record<string, Key> = {
   SYNCTEX_FAILED: "syncUnavailable",
   SYNCTEX_TIMEOUT: "syncTimedOut",
   SYNCTEX_OUTPUT_LIMIT: "syncOutputLimit",
+  FORMAT_FAILED: "formatFailed",
+  FORMAT_PERL_MISSING: "formatPerlMissing",
+  FORMAT_PERL_MODULE_MISSING: "formatPerlModuleMissing",
   FORMAT_TIMEOUT: "formatTimedOut",
   FORMAT_OUTPUT_LIMIT: "formatOutputLimit",
   FORMAT_INPUT_LIMIT: "formatInputLimit",
@@ -61,6 +64,11 @@ export function displayAppError(
 ): string {
   const appError = asAppError(error);
   const key = codeMessages[appError.code] ?? fallback;
+  if (appError.code === "FORMAT_PERL_MODULE_MISSING" && appError.detail &&
+    /^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$/.test(appError.detail)) {
+    const message = t(language, "formatPerlModuleNamed").replace("{module}", appError.detail);
+    return `${message} (${appError.code})`;
+  }
   return appError.code === "UNKNOWN"
     ? t(language, key)
     : `${t(language, key)} (${appError.code})`;

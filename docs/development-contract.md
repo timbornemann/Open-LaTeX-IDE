@@ -85,7 +85,7 @@ The native host integrates `latex-services` and owns the bounded command facade.
 | `print_artifact` | `{workspaceId,target:"pdf"}` | `{opened:boolean,printRequested:boolean}`; requests the registered PDF application's OS `print` verb and does not confirm that a print job was sent |
 | `synctex_forward` | `{workspaceId,path,line,column,expectedArtifactId?:string,includeCandidates?:boolean}` | `{page,x,y}` or `null`; with `includeCandidates:true`, `{candidates:[{page,x,y}]}` or `null`, bounded to 64 valid points. When an expected PDF artifact ID is supplied, the backend checks it before and after mapping and returns `ARTIFACT_STALE` if the last-good PDF changed. Calls without the optional fields retain the existing first-point behavior. Explicit SyncTeX `x`/`y` coordinates take precedence over the bounding box's `h`/`v`. |
 | `synctex_inverse` | `{workspaceId,page,x,y,expectedArtifactId?:string}` | `{path,line,column}` or `null`. The viewer supplies the displayed PDF artifact ID. The backend checks it before and after mapping and returns `ARTIFACT_STALE` if the last-good PDF changed. |
-| `format_document` | `{workspaceId,path,content}` | `{content}` |
+| `format_document` | `{workspaceId,path,content}` | `{content}` for a buffer up to 4 MiB. `FORMAT_PERL_MISSING` indicates a missing Perl runtime. `FORMAT_PERL_MODULE_MISSING` carries the missing module name in `detail`. |
 | `lsp_open_document` | `{workspaceId,path,languageId:"latex"|"bibtex"|"tex"|"plaintext",text,version}` | `{opened:true}`; TexLab and LTeX+ start lazily and cache the document |
 | `lsp_change_document` | `{workspaceId,path,text,version}` | `{changed:true}`; version increases monotonically |
 | `lsp_close_document` | `{workspaceId,path}` | `{closed:true}` |

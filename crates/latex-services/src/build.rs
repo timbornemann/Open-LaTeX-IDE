@@ -698,11 +698,11 @@ fn build_failure_code(
     (state == BuildState::Failed
         && *distribution == DistributionKind::Miktex
         && matches!(profile, BuildProfile::Latexmk { .. })
-        && missing_miktex_latexmk_perl(log))
+        && missing_miktex_script_perl(log, "latexmk"))
     .then(|| "MIKTEX_PERL_MISSING".into())
 }
 
-fn missing_miktex_latexmk_perl(log: &str) -> bool {
+pub(crate) fn missing_miktex_script_perl(log: &str, script: &str) -> bool {
     log.lines().any(|line| {
         let lower = line.trim().to_ascii_lowercase();
         let Some(message) = lower.strip_prefix("miktex ") else {
@@ -718,7 +718,7 @@ fn missing_miktex_latexmk_perl(log: &str) -> bool {
             .split(|character: char| !character.is_ascii_alphanumeric())
             .filter(|word| !word.is_empty())
             .collect();
-        words.contains(&"perl") && words.contains(&"latexmk")
+        words.contains(&"perl") && words.contains(&script)
     })
 }
 fn competing_tex_bin(candidate: &Path, selected: &Path) -> bool {
@@ -768,7 +768,7 @@ fn configure_process_environment(
     Ok(())
 }
 
-fn build_path_entries(
+pub(crate) fn build_path_entries(
     distribution: &Distribution,
     workspace: &Path,
     custom: bool,
@@ -801,6 +801,34 @@ fn build_path_entries(
         }
     }
     paths
+}
+
+#[cfg(windows)]
+pub(crate) fn alternate_perl_directories(
+    distribution: &Distribution,
+    workspace: &Path,
+    inherited: &[PathBuf],
+) -> Vec<PathBuf> {
+    let workspace = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_path_buf());
+    let mut seen = std::collections::HashSet::new();
+    let mut inherited = inherited
+        .iter()
+        .filter_map(|path| registered_perl_directory(path, distribution, &workspace));
+    if let Some(first) = inherited.next() {
+        // The default formatter already searched its child PATH in order.
+        seen.insert(first);
+    }
+    inherited
+        .chain(registered_windows_paths().into_iter().flat_map(|raw| {
+            std::env::split_paths(&raw)
+                .filter_map(|path| registered_perl_directory(&path, distribution, &workspace))
+                .collect::<Vec<_>>()
+        }))
+        .filter(|path| seen.insert(path.clone()))
+        .take(8)
+        .collect()
 }
 
 fn registered_perl_directory(

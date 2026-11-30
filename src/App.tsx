@@ -1715,7 +1715,7 @@ export function App() {
         return;
       current.changeDocument(path, result.content);
     } catch (error) {
-      report(displayAppError(error, language));
+      report(displayAppError(error, language, "formatFailed"));
     }
   }
   function openZotero() {

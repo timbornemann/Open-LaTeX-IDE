@@ -1326,22 +1326,171 @@ fn short_windows_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-pub fn format_latex(distribution: &Distribution, text: &str) -> Result<String, ServiceError> {
-    let mut command = hidden_command(distribution.program("latexindent")?);
-    command.args(["-", "-l=", "-m"]);
-    let output = run_bounded_tool(
-        command,
-        Some(text.as_bytes()),
-        Duration::from_secs(45),
-        &FORMAT_CODES,
-    )?;
+fn missing_perl_module(stderr: &str) -> Option<String> {
+    stderr.lines().find_map(|line| {
+        let (path, _) = line
+            .trim()
+            .strip_prefix("Can't locate ")?
+            .split_once(" in @INC")?;
+        let name = path.strip_suffix(".pm")?;
+        if name.len() > 256
+            || !name.split('/').all(|part| {
+                part.as_bytes()
+                    .first()
+                    .is_some_and(|first| first.is_ascii_alphabetic() || *first == b'_')
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            })
+        {
+            return None;
+        }
+        Some(name.replace('/', "::"))
+    })
+}
+
+fn formatter_result(output: BoundedToolOutput, text: &str) -> Result<String, ServiceError> {
     if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        let formatted = String::from_utf8(output.stdout).map_err(|_| {
+            ServiceError::new("FORMAT_FAILED", "latexindent returned invalid UTF-8")
+        })?;
+        if formatted.trim().is_empty() && !text.trim().is_empty() {
+            return Err(ServiceError::new(
+                "FORMAT_FAILED",
+                "latexindent returned no text",
+            ));
+        }
+        return Ok(formatted);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if let Some(module) = missing_perl_module(&stderr) {
+        return Err(ServiceError::new("FORMAT_PERL_MODULE_MISSING", module));
+    }
+    // Some MiKTeX versions send the launcher error to stdout.
+    if crate::build::missing_miktex_script_perl(&stderr, "latexindent")
+        || crate::build::missing_miktex_script_perl(
+            &String::from_utf8_lossy(&output.stdout),
+            "latexindent",
+        )
+    {
+        return Err(ServiceError::new(
+            "FORMAT_PERL_MISSING",
+            "MiKTeX requires Perl for latexindent",
+        ));
+    }
+    let detail = stderr.trim();
+    Err(ServiceError::new(
+        "FORMAT_FAILED",
+        if detail.is_empty() {
+            format!("latexindent exited with {}", output.status)
+        } else {
+            detail.chars().take(4096).collect()
+        },
+    ))
+}
+
+fn run_formatter(
+    mut command: Command,
+    text: &str,
+    timeout: Duration,
+) -> Result<String, ServiceError> {
+    let log = if cfg!(windows) {
+        "-g=NUL"
     } else {
-        Err(ServiceError::new(
-            "FORMAT_FAILED",
-            String::from_utf8_lossy(&output.stderr).to_string(),
-        ))
+        "-g=/dev/null"
+    };
+    command.args(["-", "-l=", "-m", log]);
+    let output = run_bounded_tool(command, Some(text.as_bytes()), timeout, &FORMAT_CODES)?;
+    formatter_result(output, text)
+}
+
+pub fn format_latex(
+    distribution: &Distribution,
+    workspace: &Path,
+    text: &str,
+) -> Result<String, ServiceError> {
+    const TIMEOUT: Duration = Duration::from_secs(45);
+    let formatter = distribution.program("latexindent")?;
+    #[cfg(windows)]
+    if distribution.kind == DistributionKind::Miktex {
+        let started = Instant::now();
+        let inherited = std::env::var_os("PATH");
+        let default_paths = crate::build::build_path_entries(
+            distribution,
+            workspace,
+            false,
+            false,
+            inherited.as_deref(),
+            Vec::new,
+        );
+        let run = |preferred: Option<&Path>| {
+            let timeout = TIMEOUT.saturating_sub(started.elapsed());
+            if timeout.is_zero() {
+                return Err(ServiceError::new(
+                    "FORMAT_TIMEOUT",
+                    "latexindent exceeded 45 seconds",
+                ));
+            }
+            let path = std::env::join_paths(
+                preferred
+                    .into_iter()
+                    .chain(default_paths.iter().map(PathBuf::as_path)),
+            )
+            .map_err(|error| ServiceError::new("FORMAT_FAILED", error.to_string()))?;
+            let mut command = hidden_command(formatter);
+            command
+                .env("PATH", path)
+                .env("NoDefaultCurrentDirectoryInExePath", "1");
+            run_formatter(command, text, timeout)
+        };
+        let perl_failure = |error: &ServiceError| {
+            matches!(
+                error.code.as_str(),
+                "FORMAT_PERL_MISSING" | "FORMAT_PERL_MODULE_MISSING"
+            )
+        };
+        let mut failure = match run(None) {
+            Err(error) if perl_failure(&error) => error,
+            result => return result,
+        };
+        for path in
+            crate::build::alternate_perl_directories(distribution, workspace, &default_paths)
+        {
+            match run(Some(&path)) {
+                Err(error) if perl_failure(&error) => {
+                    if failure.code == "FORMAT_PERL_MISSING" {
+                        failure = error;
+                    }
+                }
+                result => return result,
+            }
+        }
+        return Err(failure);
+    }
+    #[cfg(not(windows))]
+    let _ = workspace;
+    run_formatter(hidden_command(formatter), text, TIMEOUT)
+}
+
+#[cfg(test)]
+mod formatter_tests {
+    use super::missing_perl_module;
+
+    #[test]
+    fn extracts_only_a_valid_perl_module_name_from_stderr() {
+        assert_eq!(
+            missing_perl_module("perl: warning: Setting locale failed.\nCan't locate YAML/Tiny.pm in @INC (you may need to install the YAML::Tiny module) (@INC entries checked: C:/Example)"),
+            Some("YAML::Tiny".into())
+        );
+        for unrelated in [
+            "Can't locate C:/Private/Tool.pm in @INC",
+            "Can't locate ./Tool.pm in @INC",
+            "Can't locate YAML//Tiny.pm in @INC",
+            "Can't locate latexindent.yaml in @INC",
+            "Can't locate YAML/Tiny.pm in local settings",
+        ] {
+            assert_eq!(missing_perl_module(unrelated), None);
+        }
     }
 }
 

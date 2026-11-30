@@ -912,19 +912,20 @@ export function useWorkspace(
       };
       if (saveEdits.current.get(path) === snapshot.editVersion) saveEdits.current.delete(path);
       const task = (async () => {
+        let formattingWarning: string | undefined;
         try {
-          if (settings.formatOnSave && !options?.preserveText) {
-            const formatted = await api.formatDocument(
-              w.workspaceId,
-              path,
-              snapshot.content,
-            );
+          if (settings.formatOnSave && !options?.preserveText && /\.(?:tex|ltx|sty|cls|tikz|bib)$/i.test(path)) {
+            try {
+              const formatted = await api.formatDocument(w.workspaceId, path, snapshot.content);
+              snapshot.content = formatted.content;
+            } catch (error) {
+              formattingWarning = displayAppError(error, settings.language, "formatFailed");
+            }
             if (
               sessionEpoch.current !== epoch ||
               editVersions.current[path] !== snapshot.editVersion
             )
               return;
-            snapshot.content = formatted.content;
           }
           const saved = await api.saveDocument(
             w.workspaceId,
@@ -940,6 +941,9 @@ export function useWorkspace(
           diskRevisions.current[path] = saved.revision;
           lastEditorSave.current = saved.workspaceRevision;
           const newerEdit = editVersions.current[path] !== snapshot.editVersion;
+          if (formattingWarning && !newerEdit) {
+            report(t(settings.language, "savedWithoutFormatting").replace("{reason}", formattingWarning));
+          }
           if (!newerEdit && documentsRef.current[path]?.content !== snapshot.content) {
             const version = (lspVersions.current[path] ?? 1) + 1;
             lspVersions.current[path] = version;

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     listRecovery: vi.fn(),
     readDocument: vi.fn(),
     saveDocument: vi.fn(),
+    formatDocument: vi.fn(),
     storeRecovery: vi.fn(),
     clearRecovery: vi.fn(),
     getArtifact: vi.fn(),
@@ -68,8 +69,9 @@ function artifact(buildId = "last-good", workspaceRevision = 1): Artifact {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 function buildEvent(buildId: string, workspaceRevision: number, state: BuildEvent["state"]): BuildEvent {
@@ -162,6 +164,46 @@ describe("live preview scheduling", () => {
     expect(result.current.documents["chapter.tex"].dirty).toBe(false);
     await tick(1_200);
     expect(mocks.api.startBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it("autosaves the original text and builds the saved revision when formatting fails", async () => {
+    const formatError = { code: "FORMAT_PERL_MODULE_MISSING", localizationKey: "formatPerlModuleMissing", detail: "YAML::Tiny" };
+    mocks.api.formatDocument.mockRejectedValueOnce(formatError);
+    const { result, report } = await openLiveProject({ ...settings, language: "de", formatOnSave: true });
+    await act(async () => { await result.current.openDocument("main.tex"); });
+    const content = "\\begin{itemize}\n\\item Änderung\n\\end{itemize}\n";
+    act(() => result.current.changeDocument("main.tex", content));
+    await tick(1_200);
+    expect(mocks.api.formatDocument).toHaveBeenCalledExactlyOnceWith("one", "main.tex", content);
+    expect(mocks.api.saveDocument).toHaveBeenCalledExactlyOnceWith("one", "main.tex", content, "initial-main.tex");
+    expect(result.current.documents["main.tex"]).toMatchObject({ content, dirty: false });
+    expect(mocks.api.startBuild).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspaceRevision: 2 }));
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("gespeichert. In der Perl-Installation für latexindent fehlt das Modul YAML::Tiny."));
+  });
+
+  it("discards a formatter failure for an earlier draft and saves the later formatted edit", async () => {
+    const earlierFormat = deferred<{ content: string }>();
+    mocks.api.formatDocument.mockReturnValueOnce(earlierFormat.promise).mockResolvedValueOnce({ content: "formatted latest" });
+    const { result, report } = await openLiveProject({ ...settings, formatOnSave: true });
+    await act(async () => { await result.current.openDocument("main.tex"); });
+    act(() => result.current.changeDocument("main.tex", "first draft"));
+    await tick(1_200);
+    expect(mocks.api.formatDocument).toHaveBeenCalledTimes(1);
+    act(() => result.current.changeDocument("main.tex", "latest draft"));
+    await act(async () => earlierFormat.reject(new Error("Late formatting failure")));
+    expect(report).not.toHaveBeenCalled();
+    expect(mocks.api.saveDocument).not.toHaveBeenCalled();
+    await tick(1_200);
+    expect(mocks.api.saveDocument).toHaveBeenCalledExactlyOnceWith("one", "main.tex", "formatted latest", "initial-main.tex");
+  });
+
+  it("saves plain text without passing it to the LaTeX formatter", async () => {
+    const { result } = await openLiveProject({ ...settings, formatOnSave: true, previewMode: "manual" });
+    await act(async () => { await result.current.openDocument("notes.md"); });
+    act(() => result.current.changeDocument("notes.md", "  Markdown keeps its indentation"));
+    await tick(1_200);
+    expect(mocks.api.formatDocument).not.toHaveBeenCalled();
+    expect(mocks.api.saveDocument).toHaveBeenCalledExactlyOnceWith("one", "notes.md", "  Markdown keeps its indentation", "initial-notes.md");
   });
 
   it("skips a superseded trust check and keeps the last PDF when a running build becomes stale", async () => {
