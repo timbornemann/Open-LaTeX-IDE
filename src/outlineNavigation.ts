@@ -1,7 +1,7 @@
 export type SourceLocation = { path: string; line: number; column: number; title?: string };
 export type PdfPoint = { page: number; x: number; y: number };
 export type PdfJump = PdfPoint & { workspaceId?: string; artifactId?: string; candidates?: PdfPoint[]; title?: string; isCurrent?: () => boolean };
-export type OutlineScope = { workspaceId: string; session: number; artifactId?: string };
+export type OutlineScope = { workspaceId: string; session: number; mainPath?: string | null; artifactId?: string };
 
 type Dependencies = {
   scope: () => OutlineScope | null;
@@ -28,7 +28,7 @@ export class OutlineNavigation {
     if (!scope) return;
     const current = () => {
       const next = this.deps.scope();
-      return this.sequence === request && next?.workspaceId === scope.workspaceId && next.session === scope.session;
+      return this.sequence === request && next?.workspaceId === scope.workspaceId && next.session === scope.session && next.mainPath === scope.mainPath;
     };
     let group: string | null;
     try {

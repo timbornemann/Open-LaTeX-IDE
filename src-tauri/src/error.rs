@@ -27,6 +27,7 @@ impl AppError {
                     | "UPDATE_RESOURCES_BUSY"
                     | "COMPLETION_BUSY"
                     | "COMPLETION_STALE"
+                    | "OUTLINE_STALE"
             ),
         }
     }

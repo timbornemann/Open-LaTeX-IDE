@@ -118,6 +118,40 @@ beforeEach(() => {
   mocks.api.lspPoll.mockResolvedValue({ ready: true, events: [] });
 });
 
+describe("project outline snapshots", () => {
+  it("starts from the detected main document and tracks unsaved included text and external changes", async () => {
+    const detected: Workspace = {
+      ...workspace("one"),
+      projectConfig: { ...projectConfig, mainDocument: null },
+      mainDocumentResolution: { path: "thesis.tex", source: "detected" },
+    };
+    const chapter = "chapters/method.tex";
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(detected));
+    expect(result.current.active).toBeNull();
+    const initial = result.current.projectOutlineSnapshot();
+    expect(initial).toMatchObject({ mainPath: "thesis.tex", buffers: [] });
+    expect(result.current.projectOutlineKey).toBe(initial?.scope);
+
+    await act(async () => result.current.openDocument(chapter));
+    expect(result.current.projectOutlineKey).toBe(initial?.scope);
+    act(() => result.current.changeDocument(chapter, "\\chapter{Methods}"));
+    const changed = result.current.projectOutlineSnapshot();
+    expect(changed?.scope).not.toBe(initial?.scope);
+    expect(result.current.projectOutlineKey).toBe(changed?.scope);
+    expect(changed?.buffers).toEqual([{ path: chapter, text: "\\chapter{Methods}", version: 2 }]);
+
+    await waitFor(() => expect(mocks.handlers.has("treeChanged")).toBe(true));
+    act(() => mocks.handlers.get("treeChanged")?.({
+      workspaceId: "one", workspaceRevision: 2, paths: ["chapters/results.tex"],
+    }));
+    expect(result.current.projectOutlineKey).not.toBe(changed?.scope);
+    expect(result.current.projectOutlineSnapshot()?.scope).toBe(result.current.projectOutlineKey);
+    expect(mocks.api.saveDocument).not.toHaveBeenCalled();
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+  });
+});
+
 describe("completion snapshots", () => {
   it.each([
     { formatOnSave: false, dismissed: false },

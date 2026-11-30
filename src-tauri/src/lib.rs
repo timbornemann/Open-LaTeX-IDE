@@ -3089,6 +3089,61 @@ async fn project_completion_symbols(
     }
     Ok(result)
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectOutlineRequest {
+    workspace_id: String,
+    main_path: String,
+    buffers: Vec<latex_services::CompletionBuffer>,
+    #[serde(default)]
+    excluded_paths: Vec<String>,
+    #[serde(default)]
+    partial: bool,
+}
+
+#[tauri::command]
+async fn project_outline(
+    request: ProjectOutlineRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<latex_services::ProjectOutlineResult> {
+    let ws = owned(&state, &window, &request.workspace_id)?;
+    let revision = ws.revision();
+    let task_ws = ws.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let project = config::get_project(&task_ws)?;
+        if resolve_project_main_document(&task_ws, &project)
+            .as_ref()
+            .map(|main| main.path.as_str())
+            != Some(request.main_path.as_str())
+        {
+            return Err(AppError::new(
+                "OUTLINE_STALE",
+                "The effective main document changed",
+            ));
+        }
+        latex_services::project_outline(
+            &task_ws.root,
+            &request.main_path,
+            &request.buffers,
+            &request.excluded_paths,
+            request.partial,
+        )
+        .map_err(service_error)
+    })
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))??;
+    let current = owned(&state, &window, &ws.id)?;
+    if !Arc::ptr_eq(&current, &ws) || !current.accepts_revision(revision) {
+        return Err(AppError::new(
+            "OUTLINE_STALE",
+            "Workspace changed during the outline scan",
+        ));
+    }
+    Ok(result)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LspPollRequest {
@@ -5622,6 +5677,7 @@ pub fn run() {
             lsp_close_document,
             lsp_request,
             project_completion_symbols,
+            project_outline,
             lsp_poll,
             lsp_set_language,
             restart_language_service,
@@ -5679,6 +5735,7 @@ mod host_tests {
             "restore_last_workspace",
             "acknowledge_requested_file",
             "project_completion_symbols",
+            "project_outline",
             "copy_entry",
             "reveal_entry",
             "zotero_search",

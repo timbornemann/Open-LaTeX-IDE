@@ -80,6 +80,7 @@ fn main() {
         "lsp_close_document",
         "lsp_request",
         "project_completion_symbols",
+        "project_outline",
         "lsp_poll",
         "lsp_set_language",
         "restart_language_service",

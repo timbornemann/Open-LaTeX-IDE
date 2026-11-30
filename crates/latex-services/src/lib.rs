@@ -3,6 +3,7 @@ pub mod build;
 pub mod dependency_scan;
 pub mod lsp;
 pub mod project_completion;
+pub mod project_outline;
 pub mod research;
 pub mod tools;
 
@@ -10,6 +11,7 @@ pub use build::*;
 pub use dependency_scan::*;
 pub use lsp::*;
 pub use project_completion::*;
+pub use project_outline::*;
 pub use research::*;
 pub use tools::*;
 

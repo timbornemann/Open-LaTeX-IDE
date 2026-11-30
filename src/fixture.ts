@@ -1,5 +1,5 @@
 /* Development-only browser fixture. Never used by a packaged Tauri build. */
-import type { MainDocumentResolution, ProjectConfig, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
+import type { CompletionBufferSnapshot, MainDocumentResolution, ProjectConfig, ProjectOutlineNode, ProjectOutlineResult, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
 import { graphite, type Theme } from "./theme";
 import { usesAutomaticPdfEngine } from "./pdfEngine";
 import { containsEntry, parentDirectory } from "./explorerPaths";
@@ -52,7 +52,10 @@ We compare two expressions:
   E = mc^2, \qquad \alpha + \beta = \gamma.
 \]
 German text: Überprüfung, Größe, Straße.
+\subsection{Evaluation protocol}
+\input{sections/notes}
 `,
+  "sections/notes.tex": "Record the hardware differences for subsequent runs.\n",
   "references.bib":
     "@book{knuth1984,\n  author = {Donald Knuth},\n  title = {The TeXbook},\n  year = {1984}\n}\n",
 };
@@ -160,6 +163,41 @@ const fail = (code: string, detail: string): never => {
   throw { code, localizationKey: "operationFailed", detail, retryable: false };
 };
 
+function demoOutline(mainPath: string, buffers: CompletionBufferSnapshot[], excludedPaths: string[], partial: boolean): ProjectOutlineResult {
+  const nodes: ProjectOutlineNode[] = [];
+  const headings: { level: number; node: ProjectOutlineNode }[] = [];
+  const visited = new Set<string>();
+  const add = (node: ProjectOutlineNode) => (headings.at(-1)?.node.children ?? nodes).push(node);
+  const heading = /^\s*\\(section|subsection)\*?\{([^}]+)\}/;
+  const input = /^\s*\\input\{([^}]+)\}/;
+  const visit = (path: string) => {
+    const text = buffers.find((buffer) => buffer.path === path)?.text ?? files[path];
+    if (text === undefined || excludedPaths.includes(path) || visited.has(path) || visited.size >= 128) {
+      partial = true;
+      return;
+    }
+    visited.add(path);
+    const lines = text.split(/\r?\n/);
+    if (path !== mainPath && !lines.some((line) => heading.test(line)))
+      add({ name: path.split('/').at(-1)!, path, line: 1, column: 1, children: [], kind: "file" });
+    for (const [index, line] of lines.entries()) {
+      const section = heading.exec(line);
+      if (section) {
+        const level = section[1] === "section" ? 0 : 1;
+        while (headings.length && headings[headings.length - 1].level >= level) headings.pop();
+        const node: ProjectOutlineNode = { name: section[2], path, line: index + 1, column: line.indexOf("\\") + 1, children: [], kind: "heading" };
+        add(node);
+        headings.push({ level, node });
+        continue;
+      }
+      const included = input.exec(line)?.[1];
+      if (included) visit(included.endsWith(".tex") ? included : `${included}.tex`);
+    }
+  };
+  visit(mainPath);
+  return { nodes, partial };
+}
+
 export async function fixtureCall<T>(
   name: string,
   request?: Record<string, unknown>,
@@ -179,6 +217,9 @@ export async function fixtureCall<T>(
       break;
     case "list_themes":
       result = { themes: [fixtureTheme], selectedTheme: settings.selectedTheme, fallback: false };
+      break;
+    case "project_outline":
+      result = demoOutline(String(r.mainPath), (r.buffers ?? []) as CompletionBufferSnapshot[], (r.excludedPaths ?? []) as string[], Boolean(r.partial));
       break;
     case "project_completion_symbols": {
       const buffers = r.buffers as { path: string; version: number; text: string }[];

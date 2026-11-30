@@ -40,6 +40,8 @@ In the default live mode, build the visible empty PDF when a main document is av
 
 **Deliver:** Bundled TexLab and LTeX+ supervision, project-aware completion and navigation, references/citations/outline, merged diagnostics, snippets, math symbol search and formula preview, German/English local spelling and grammar, personal dictionary, and latexindent integration.
 
+The sidebar outline follows the effective main document and its included files in source order. Test that the tree works before any file is opened, picks up saved and unsaved chapter changes, and opens an included source without changing the project's build or saving it.
+
 Current completion merges version-guarded TexLab suggestions with built-ins and a bounded index of static project declarations, including unsaved imported buffers. That index also supplies original source excerpts and jump targets for custom-command previews. Complex TeX expansion remains outside this index.
 
 **Exit gate:** Included files and large bibliographies produce useful completion without blocking typing. Grammar starts lazily, remains offline, and survives server restart. Formatting is manual by default; format-on-save requires an explicit setting. The editor/build continue when either language server is unavailable.

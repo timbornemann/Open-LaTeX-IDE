@@ -604,6 +604,7 @@ export function Tabs<Id extends string>({
 }
 export function TreeRow({
   label,
+  description,
   depth,
   selected,
   expanded,
@@ -617,6 +618,7 @@ export function TreeRow({
   onExpand,
 }: {
   label: string;
+  description?: string;
   depth: number;
   selected: boolean;
   expanded?: boolean;
@@ -653,6 +655,7 @@ export function TreeRow({
         className="tree-label"
         role="treeitem"
         aria-level={depth + 1}
+        aria-description={description}
         aria-selected={selected}
         aria-expanded={directory ? !!expanded : undefined}
         aria-busy={busy || undefined}
@@ -674,7 +677,7 @@ export function TreeRow({
             onExpand?.();
           }
         }}
-        title={label}
+        title={description ? `${label}\n${description}` : label}
       >
         {icon ? (
           <>

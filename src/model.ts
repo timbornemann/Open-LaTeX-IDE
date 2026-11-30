@@ -12,9 +12,11 @@ import {
   type BuildEvent,
   type BuildReason,
   type BuildTarget,
+  type CompletionBufferSnapshot,
   type Diagnostic,
   type DocumentData,
   type ProjectCompletionSnapshot,
+  type ProjectOutlineSnapshot,
   type ReviewedChange,
   type TreeEntry,
   type UserSettings,
@@ -38,6 +40,42 @@ export type OpenDocument = DocumentData & {
   conflict?: { diskContent: string; diskRevision: string };
   recovered?: boolean;
 };
+
+type OpenSource = [string, OpenDocument];
+
+function boundedSourceBuffers(entries: OpenSource[], preferredPath: string, versionFor: (path: string, document: OpenDocument) => number) {
+  const buffers: CompletionBufferSnapshot[] = [];
+  const excludedPaths: string[] = [];
+  const encoder = new TextEncoder();
+  let total = 0;
+  const ordered = [...entries].sort(([a], [b]) => Number(b === preferredPath) - Number(a === preferredPath) || a.localeCompare(b));
+  for (const [path, document] of ordered) {
+    const version = versionFor(path, document);
+    if (!version || document.content.length > 1024 * 1024 || total >= 8 * 1024 * 1024 || buffers.length >= 128) {
+      excludedPaths.push(path);
+      continue;
+    }
+    const bytes = encoder.encode(document.content).length;
+    if (bytes > 1024 * 1024 || total + bytes > 8 * 1024 * 1024) {
+      excludedPaths.push(path);
+      continue;
+    }
+    total += bytes;
+    buffers.push({ path, version, text: document.content });
+  }
+  return { buffers, excludedPaths };
+}
+
+function dirtyOutlineBuffers(documents: Record<string, OpenDocument>) {
+  return Object.entries(documents).filter(([, document]) => document.dirty);
+}
+
+function outlineScope(workspaceId: string, mainPath: string, session: number, graph: number, entries: OpenSource[]) {
+  return JSON.stringify([workspaceId, mainPath, session, graph,
+    entries.map(([path, document]) => [path, document.editVersion]),
+  ]);
+}
+
 export type Review = {
   title: string;
   changes: ReviewedChange[];
@@ -310,31 +348,28 @@ export function useWorkspace(
       entries.map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion])]);
     const versions = entries.map(([name]) => ({ path: name, version: lspVersions.current[name] }));
     const documentVersions = versions.length <= 128 && versions.every((item) => item.version > 0) ? versions : null;
-    const buffers: ProjectCompletionSnapshot["buffers"] = [];
-    const excludedPaths: string[] = [];
-    let partial = false;
-    if (includeBuffers) {
-      let total = 0;
-      const encoder = new TextEncoder();
-      for (const [name, doc] of entries.sort(([a], [b]) => a === path ? -1 : b === path ? 1 : a.localeCompare(b))) {
-        const version = lspVersions.current[name];
-        if (!version || doc.content.length > 1024 * 1024 || total >= 8 * 1024 * 1024 || buffers.length >= 128) {
-          partial = true;
-          excludedPaths.push(name);
-          continue;
-        }
-        const bytes = encoder.encode(doc.content).length;
-        if (!version || bytes > 1024 * 1024 || total + bytes > 8 * 1024 * 1024 || buffers.length >= 128) {
-          partial = true;
-          excludedPaths.push(name);
-          continue;
-        }
-        total += bytes;
-        buffers.push({ path: name, version, text: doc.content });
-      }
-    }
-    return { workspaceId: w.workspaceId, activePath: path, activeVersion, buffers, excludedPaths, documentVersions, partial, scope };
+    const { buffers, excludedPaths } = includeBuffers
+      ? boundedSourceBuffers(entries, path, (name) => lspVersions.current[name])
+      : { buffers: [], excludedPaths: [] };
+    return { workspaceId: w.workspaceId, activePath: path, activeVersion, buffers, excludedPaths, documentVersions, partial: excludedPaths.length > 0, scope };
   }, []);
+  const projectOutlineSnapshot = useCallback((includeBuffers = true): ProjectOutlineSnapshot | null => {
+    const w = workspaceRef.current;
+    const mainPath = effectiveMainDocument(w);
+    if (!w || !mainPath) return null;
+    const entries = dirtyOutlineBuffers(documentsRef.current);
+    const scope = outlineScope(w.workspaceId, mainPath, sessionEpoch.current, completionGraphGeneration.current, entries);
+    if (!includeBuffers) return { workspaceId: w.workspaceId, mainPath, buffers: [], excludedPaths: [], partial: false, scope };
+    const { buffers, excludedPaths } = boundedSourceBuffers(entries, mainPath, (_path, doc) => doc.editVersion + 1);
+    if (excludedPaths.length > 512) {
+      return { workspaceId: w.workspaceId, mainPath, buffers: [], excludedPaths: [mainPath], partial: true, scope };
+    }
+    return { workspaceId: w.workspaceId, mainPath, buffers, excludedPaths, partial: false, scope };
+  }, []);
+  const projectOutlineMain = effectiveMainDocument(workspace);
+  const projectOutlineKey = workspace && projectOutlineMain
+    ? outlineScope(workspace.workspaceId, projectOutlineMain, sessionEpoch.current, completionGraphEpoch, dirtyOutlineBuffers(documents))
+    : "";
   // Active edits are handled by CodeMirror; changes elsewhere invalidate an open list.
   const completionContextKey = (path: string) => JSON.stringify([
     workspace?.workspaceId, sessionEpoch.current, completionGraphEpoch,
@@ -2604,6 +2639,8 @@ export function useWorkspace(
     lspVersion: (path: string) => lspVersions.current[path],
     completionSnapshot,
     completionContextKey,
+    projectOutlineSnapshot,
+    projectOutlineKey,
     builds,
     logs,
     artifacts,

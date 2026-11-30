@@ -1,13 +1,18 @@
 import { useRef, useState } from 'react';
+import { FileText, Image, Table2 } from 'lucide-react';
+import type { ProjectOutlineNode } from './bridge';
 import { t, type Language } from './i18n';
 import type { OutlineSymbol } from './lspActions';
 import { TreeRow } from './ui';
 
-type Row = { id: string; node: OutlineSymbol; depth: number };
+type Node = OutlineSymbol & { kind?: ProjectOutlineNode['kind']; children: Node[] };
+type Row = { id: string; node: Node; depth: number };
+const icons = { heading: null, file: FileText, figure: Image, table: Table2 };
 
-export function OutlineTree({ nodes, language, onNavigate }: {
-  nodes: OutlineSymbol[];
+export function OutlineTree({ nodes, language, onNavigate, showSource = false }: {
+  nodes: Node[];
   language: Language;
+  showSource?: boolean;
   onNavigate: (path: string, line: number, column: number, title: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -15,12 +20,16 @@ export function OutlineTree({ nodes, language, onNavigate }: {
   const [focused, setFocused] = useState('');
   const [selected, setSelected] = useState('');
   const rows: Row[] = [];
-  const add = (items: OutlineSymbol[], depth: number, parent: string) => {
-    items.forEach((node, index) => {
-      const id = `${parent}/${index}`;
+  const add = (items: Node[], depth: number, parent: string) => {
+    const occurrences = new Map<string, number>();
+    for (const node of items) {
+      const position = JSON.stringify([node.path, node.line, node.column]);
+      const occurrence = occurrences.get(position) ?? 0;
+      occurrences.set(position, occurrence + 1);
+      const id = `${parent}/${position}:${occurrence}`;
       rows.push({ id, node, depth });
       if (!collapsed.has(id)) add(node.children, depth + 1, id);
-    });
+    }
   };
   add(nodes, 0, '');
   const focusedIndex = Math.max(0, rows.findIndex((row) => row.id === focused));
@@ -49,16 +58,21 @@ export function OutlineTree({ nodes, language, onNavigate }: {
       event.preventDefault();
       focus(next);
     }}>
-    {rows.map((row, index) => <div key={row.id} data-outline-index={index}>
-      <TreeRow label={row.node.name} depth={row.depth} selected={selected === row.id}
-        directory={row.node.children.length > 0} expanded={!collapsed.has(row.id)} focused={index === focusedIndex}
-        onFocus={() => setFocused(row.id)}
-        onClick={() => { setSelected(row.id); onNavigate(row.node.path, row.node.line, row.node.column, row.node.name); }}
-        onExpand={() => setCollapsed((before) => {
-          const next = new Set(before);
-          if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
-          return next;
-        })}/>
-    </div>)}
+    {rows.map(({ id, node, depth }, index) => {
+      const Icon = node.kind && icons[node.kind];
+      return <div key={id} data-outline-index={index}>
+        <TreeRow label={node.name} depth={depth} selected={selected === id}
+          description={showSource ? `${node.path}:${node.line}` : undefined}
+          icon={Icon ? <Icon size={14} /> : undefined}
+          directory={node.children.length > 0} expanded={!collapsed.has(id)} focused={index === focusedIndex}
+          onFocus={() => setFocused(id)}
+          onClick={() => { setSelected(id); onNavigate(node.path, node.line, node.column, node.name); }}
+          onExpand={() => setCollapsed((before) => {
+            const next = new Set(before);
+            if (next.has(id)) next.delete(id); else next.add(id);
+            return next;
+          })}/>
+      </div>;
+    })}
   </div>;
 }

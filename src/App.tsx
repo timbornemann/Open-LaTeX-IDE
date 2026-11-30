@@ -36,7 +36,7 @@ import {
   type PreparedWorkspaceOpen,
   type ZoteroPreviewResult,
 } from "./bridge";
-import { t, type Key, type Language } from "./i18n";
+import { t, type Key } from "./i18n";
 import { graphite, validateTheme, applyTheme, type Theme } from "./theme";
 import { useWorkspace } from "./model";
 import {
@@ -81,9 +81,9 @@ import {
 import { defaultKeybindings, matchesShortcut } from "./keybindings";
 import { replaceSearchMatches } from "./searchReplace";
 import { installWithFinalFlush } from "./updateFlow";
-import { LspTools } from "./LspTools";
-import { OutlineTree } from "./OutlineTree";
-import type { LspRange, OutlineSymbol } from "./lspActions";
+import { LspTools, type LspToolsProps } from "./LspTools";
+import { ProjectOutline } from "./ProjectOutline";
+import type { LspRange } from "./lspActions";
 import { OutlineNavigation, type PdfJump } from "./outlineNavigation";
 import { displayAppError, displayErrorCode } from "./errorMessages";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
@@ -1623,8 +1623,8 @@ export function App() {
   if (!outlineNavigation.current) {
     outlineNavigation.current = new OutlineNavigation({
       scope: () => {
-        const workspace = modelRef.current.workspace;
-        return workspace ? { workspaceId: workspace.workspaceId, session: startupSequence.current, artifactId: modelRef.current.artifacts.pdf?.artifactId } : null;
+        const workspace = modelRef.current.getWorkspace();
+        return workspace ? { workspaceId: workspace.workspaceId, session: startupSequence.current, mainPath: effectiveMainDocument(workspace), artifactId: modelRef.current.artifacts.pdf?.artifactId } : null;
       },
       openSource: async (path, isCurrent) => (await openSource(path, isCurrent)) ? activeGroupRef.current : null,
       showSource: (location, groupId, id) => {
@@ -2491,16 +2491,19 @@ export function App() {
                         </div>
                       </div>
                     )}
-                    {sidebar === "outline" &&
-                      (fixtureEnabled ? (
-                        <Outline
-                          content={activeDocument?.content ?? ""}
+                    {sidebar === "outline" && (
+                      <>
+                        <ProjectOutline
                           language={language}
-                          path={model.active ?? ""}
+                          workspaceId={w.workspaceId}
+                          mainPath={mainDocument}
+                          refreshKey={model.projectOutlineKey}
+                          snapshot={model.projectOutlineSnapshot}
+                          onSelectMainDocument={() => openMainDocumentPicker()}
                           onNavigate={(path, line, column, title) => void outlineNavigation.current?.navigate({ path, line, column, title })}
                         />
-                      ) : model.active ? (
-                        <LspTools
+                        {model.active && <OutlineDocumentTools
+                          key={w.workspaceId}
                           workspaceId={w.workspaceId}
                           path={model.active}
                           language={language}
@@ -2509,24 +2512,19 @@ export function App() {
                           lspVersion={model.lspVersion(model.active)}
                           content={activeDocument?.content ?? ""}
                           documentDirty={Boolean(activeDocument?.dirty)}
-                          onNavigate={(path, line, column) =>
-                            void definition(path, line, column)
-                          }
+                          onNavigate={(path, line, column) => void definition(path, line, column)}
                           onOutlineNavigate={(path, line, column, title) =>
                             void outlineNavigation.current?.navigate({ path, line, column, title })
                           }
-                          onReview={(changes, title) =>
-                            model.setReview({
-                              title,
-                              changes,
-                              apply: () => model.applyReview(changes),
-                            })
-                          }
+                          onReview={(changes, title) => model.setReview({
+                            title,
+                            changes,
+                            apply: () => model.applyReview(changes),
+                          })}
                           onError={report}
-                        />
-                      ) : (
-                        <p>{t(language, "selectFile")}</p>
-                      ))}
+                        />}
+                      </>
+                    )}
                   </aside>
                   {!sidebarCollapsed && (
                     <Splitter
@@ -3397,35 +3395,12 @@ export function App() {
   );
 }
 
-function Outline({
-  content,
-  language,
-  path,
-  onNavigate,
-}: {
-  content: string;
-  language: Language;
-  path: string;
-  onNavigate: (path: string, line: number, column: number, title: string) => void;
-}) {
-  const levels = ["part", "chapter", "section", "subsection", "subsubsection"];
-  const headings: OutlineSymbol[] = [];
-  const parents: { level: number; node: OutlineSymbol }[] = [];
-  for (const match of content.matchAll(/\\(part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}/g)) {
-    const level = levels.indexOf(match[1]);
-    const lines = content.slice(0, match.index).split("\n");
-    const node: OutlineSymbol = { name: match[2], path, line: lines.length, column: lines[lines.length - 1].length + 1, children: [] };
-    while (parents.length && parents[parents.length - 1].level >= level) parents.pop();
-    (parents.at(-1)?.node.children ?? headings).push(node);
-    parents.push({ level, node });
-  }
+function OutlineDocumentTools(props: LspToolsProps) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="outline">
-      {headings.length ? (
-        <OutlineTree nodes={headings} language={language} onNavigate={onNavigate} />
-      ) : (
-        <p>{t(language, "noOutline")}</p>
-      )}
-    </div>
+    <details className="outline-document-tools" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{t(props.language, "outlineDocumentTools")}</summary>
+      {open && <LspTools {...props} />}
+    </details>
   );
 }

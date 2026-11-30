@@ -62,8 +62,8 @@ describe('outline navigation', () => {
     expect(deps.showPdf.mock.calls[0][0]).toEqual([{ page: 7, x: 2, y: 3 }]);
   });
 
-  it('discards a mapping after a workspace, session, artifact, or active-source change', async () => {
-    for (const change of ['workspace', 'session', 'artifact', 'source'] as const) {
+  it('discards a mapping after a workspace, session, main document, artifact, or active-source change', async () => {
+    for (const change of ['workspace', 'session', 'main', 'artifact', 'source'] as const) {
       const { navigator, deps, setScope, setSourceActive } = setup();
       let finish!: (points: PdfPoint[]) => void;
       deps.forward.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
@@ -71,6 +71,7 @@ describe('outline navigation', () => {
       await vi.waitFor(() => expect(finish).toBeDefined());
       if (change === 'workspace') setScope({ workspaceId: 'other', session: 1, artifactId: 'pdf-1' });
       if (change === 'session') setScope({ workspaceId: 'one', session: 2, artifactId: 'pdf-1' });
+      if (change === 'main') setScope({ workspaceId: 'one', session: 1, mainPath: 'another.tex', artifactId: 'pdf-1' });
       if (change === 'artifact') setScope({ workspaceId: 'one', session: 1, artifactId: 'pdf-2' });
       if (change === 'source') setSourceActive(false);
       finish([{ page: 2, x: 1, y: 1 }]);

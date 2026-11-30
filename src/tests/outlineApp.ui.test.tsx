@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as bridge from '../bridge';
-import type { Artifact, UserSettings, Workspace } from '../bridge';
+import type { Artifact, ProjectOutlineNode, UserSettings, Workspace } from '../bridge';
 
 vi.mock('../fixture', async (importOriginal) => ({ ...(await importOriginal<typeof import('../fixture')>()), fixtureEnabled: false }));
 vi.mock('../Editor', () => ({
@@ -28,7 +28,10 @@ const workspace: Workspace = {
   workspaceId: 'fixture-ws', rootName: 'Fixture', rootPath: 'fixture', workspaceRevision: 1, candidates: ['main.tex'],
   projectConfig: { schemaVersion: 1, mainDocument: 'main.tex', bibliographyFile: null, documentLanguage: 'auto', pdfProfile: { kind: 'latexmk', engine: 'pdflatex' }, htmlProfile: { kind: 'make4ht' }, customProfiles: [], outputDirectory: null },
 };
-const source = '\\documentclass{article}\n\\section{First}\nText\n\\section{Second}\nMore\n';
+const source = '\\documentclass{article}\n\\section{First}\nText\n\\section{Second}\n\\input{chapters/part}\nMore\n';
+const chapter = '% Included from main.tex\n\nText\n  \\subsection{Nested heading}\nMore\n';
+const heading = (name: string, line: number, path = 'main.tex', column = 1, children: ProjectOutlineNode[] = []): ProjectOutlineNode =>
+  ({ name, line, path, column, children, kind: 'heading' });
 const pdf = (id: string): Artifact => ({ artifactId: id, buildId: id, target: 'pdf', mimeType: 'application/pdf', dataBase64: 'AA==', stale: false, workspaceRevision: 1 });
 let settings: UserSettings;
 let artifact: Artifact;
@@ -57,7 +60,9 @@ beforeEach(() => {
   vi.spyOn(bridge.api, 'listThemes').mockResolvedValue({ themes: [], selectedTheme: null, fallback: false });
   vi.spyOn(bridge.api, 'listTree').mockResolvedValue({ entries: [], nextCursor: null, workspaceRevision: 1 });
   vi.spyOn(bridge.api, 'listRecovery').mockResolvedValue({ buffers: [] });
-  vi.spyOn(bridge.api, 'readDocument').mockResolvedValue({ path: 'main.tex', content: source, revision: 'r1', workspaceRevision: 1 });
+  vi.spyOn(bridge.api, 'readDocument').mockImplementation(async (_workspace, path) => ({
+    path, content: path === 'chapters/part.tex' ? chapter : source, revision: 'r1', workspaceRevision: 1,
+  }));
   vi.spyOn(bridge.api, 'lspOpenDocument').mockResolvedValue({ opened: true });
   vi.spyOn(bridge.api, 'lspChangeDocument').mockResolvedValue({ changed: true });
   vi.spyOn(bridge.api, 'storeRecovery').mockResolvedValue({ saved: true });
@@ -66,10 +71,11 @@ beforeEach(() => {
   vi.spyOn(bridge.api, 'getArtifact').mockImplementation(async (_workspace, target) => target === 'pdf' ? artifact : null);
   vi.spyOn(bridge.api, 'synctexForward').mockResolvedValue({ page: 3, x: 20, y: 40 });
   vi.spyOn(bridge.api, 'synctexForwardCandidates').mockResolvedValue({ candidates: [{ page: 3, x: 20, y: 40 }] });
-  vi.spyOn(bridge, 'requestLsp').mockImplementation(async (_workspace, _server, method) => method === 'textDocument/documentSymbol' ? [
-    { name: 'First', kind: 2, range: { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } } },
-    { name: 'Second', kind: 2, range: { start: { line: 3, character: 0 }, end: { line: 3, character: 1 } } },
-  ] as never : [] as never);
+  vi.spyOn(bridge.api, 'projectOutline').mockResolvedValue({
+    nodes: [heading('First', 2), heading('Second', 4, 'main.tex', 1, [heading('Nested heading', 4, 'chapters/part.tex', 3)])],
+    partial: false,
+  });
+  vi.spyOn(bridge, 'requestLsp').mockResolvedValue([]);
   vi.spyOn(bridge.api, 'saveDocument');
   vi.spyOn(bridge.api, 'startBuild');
 });
@@ -88,6 +94,50 @@ async function loadPdfAndReturnToHtml() {
 }
 
 describe('outline source and PDF navigation', () => {
+  it('starts from the detected main document even when no source tab is open', async () => {
+    vi.mocked(bridge.api.currentWorkspace).mockResolvedValue({
+      ...workspace,
+      projectConfig: { ...workspace.projectConfig, mainDocument: null },
+      mainDocumentResolution: { path: 'main.tex', source: 'detected' },
+    });
+    settings.workspaceSessions[workspace.workspaceId] = {
+      tabs: [], active: null, splitTabs: [], splitActive: null,
+      groups: [
+        { id: 'empty-source', tabs: [], active: null },
+        { id: 'preview', tabs: [{ kind: 'pdf' }], active: 'pdf' },
+      ], activeGroup: 'preview', groupSizes: [55, 45],
+    };
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Outline' }));
+
+    expect(await screen.findByRole('treeitem', { name: 'Nested heading' })).toHaveAttribute('aria-level', '2');
+    expect(screen.queryByTestId('source-editor')).toBeNull();
+    expect(bridge.api.projectOutline).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: workspace.workspaceId, mainPath: 'main.tex', buffers: [] }));
+    expect(bridge.api.readDocument).not.toHaveBeenCalled();
+  });
+
+  it('opens and highlights an included source beside its PDF while keeping the main outline visible', async () => {
+    await openOutline();
+    await loadPdfAndReturnToHtml();
+    const parent = screen.getByRole('treeitem', { name: 'Second' });
+    const entry = screen.getByRole('treeitem', { name: 'Nested heading' });
+    expect(entry).toHaveAttribute('aria-level', '2');
+    fireEvent.click(entry);
+
+    const editor = await screen.findByTestId('source-editor');
+    await waitFor(() => expect(editor).toHaveAttribute('data-path', 'chapters/part.tex'));
+    expect(editor).toHaveAttribute('data-line', '4');
+    expect(editor).toHaveAttribute('data-column', '3');
+    expect(editor.closest('.workspace-group')).toHaveClass('focused-group');
+    await waitFor(() => expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-page', '3'));
+    expect(screen.getByTestId('pdf-preview')).toHaveAttribute('data-title', 'Nested heading');
+    expect(bridge.api.synctexForwardCandidates).toHaveBeenCalledWith('fixture-ws', 'chapters/part.tex', 4, 3, 'pdf-1');
+    expect(screen.getByRole('treeitem', { name: 'Second' })).toBe(parent);
+    expect(screen.getByRole('treeitem', { name: 'Nested heading' })).toBe(entry);
+    expect(bridge.api.saveDocument).not.toHaveBeenCalled();
+    expect(bridge.api.startBuild).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('reveals the destination beside the clicked PDF when a source pane exists: %s', async (sourcePane) => {
     settings.workspaceSessions[workspace.workspaceId] = {
       tabs: [], active: null, splitTabs: [], splitActive: null,

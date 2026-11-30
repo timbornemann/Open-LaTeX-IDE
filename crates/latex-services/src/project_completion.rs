@@ -11,10 +11,10 @@ use std::{
     sync::Arc,
 };
 
-const MAX_FILES: usize = 128;
-const MAX_FILE_BYTES: usize = 1024 * 1024;
-const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
-const MAX_DEPTH: usize = 16;
+pub(super) const MAX_FILES: usize = 128;
+pub(super) const MAX_FILE_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_DEPTH: usize = 16;
 const MAX_SYMBOLS: usize = 2000;
 const MAX_EDGES: usize = 512;
 const MAX_GROUP: usize = 16 * 1024;
@@ -65,12 +65,12 @@ pub struct ProjectIndexQuery<'a> {
 }
 
 #[derive(Debug, Clone)]
-struct Declaration {
+pub(super) struct Declaration {
     name: String,
     environment: bool,
     args: Option<Vec<bool>>,
     name_offset: usize,
-    source_range: Range<usize>,
+    pub(super) source_range: Range<usize>,
 }
 #[derive(Debug, Clone)]
 struct Edge {
@@ -424,7 +424,7 @@ fn invalid_path(path: &str) -> ServiceError {
     ServiceError::new("PATH_OUTSIDE_WORKSPACE", path)
 }
 
-fn clean_path(base: &Path, value: &str) -> Option<PathBuf> {
+pub(super) fn clean_path(base: &Path, value: &str) -> Option<PathBuf> {
     if value.is_empty() || value.contains(['\0', '\\', ':']) {
         return None;
     }
@@ -448,7 +448,7 @@ fn clean_path(base: &Path, value: &str) -> Option<PathBuf> {
     (!result.as_os_str().is_empty()).then_some(result)
 }
 
-fn validate_contained(root: &Path, relative: &Path) -> Result<(), ServiceError> {
+pub(super) fn validate_contained(root: &Path, relative: &Path) -> Result<(), ServiceError> {
     let full = root.join(relative);
     let mut existing = full.as_path();
     while !existing.exists() {
@@ -463,13 +463,13 @@ fn validate_contained(root: &Path, relative: &Path) -> Result<(), ServiceError> 
     Ok(())
 }
 
-fn whitespace(bytes: &[u8], mut at: usize) -> usize {
+pub(super) fn whitespace(bytes: &[u8], mut at: usize) -> usize {
     while at < bytes.len() && bytes[at].is_ascii_whitespace() {
         at += 1;
     }
     at
 }
-fn group(text: &str, start: usize, open: u8, close: u8) -> Option<(&str, usize)> {
+pub(super) fn group(text: &str, start: usize, open: u8, close: u8) -> Option<(&str, usize)> {
     let bytes = text.as_bytes();
     if bytes.get(start) != Some(&open) {
         return None;
@@ -501,7 +501,7 @@ fn group(text: &str, start: usize, open: u8, close: u8) -> Option<(&str, usize)>
     }
     None
 }
-fn command(text: &str, start: usize) -> Option<(&str, usize)> {
+pub(super) fn command(text: &str, start: usize) -> Option<(&str, usize)> {
     let bytes = text.as_bytes();
     if bytes.get(start) != Some(&b'\\') {
         return None;
@@ -628,6 +628,76 @@ fn def_args(text: &str, start: usize) -> (Option<Vec<bool>>, usize) {
     (simple.then(|| vec![true; (expected - 1) as usize]), at)
 }
 
+pub(super) fn parse_declaration(
+    text: &str,
+    start: usize,
+    name: &str,
+    end: usize,
+) -> Result<Option<Declaration>, ()> {
+    let bytes = text.as_bytes();
+    let ordinary = matches!(
+        name,
+        "newcommand"
+            | "renewcommand"
+            | "providecommand"
+            | "DeclareRobustCommand"
+            | "DeclareMathOperator"
+            | "newenvironment"
+            | "renewenvironment"
+    );
+    let xparse = matches!(
+        name,
+        "NewDocumentCommand"
+            | "NewExpandableDocumentCommand"
+            | "DeclareExpandableDocumentCommand"
+            | "RenewDocumentCommand"
+            | "ProvideDocumentCommand"
+            | "DeclareDocumentCommand"
+            | "NewDocumentEnvironment"
+            | "RenewDocumentEnvironment"
+            | "ProvideDocumentEnvironment"
+            | "DeclareDocumentEnvironment"
+    );
+    let definition = matches!(name, "def" | "gdef" | "edef" | "xdef");
+    if !ordinary && !xparse && !definition {
+        return Ok(None);
+    }
+    let environment = name.contains("Environment") || name.ends_with("environment");
+    let mut next = whitespace(bytes, end);
+    if bytes.get(next) == Some(&b'*') {
+        next = whitespace(bytes, next + 1);
+    }
+    let (declared, name_offset, after_name) = declaration_name(text, next, environment).ok_or(())?;
+    let (args, body_at) = if definition {
+        def_args(text, after_name)
+    } else if xparse {
+        let spec_at = whitespace(bytes, after_name);
+        match group(text, spec_at, b'{', b'}') {
+            Some((spec, end)) => (xparse_args(spec), whitespace(bytes, end)),
+            None => (None, spec_at),
+        }
+    } else if name == "DeclareMathOperator" {
+        (Some(vec![]), whitespace(bytes, after_name))
+    } else {
+        ordinary_args(text, after_name)
+    };
+    let (_, body_end) = group(text, whitespace(bytes, body_at), b'{', b'}').ok_or(())?;
+    let final_end = if environment {
+        group(text, whitespace(bytes, body_end), b'{', b'}')
+            .ok_or(())?
+            .1
+    } else {
+        body_end
+    };
+    Ok(Some(Declaration {
+        name: declared,
+        environment,
+        args,
+        name_offset,
+        source_range: start..final_end,
+    }))
+}
+
 fn parse_source(source: &str) -> Parsed {
     // Keep byte offsets aligned for definition previews, including skipped Unicode text.
     let text = mask_literal_examples_and_comments(source);
@@ -645,80 +715,21 @@ fn parse_source(source: &str) -> Parsed {
             continue;
         };
         at = end;
-        let ordinary = matches!(
-            name,
-            "newcommand"
-                | "renewcommand"
-                | "providecommand"
-                | "DeclareRobustCommand"
-                | "DeclareMathOperator"
-                | "newenvironment"
-                | "renewenvironment"
-        );
-        let xparse = matches!(
-            name,
-            "NewDocumentCommand"
-                | "NewExpandableDocumentCommand"
-                | "DeclareExpandableDocumentCommand"
-                | "RenewDocumentCommand"
-                | "ProvideDocumentCommand"
-                | "DeclareDocumentCommand"
-                | "NewDocumentEnvironment"
-                | "RenewDocumentEnvironment"
-                | "ProvideDocumentEnvironment"
-                | "DeclareDocumentEnvironment"
-        );
-        let definition = matches!(name, "def" | "gdef" | "edef" | "xdef");
-        if ordinary || xparse || definition {
-            let environment = name.contains("Environment") || name.ends_with("environment");
-            let mut next = whitespace(bytes, at);
-            if bytes.get(next) == Some(&b'*') {
-                next = whitespace(bytes, next + 1);
-            }
-            let Some((declared, name_offset, after_name)) =
-                declaration_name(&text, next, environment)
-            else {
-                result.partial = true;
-                continue;
-            };
-            let (args, body_at) = if definition {
-                def_args(&text, after_name)
-            } else if xparse {
-                let spec_at = whitespace(bytes, after_name);
-                match group(&text, spec_at, b'{', b'}') {
-                    Some((spec, end)) => (xparse_args(spec), whitespace(bytes, end)),
-                    None => (None, spec_at),
-                }
-            } else if name == "DeclareMathOperator" {
-                (Some(vec![]), whitespace(bytes, after_name))
-            } else {
-                ordinary_args(&text, after_name)
-            };
-            let Some((_, body_end)) = group(&text, whitespace(bytes, body_at), b'{', b'}') else {
-                result.partial = true;
-                continue;
-            };
-            let mut final_end = body_end;
-            if environment {
-                let Some((_, end)) = group(&text, whitespace(bytes, body_end), b'{', b'}') else {
+        match parse_declaration(&text, start, name, end) {
+            Ok(Some(declaration)) => {
+                at = declaration.source_range.end;
+                result.declarations.push(declaration);
+                if result.declarations.len() >= MAX_SYMBOLS {
                     result.partial = true;
-                    continue;
-                };
-                final_end = end;
+                    break;
+                }
+                continue;
             }
-            result.declarations.push(Declaration {
-                name: declared,
-                environment,
-                args,
-                name_offset,
-                source_range: start..final_end,
-            });
-            if result.declarations.len() >= MAX_SYMBOLS {
+            Err(()) => {
                 result.partial = true;
-                break;
+                continue;
             }
-            at = final_end;
-            continue;
+            Ok(None) => {}
         }
         let package = matches!(
             name,

@@ -960,6 +960,11 @@ const workflowEn = {
   outlineEmptyBib: "No bibliography entries found in this file.",
   outlineFailed: "The outline could not be loaded. Try again.",
   outlineTruncated: "Only the first part of the outline is shown.",
+  outlineDocumentTools: "Document tools",
+  projectOutline: "Project outline",
+  projectOutlineNeedsMain: "Choose the main document to see the project outline.",
+  projectOutlineEmpty: "No headings or included source files found.",
+  projectOutlinePartial: "Some parts of the project could not be included in the outline.",
 } as const;
 const workflowDe: Record<keyof typeof workflowEn, string> = {
   saveBeforeCitation:
@@ -1168,6 +1173,11 @@ const workflowDe: Record<keyof typeof workflowEn, string> = {
   outlineEmptyBib: "Keine Literaturverzeichniseinträge in dieser Datei gefunden.",
   outlineFailed: "Die Gliederung konnte nicht geladen werden. Versuche es erneut.",
   outlineTruncated: "Es wird nur der erste Teil der Gliederung angezeigt.",
+  outlineDocumentTools: "Dokumentwerkzeuge",
+  projectOutline: "Projektgliederung",
+  projectOutlineNeedsMain: "Wähle das Hauptdokument aus, um die Projektgliederung zu sehen.",
+  projectOutlineEmpty: "Keine Überschriften oder eingebundenen Quelldateien gefunden.",
+  projectOutlinePartial: "Einige Teile des Projekts konnten nicht in die Gliederung aufgenommen werden.",
 };
 const sessionEn = {
   fileMenu: "File",
