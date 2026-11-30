@@ -58,7 +58,7 @@ describe("editor group interactions", () => {
         jump={null}
         navigation={null}
         onSourceSelect={() => {}}
-        onSourceClose={async () => true}
+        onCloseTabs={() => {}}
         onSourceChange={() => {}}
         onSourceSave={() => {}}
         onCursor={() => {}}
@@ -85,7 +85,7 @@ describe("editor group interactions", () => {
   });
   it("focuses an existing source group, closes a duplicate tab locally, and restores a single group", async () => {
     const onSourceSelect = vi.fn();
-    const onSourceClose = vi.fn(async () => true);
+    const onCloseTabs = vi.fn<(groupId: string, keys: readonly string[]) => void>();
     function Harness() {
       const [groups, setGroups] = useState<EditorGroup[]>([
         { id: "source", tabs: [source], active: tabKey(source) },
@@ -128,7 +128,14 @@ describe("editor group interactions", () => {
             jump={null}
             navigation={null}
             onSourceSelect={onSourceSelect}
-            onSourceClose={onSourceClose}
+            onCloseTabs={(groupId, keys) => {
+              onCloseTabs(groupId, keys);
+              setGroups((current) => current.map((group) => {
+                if (group.id !== groupId) return group;
+                const tabs = group.tabs.filter((tab) => !keys.includes(tabKey(tab)));
+                return { ...group, tabs, active: group.active && keys.includes(group.active) ? tabKey(tabs[0]) : group.active };
+              }));
+            }}
             onSourceChange={() => {}}
             onSourceSave={() => {}}
             onCursor={() => {}}
@@ -158,7 +165,7 @@ describe("editor group interactions", () => {
         name: "Close main.tex",
       }),
     );
-    expect(onSourceClose).not.toHaveBeenCalled();
+    expect(onCloseTabs).toHaveBeenCalledExactlyOnceWith("preview", ["source:main.tex"]);
     expect(
       JSON.parse(getByTestId("session").textContent!).groups[0].tabs,
     ).toEqual([source]);

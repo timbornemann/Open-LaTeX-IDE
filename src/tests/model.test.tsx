@@ -744,6 +744,31 @@ describe("workspace document state", () => {
     expect(mocks.api.clearRecovery).toHaveBeenCalledWith("one", "main.tex");
   });
 
+  it("retains every buffer and restores recovery if a bulk discard cannot finish", async () => {
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    mocks.api.readDocument.mockResolvedValueOnce({
+      path: "chapter.tex", content: "chapter", revision: "chapter-1", workspaceRevision: 1,
+    });
+    await act(async () => result.current.openDocument("chapter.tex"));
+    act(() => {
+      result.current.changeDocument("main.tex", "main draft");
+      result.current.changeDocument("chapter.tex", "chapter draft");
+    });
+    mocks.api.clearRecovery.mockResolvedValueOnce({ cleared: true }).mockRejectedValueOnce(new Error("Recovery write blocked"));
+
+    await act(async () => {
+      await expect(result.current.closeDocuments(["main.tex", "chapter.tex"], true))
+        .rejects.toThrow("Recovery write blocked");
+    });
+    expect(result.current.tabs).toEqual(["main.tex", "chapter.tex"]);
+    expect(result.current.documents["main.tex"].content).toBe("main draft");
+    expect(result.current.documents["chapter.tex"].content).toBe("chapter draft");
+    expect(mocks.api.storeRecovery).toHaveBeenCalledWith("one", "main.tex", "main draft");
+    expect(mocks.api.storeRecovery).toHaveBeenCalledWith("one", "chapter.tex", "chapter draft");
+  });
+
   it("drops a read from a workspace that has been replaced", async () => {
     let resolveRead!: (value: unknown) => void;
     mocks.api.readDocument.mockImplementationOnce(

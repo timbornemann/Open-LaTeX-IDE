@@ -97,6 +97,92 @@ describe("shared interaction primitives", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("uses vertical wheel input for a scrollable strip and reveals keyboard-focused tabs", () => {
+    render(
+      <Tabs
+        items={[{ id: "a", label: "A" }, { id: "b", label: "B" }]}
+        selected="a"
+        onSelect={() => {}}
+        scrollable
+      />,
+    );
+    const strip = screen.getByRole("tablist");
+    expect(strip).toHaveClass("tabs-scrollable");
+    Object.defineProperties(strip, { clientWidth: { value: 100 }, scrollWidth: { value: 300 } });
+    expect(fireEvent.wheel(strip, { deltaY: 24 })).toBe(false);
+    expect(strip.scrollLeft).toBe(24);
+    expect(fireEvent.wheel(strip, { deltaX: 2, deltaY: 24 })).toBe(true);
+    expect(fireEvent.wheel(strip, { deltaY: 24, ctrlKey: true })).toBe(true);
+    expect(strip.scrollLeft).toBe(24);
+    const tab = screen.getByRole("tab", { name: "B" });
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 35));
+    vi.spyOn(tab.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 0, 100, 35));
+    fireEvent.focus(tab);
+    expect(strip.scrollLeft).toBe(124);
+  });
+
+  it("anchors a tab menu at the pointer or keyboard target and exposes the pin state", () => {
+    const onContext = vi.fn();
+    render(
+      <Tabs
+        items={[{ id: "a", label: "A", pinned: true, title: "docs/a.tex" }]}
+        selected="a"
+        onSelect={() => {}}
+        onContext={onContext}
+      />,
+    );
+    const tab = screen.getByRole("tab", { name: "A · Pinned" });
+    expect(tab).toHaveAttribute("title", "docs/a.tex");
+    expect(fireEvent.contextMenu(tab, { clientX: 9, clientY: 14 })).toBe(false);
+    expect(onContext).toHaveBeenLastCalledWith("a", { x: 9, y: 14, target: tab });
+    vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(new DOMRect(22, 12, 50, 28));
+    fireEvent.keyDown(tab, { key: "F10", shiftKey: true });
+    expect(onContext).toHaveBeenLastCalledWith("a", { x: 22, y: 40, target: tab });
+  });
+
+  it("restores focus after closing the focused tab or the last workspace tab", () => {
+    const a = { id: "a", label: "A" };
+    const b = { id: "b", label: "B" };
+    const props = { onSelect: () => {}, scrollable: true };
+    const { rerender } = render(<Tabs items={[a, b]} selected="a" {...props} />);
+    screen.getByRole("tab", { name: "A" }).focus();
+    rerender(<Tabs items={[b]} selected="b" {...props} />);
+    expect(screen.getByRole("tab", { name: "B" })).toHaveFocus();
+    rerender(<Tabs items={[]} selected="" {...props} />);
+    expect(screen.getByRole("tablist")).toHaveFocus();
+  });
+
+  it("marks the intended side during a tab drag and ignores unrelated drops", () => {
+    const onDrop = vi.fn();
+    const type = "application/x-open-latex-tab";
+    render(
+      <Tabs
+        items={[{ id: "a", label: "A" }, { id: "b", label: "B" }]}
+        selected="a"
+        onSelect={() => {}}
+        scrollable
+        drop={{ type, onDrop }}
+      />,
+    );
+    const strip = screen.getByRole("tablist");
+    const first = screen.getByRole("tab", { name: "A" }).parentElement!;
+    const second = screen.getByRole("tab", { name: "B" }).parentElement!;
+    vi.spyOn(first, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 35));
+    vi.spyOn(second, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 0, 100, 35));
+    function drag(kind: string, clientX: number, mime: string) {
+      const event = new MouseEvent(kind, { bubbles: true, cancelable: true, clientX });
+      Object.defineProperty(event, "dataTransfer", { value: { types: [mime] } });
+      return fireEvent(strip, event);
+    }
+    expect(drag("dragover", 125, "text/plain")).toBe(true);
+    expect(second).not.toHaveAttribute("data-drop-side");
+    expect(drag("dragover", 125, type)).toBe(false);
+    expect(second).toHaveAttribute("data-drop-side", "before");
+    expect(drag("drop", 170, type)).toBe(false);
+    expect(onDrop).toHaveBeenCalledWith(expect.anything(), { id: "b", side: "after" });
+    expect(second).not.toHaveAttribute("data-drop-side");
+  });
+
   it("updates shared accessibility labels immediately when the UI language changes", () => {
     const content = (language: "en" | "de") => (
       <UILanguage language={language}>

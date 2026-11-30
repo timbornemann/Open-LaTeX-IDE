@@ -24,7 +24,7 @@ The technical contracts are in [architecture.md](architecture.md), visual contra
 
 Project opening in this stage also includes the guarded File menu flow and personal last-project restoration in [ADR 0013](adr/0013-workspace-resume-and-file-menu.md). An ordinary start resumes one project unless disabled; file and folder choices use prepare/complete/cancel so an unsaved-change decision precedes ownership changes. Current-window replacement is the default, with an explicit new-window option.
 
-**Exit gate:** An existing multi-file project opens without destructive restructuring. The Explorer supports create, rename, move, copy, and delete, and reviews affected import paths. Expanding or refreshing a branch preserves other visible rows and the scroll anchor. A dirty external-edit conflict preserves both versions, and recovery survives an abnormal shutdown. A 5,000-file fixture keeps tree and search responsive.
+**Exit gate:** An existing multi-file project opens without destructive restructuring. The Explorer supports create, rename, move, copy, and delete, and reviews affected import paths. Expanding or refreshing a branch preserves other visible rows and the scroll anchor. Editor tabs scroll, reorder, and restore their pins. Canceling a bulk close leaves all views and buffers available. A dirty external-edit conflict preserves both versions, and recovery survives an abnormal shutdown. A 5,000-file fixture keeps tree and search responsive.
 
 ## Stage 3 — TeX builds and previews
 

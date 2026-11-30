@@ -92,7 +92,7 @@ export type LayoutSettings = {
   bottom: "problems" | "log" | "terminal";
   rightTab: BuildTarget;
 };
-export type GroupTab = { kind: "source" | "pdf" | "html" | "asset"; path?: string };
+export type GroupTab = { kind: "source" | "pdf" | "html" | "asset"; path?: string; pinned?: boolean };
 export type EditorGroup = {
   id: string;
   tabs: GroupTab[];

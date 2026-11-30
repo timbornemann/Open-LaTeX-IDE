@@ -728,34 +728,75 @@ export function useWorkspace(
     },
     [missingRecovery, openDocument, refreshTree, settings.language],
   );
-  const closeDocument = useCallback(
-    async (path: string, discardDirty = false): Promise<boolean> => {
-      if (pendingSaves.current[path]) {
+  const closeDocuments = useCallback(
+    async (
+      paths: string[],
+      discardDirty = false,
+      stillClosing: () => boolean = () => true,
+    ): Promise<boolean> => {
+      if (!paths.length) return stillClosing();
+      const closing = new Set(paths);
+      const snapshots = new Map(paths.map((path) => [path, documentsRef.current[path]]));
+      if (paths.some((path) => pendingSaves.current[path])) {
         report(t(settings.language, "waitForSave"));
         return false;
       }
-      const doc = documentsRef.current[path];
-      if (doc?.dirty && !discardDirty) return false;
-      clearTimeout(saveTimers.current[path]);
-      clearTimeout(lspTimers.current[path]);
+      if (!discardDirty && paths.some((path) => snapshots.get(path)?.dirty)) return false;
       const w = workspaceRef.current;
-      await dropRecovery(path);
-      if (w && doc?.dirty) await api.clearRecovery(w.workspaceId, path);
-      delete diskRevisions.current[path];
-      setTabs((old) => old.filter((item) => item !== path));
-      setActive((old) =>
-        old === path ? (tabs.find((item) => item !== path) ?? null) : old,
-      );
-      setDocuments((old) => {
-        const next = { ...old };
-        delete next[path];
-        return next;
+      const epoch = sessionEpoch.current;
+      const sameWorkspace = () => sessionEpoch.current === epoch && workspaceRef.current?.workspaceId === w?.workspaceId;
+      const canFinish = () => sameWorkspace() && stillClosing() && paths.every((path) => {
+        const before = snapshots.get(path);
+        const after = documentsRef.current[path];
+        return !pendingSaves.current[path] && before?.editVersion === after?.editVersion &&
+          before?.revision === after?.revision && before?.dirty === after?.dirty &&
+          before?.content === after?.content && before?.conflict?.diskRevision === after?.conflict?.diskRevision;
       });
-      if (w) void api.lspCloseDocument(w.workspaceId, path).catch(() => {});
+      const restoreRecovery = async () => {
+        if (!w || !sameWorkspace()) return;
+        const dirty = paths.filter((path) => documentsRef.current[path]?.dirty);
+        for (const path of dirty)
+          recoveryPending.current[path] = { workspaceId: w.workspaceId, content: documentsRef.current[path].content };
+        await Promise.allSettled(dirty.map((path) => flushRecovery(path)));
+      };
+      if (!canFinish()) return false;
+      try {
+        const dropped = await Promise.allSettled(paths.map((path) => dropRecovery(path)));
+        const failedDrop = dropped.find((result) => result.status === "rejected");
+        if (failedDrop) throw failedDrop.reason;
+        if (w && canFinish()) {
+          const cleared = await Promise.allSettled(paths.filter((path) => snapshots.get(path)?.dirty)
+            .map((path) => api.clearRecovery(w.workspaceId, path)));
+          const failedClear = cleared.find((result) => result.status === "rejected");
+          if (failedClear) throw failedClear.reason;
+        }
+      } catch (error) {
+        await restoreRecovery();
+        throw error;
+      }
+      if (!canFinish()) {
+        await restoreRecovery();
+        return false;
+      }
+      const remaining = { ...documentsRef.current };
+      for (const path of closing) {
+        clearTimeout(saveTimers.current[path]);
+        clearTimeout(lspTimers.current[path]);
+        delete diskRevisions.current[path];
+        delete lspVersions.current[path];
+        delete remaining[path];
+        if (w) void api.lspCloseDocument(w.workspaceId, path).catch(() => {});
+      }
+      documentsRef.current = remaining;
+      setDocuments(remaining);
+      setTabs((old) => old.filter((item) => !closing.has(item)));
+      setActive((old) => old && closing.has(old) ? (tabs.find((item) => !closing.has(item)) ?? null) : old);
       return true;
     },
-    [tabs, report, dropRecovery, settings.language],
+    [tabs, report, dropRecovery, flushRecovery, settings.language],
   );
+  const closeDocument = useCallback((path: string, discardDirty = false) =>
+    closeDocuments([path], discardDirty), [closeDocuments]);
   const saveDocument = useCallback(
     (path: string, options?: { preserveText?: boolean }): Promise<void> => {
       if (options?.preserveText) clearTimeout(saveTimers.current[path]);
@@ -2314,6 +2355,7 @@ export function useWorkspace(
     setActive,
     openDocument,
     closeDocument,
+    closeDocuments,
     saveDocument,
     changeDocument,
     resolveConflict,

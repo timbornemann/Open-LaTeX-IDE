@@ -600,6 +600,55 @@ h3 {
   width: 22px;
   height: 22px;
 }
+.tabs-scrollable {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+.tabs-scrollable::-webkit-scrollbar {
+  display: none;
+}
+.tabs-scrollable .tab-wrap {
+  position: relative;
+  flex: none;
+  max-inline-size: 100%;
+}
+.tabs-scrollable .tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+}
+.tabs-scrollable .tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs-scrollable .tab-icon,
+.tabs-scrollable .tab-pin {
+  display: flex;
+  flex: none;
+}
+.tabs-scrollable .tab-pin { color: var(--accent); }
+.tabs-scrollable .tab-wrap .icon-button {
+  width: 28px;
+  height: 28px;
+}
+.tabs-scrollable .tab:focus-visible,
+.tabs-scrollable .icon-button:focus-visible {
+  outline-offset: -2px;
+}
+.tabs-scrollable [data-drop-side]::after {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-1);
+  inline-size: 2px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  pointer-events: none;
+}
+.tabs-scrollable [data-drop-side="before"]::after { inset-inline-start: 0; }
+.tabs-scrollable [data-drop-side="after"]::after { inset-inline-end: 0; }
 .dirty-dot {
   padding-left: 6px;
   font-size: var(--type-dirty-mark);
@@ -1460,6 +1509,7 @@ select {
   flex-direction: column;
   position: relative;
   background: var(--surface);
+  container-type: inline-size;
 }
 .workspace-group.focused-group .pane-toolbar {
   box-shadow: inset 0 2px var(--accent);
@@ -1468,11 +1518,38 @@ select {
   flex: 1;
   min-width: 0;
 }
-.workspace-group .pane-toolbar .spacer {
-  flex: 0;
-}
 .workspace-group .pane-toolbar .icon-button {
   flex: none;
+}
+.workspace-group > .pane-toolbar > .pane-toolbar-actions {
+  display: flex;
+  flex: none;
+}
+.workspace-group > .pane-toolbar > .pane-compact-actions {
+  display: none;
+}
+@container (max-width: 225px) {
+  .workspace-group > .pane-toolbar > .pane-toolbar-actions {
+    display: none;
+  }
+  .workspace-group > .pane-toolbar > .pane-compact-actions {
+    display: inline-flex;
+  }
+}
+@container (max-width: 95px) {
+  .workspace-group > .pane-toolbar {
+    flex: none;
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .workspace-group > .pane-toolbar > .tabs-scrollable {
+    flex: 0 0 100%;
+    height: 34px;
+  }
+  .workspace-group > .pane-toolbar .tab-wrap .icon-button {
+    display: none;
+  }
 }
 .workspace-group .asset-view {
   position: relative;

@@ -2,14 +2,18 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type ComponentPropsWithRef,
   type InputHTMLAttributes,
   type TextareaHTMLAttributes,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { Pin, X } from "lucide-react";
 import { t, type Key, type Language } from "./i18n";
+import type { MenuAnchor } from "./Menu";
 const LanguageContext = createContext<Language>("en");
 export function UILanguage({
   language,
@@ -315,12 +319,36 @@ export function Dialog({
     document.body,
   );
 }
+export type TabDropTarget<Id extends string> = { id: Id; side: "before" | "after" };
+
+function showTab(strip: HTMLElement, tab: HTMLElement) {
+  const area = strip.getBoundingClientRect();
+  const item = (tab.closest(".tab-wrap") ?? tab).getBoundingClientRect();
+  const zoom = strip.currentCSSZoom || 1;
+  if (item.left < area.left) strip.scrollLeft += (item.left - area.left) / zoom;
+  else if (item.right > area.right) strip.scrollLeft += (item.right - area.right) / zoom;
+}
+
+function tabDropTarget<Id extends string>(strip: HTMLElement, x: number): TabDropTarget<Id> | null {
+  let last: Id | undefined;
+  for (const tab of strip.querySelectorAll<HTMLElement>("[data-tab-id]")) {
+    const id = tab.dataset.tabId as Id;
+    const rect = tab.getBoundingClientRect();
+    if (x <= rect.right) return { id, side: x < rect.left + rect.width / 2 ? "before" : "after" };
+    last = id;
+  }
+  return last === undefined ? null : { id: last, side: "after" };
+}
+
 export function Tabs<Id extends string>({
   items,
   selected,
   onSelect,
   onClose,
   onDragStart,
+  scrollable = false,
+  onContext,
+  drop,
   label,
   orientation = "horizontal",
   idPrefix,
@@ -329,34 +357,166 @@ export function Tabs<Id extends string>({
     id: Id;
     label: string;
     accessibleLabel?: string;
+    title?: string;
     dirty?: boolean;
+    pinned?: boolean;
     icon?: ReactNode;
   }[];
   selected: Id;
   onSelect: (id: Id) => void;
   onClose?: (id: Id) => void;
   onDragStart?: (id: Id, event: React.DragEvent<HTMLButtonElement>) => void;
+  scrollable?: boolean;
+  onContext?: (id: Id, anchor: MenuAnchor) => void;
+  drop?: {
+    type: string;
+    onDrop: (event: React.DragEvent<HTMLDivElement>, target: TabDropTarget<Id> | null) => void;
+  };
   label?: string;
   orientation?: "horizontal" | "vertical";
   idPrefix?: string;
 }) {
   const localized = useLocalized();
+  const strip = useRef<HTMLDivElement>(null);
+  const lastTabFocus = useRef<HTMLElement | null>(null);
+  const dragPoint = useRef<number | null>(null);
+  const dragFrame = useRef<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<TabDropTarget<Id> | null>(null);
+  const selectedIndex = items.findIndex((item) => item.id === selected);
+
+  function updateDropTarget(element: HTMLElement, x: number) {
+    const next = tabDropTarget<Id>(element, x);
+    setDropTarget((previous) =>
+      previous?.id === next?.id && previous?.side === next?.side ? previous : next);
+  }
+
+  function scrollDuringDrag() {
+    const element = strip.current;
+    const x = dragPoint.current;
+    if (!element || x === null) {
+      dragFrame.current = null;
+      return;
+    }
+    const rect = element.getBoundingClientRect();
+    const edge = Math.min(rect.width / 3, 32 * (element.currentCSSZoom || 1));
+    const distance = x < rect.left + edge ? x - rect.left - edge
+      : x > rect.right - edge ? x - rect.right + edge : 0;
+    const previous = element.scrollLeft;
+    if (distance !== 0 && edge > 0) {
+      element.scrollLeft += Math.sign(distance) * Math.min(14, 14 * Math.abs(distance) / edge);
+    }
+    if (element.scrollLeft === previous) {
+      dragFrame.current = null;
+      return;
+    }
+    updateDropTarget(element, x);
+    dragFrame.current = requestAnimationFrame(scrollDuringDrag);
+  }
+
+  function clearDrop() {
+    dragPoint.current = null;
+    if (dragFrame.current !== null) cancelAnimationFrame(dragFrame.current);
+    dragFrame.current = null;
+    setDropTarget(null);
+  }
+
+  function reveal(tab: HTMLElement) {
+    if (scrollable && strip.current) showTab(strip.current, tab);
+  }
+
+  useEffect(() => {
+    const element = strip.current;
+    if (!scrollable || !element) return;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaX || !event.deltaY || element.scrollWidth <= element.clientWidth)
+        return;
+      const scale = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? element.clientWidth : 1;
+      const previous = element.scrollLeft;
+      element.scrollLeft += event.deltaY * scale;
+      if (element.scrollLeft !== previous) event.preventDefault();
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, [scrollable]);
+
+  useLayoutEffect(() => {
+    const element = strip.current;
+    if (!scrollable || !element || selectedIndex < 0) return;
+    const reveal = () => {
+      const tab = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (tab) showTab(element, tab);
+    };
+    reveal();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reveal);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [scrollable, selected, selectedIndex]);
+
+  useLayoutEffect(() => {
+    const element = strip.current;
+    const focused = lastTabFocus.current;
+    if (!scrollable || !element || !focused || element.contains(focused)) return;
+    lastTabFocus.current = null;
+    if (element.ownerDocument.activeElement !== element.ownerDocument.body) return;
+    const next = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? element;
+    next.focus({ preventScroll: true });
+  });
+
+  useEffect(() => {
+    if (!drop) return;
+    window.addEventListener("dragend", clearDrop);
+    return () => {
+      window.removeEventListener("dragend", clearDrop);
+      if (dragFrame.current !== null) cancelAnimationFrame(dragFrame.current);
+      dragFrame.current = null;
+      dragPoint.current = null;
+    };
+  }, [drop?.type]);
+
   return (
     <div
-      className="tabs"
+      className={scrollable ? "tabs tabs-scrollable" : "tabs"}
+      ref={strip}
       role="tablist"
       aria-label={label}
       aria-orientation={orientation}
+      tabIndex={scrollable ? -1 : undefined}
+      onFocusCapture={scrollable ? (event) => {
+        if (event.target instanceof HTMLElement && event.target !== event.currentTarget)
+          lastTabFocus.current = event.target;
+      } : undefined}
+      onBlurCapture={scrollable ? (event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) lastTabFocus.current = null;
+      } : undefined}
+      onDragOver={drop ? (event) => {
+        if (!event.dataTransfer.types.includes(drop.type)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "move";
+        dragPoint.current = event.clientX;
+        updateDropTarget(event.currentTarget, event.clientX);
+        if (scrollable && dragFrame.current === null) dragFrame.current = requestAnimationFrame(scrollDuringDrag);
+      } : undefined}
+      onDragLeave={drop ? (event) => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) clearDrop();
+      } : undefined}
+      onDrop={drop ? (event) => {
+        if (!event.dataTransfer.types.includes(drop.type)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const target = tabDropTarget<Id>(event.currentTarget, event.clientX);
+        clearDrop();
+        drop.onDrop(event, target);
+      } : undefined}
       onKeyDown={(event) => {
-        if (!items.length) return;
-        const index = items.findIndex((item) => item.id === selected);
+        if (!items.length || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
         const advance = orientation === "vertical" ? "ArrowDown" : "ArrowRight";
         const retreat = orientation === "vertical" ? "ArrowUp" : "ArrowLeft";
         const next =
           event.key === advance
-            ? (index + 1) % items.length
+            ? (selectedIndex + 1) % items.length
             : event.key === retreat
-              ? (index - 1 + items.length) % items.length
+              ? selectedIndex < 0 ? items.length - 1 : (selectedIndex - 1 + items.length) % items.length
               : event.key === "Home"
                 ? 0
                 : event.key === "End"
@@ -364,31 +524,67 @@ export function Tabs<Id extends string>({
                   : -1;
         if (next >= 0) {
           event.preventDefault();
+          const tab = event.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")[next];
           onSelect(items[next].id);
-          event.currentTarget
-            .querySelectorAll<HTMLElement>("[role=tab]")
-            [next]?.focus();
+          if (tab) {
+            reveal(tab);
+            tab.focus({ preventScroll: scrollable });
+          }
         }
       }}
     >
       {items.map((item) => (
-        <div className="tab-wrap" key={item.id}>
+        <div
+          className="tab-wrap"
+          key={item.id}
+          data-tab-id={item.id}
+          data-drop-side={dropTarget?.id === item.id ? dropTarget.side : undefined}
+          onContextMenu={onContext ? (event) => {
+            const target = event.currentTarget.querySelector<HTMLElement>('[role="tab"]');
+            if (!target) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onContext(item.id, { x: event.clientX, y: event.clientY, target });
+          } : undefined}
+        >
           <button
             type="button"
             role="tab"
             id={idPrefix ? idPrefix + "-" + item.id : undefined}
             aria-controls={idPrefix ? idPrefix + "-" + item.id + "-panel" : undefined}
-            aria-label={`${item.accessibleLabel ?? item.label}${item.dirty ? ` · ${localized("modified")}` : ""}`}
-            title={item.accessibleLabel ?? item.label}
+            aria-label={[
+              item.accessibleLabel ?? item.label,
+              item.pinned && localized("tabPinned"),
+              item.dirty && localized("modified"),
+            ].filter(Boolean).join(" · ")}
+            title={item.title ?? item.accessibleLabel ?? item.label}
             tabIndex={selected === item.id ? 0 : -1}
             aria-selected={selected === item.id}
             className={`tab ${selected === item.id ? "active" : ""}`}
             draggable={!!onDragStart}
             onDragStart={(event) => onDragStart?.(item.id, event)}
-            onClick={() => onSelect(item.id)}
+            onFocus={scrollable ? (event) => reveal(event.currentTarget) : undefined}
+            onKeyDown={onContext ? (event) => {
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const target = event.currentTarget;
+              const rect = target.getBoundingClientRect();
+              onContext(item.id, { x: rect.left, y: rect.bottom, target });
+            } : undefined}
+            onClick={(event) => {
+              reveal(event.currentTarget);
+              onSelect(item.id);
+            }}
+            onAuxClick={scrollable && onClose ? (event) => {
+              if (event.button !== 1) return;
+              event.preventDefault();
+              onClose(item.id);
+            } : undefined}
           >
             {item.icon && <span aria-hidden="true" className="tab-icon">{item.icon}</span>}
-            {item.label}
+            {item.pinned && <span aria-hidden="true" className="tab-pin"><Pin size={13} /></span>}
+            <span className="tab-title">{item.label}</span>
             {item.dirty && (
               <span aria-label={localized("modified")} className="dirty-dot">
                 ●
@@ -397,8 +593,8 @@ export function Tabs<Id extends string>({
           </button>
           {onClose && (
             <IconButton
-              icon="×"
-              label={`${localized("close")} ${item.label}`}
+              icon={<X size={14} aria-hidden="true" />}
+              label={`${localized("close")} ${item.accessibleLabel ?? item.label}`}
               onClick={() => onClose(item.id)}
             />
           )}

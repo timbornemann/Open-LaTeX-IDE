@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { Play, Split, Square, X } from "lucide-react";
+import { lazy, Suspense, useState, type DragEvent } from "react";
+import { Ellipsis, FileCode2, FileText, Play, Split, Square, X } from "lucide-react";
 import type {
   Artifact,
   BuildEvent,
@@ -13,17 +13,23 @@ import type { OpenDocument } from "./model";
 import type { Language } from "./i18n";
 import { t } from "./i18n";
 import { Editor } from "./Editor";
-import { Button, IconButton, Notice, Splitter, Tabs } from "./ui";
+import { Button, IconButton, Notice, Splitter, Tabs, type TabDropTarget } from "./ui";
 import type { PdfJump } from "./outlineNavigation";
+import { addTab, mergeEditorTabs, moveTab, setTabPinned, tabKey, type TabDropTarget as TabPosition } from "./editorTabs";
+import { EditorTabMenu } from "./EditorTabMenu";
+import { Menu, type MenuAction, type MenuAnchor } from "./Menu";
+
+export { addTab, moveTab, pruneUnavailableSources, tabKey } from "./editorTabs";
 
 const Preview = lazy(() =>
   import("./Preview").then((module) => ({ default: module.Preview })),
 );
-export const tabKey = (tab: GroupTab): string =>
-  tab.kind === "source" || tab.kind === "asset"
-    ? `${tab.kind}:${tab.path ?? ""}`
-    : tab.kind;
 const basename = (path: string) => path.split("/").pop() ?? path;
+const tabDragType = "application/x-open-latex-tab";
+
+function previewIcon(kind: BuildTarget) {
+  return kind === "pdf" ? <FileText size={16} /> : <FileCode2 size={16} />;
+}
 
 export const initialGroups: EditorGroup[] = [
   { id: "source", tabs: [], active: null },
@@ -49,45 +55,6 @@ export function preferredPreviewTarget(
   if (focused) return focused.tab.kind;
   if (activeTabs.some((item) => item.tab.kind === previous)) return previous;
   return activeTabs[0]?.tab.kind ?? "pdf";
-}
-
-export function addTab(
-  groups: EditorGroup[],
-  groupId: string,
-  tab: GroupTab,
-): EditorGroup[] {
-  const key = tabKey(tab);
-  return groups.map((group) =>
-    group.id === groupId
-      ? {
-          ...group,
-          tabs: group.tabs.some((item) => tabKey(item) === key)
-            ? group.tabs
-            : [...group.tabs, tab],
-          active: key,
-        }
-      : group,
-  );
-}
-
-export function pruneUnavailableSources(
-  groups: EditorGroup[],
-  openedPaths: ReadonlySet<string>,
-): EditorGroup[] {
-  return groups.map((group) => {
-    const tabs = group.tabs.filter(
-      (tab) => tab.kind !== "source" || !!tab.path && openedPaths.has(tab.path),
-    );
-    return {
-      ...group,
-      tabs,
-      active: tabs.some((tab) => tabKey(tab) === group.active)
-        ? group.active
-        : tabs.length
-          ? tabKey(tabs[0])
-          : null,
-    };
-  });
 }
 
 export function sourceGroupForPath(
@@ -131,43 +98,6 @@ export function revealPdfBesideSource(
   return { groups: addTab(groups, destination.id, { kind: "pdf" }), sizes };
 }
 
-export function moveTab(
-  groups: EditorGroup[],
-  fromId: string,
-  toId: string,
-  key: string,
-): EditorGroup[] {
-  if (fromId === toId) return groups;
-  const tab = groups
-    .find((group) => group.id === fromId)
-    ?.tabs.find((item) => tabKey(item) === key);
-  if (!tab) return groups;
-  return groups.map((group) => {
-    if (group.id === fromId) {
-      const tabs = group.tabs.filter((item) => tabKey(item) !== key);
-      return {
-        ...group,
-        tabs,
-        active:
-          group.active === key
-            ? tabs.length
-              ? tabKey(tabs[0])
-              : null
-            : group.active,
-      };
-    }
-    if (group.id === toId)
-      return {
-        ...group,
-        tabs: group.tabs.some((item) => tabKey(item) === key)
-          ? group.tabs
-          : [...group.tabs, tab],
-        active: key,
-      };
-    return group;
-  });
-}
-
 type Props = {
   workspaceId: string;
   language: Language;
@@ -191,7 +121,7 @@ type Props = {
   navigation: { path: string; line: number; column: number; id: number; groupId?: string } | null;
   insertion?: { path: string; text: string; id: number } | null;
   onSourceSelect: (path: string) => void;
-  onSourceClose: (path: string) => Promise<boolean>;
+  onCloseTabs: (groupId: string, keys: readonly string[]) => void | Promise<void>;
   onSourceChange: (path: string, content: string) => void;
   onSourceSave: (path: string) => void;
   completionSnapshot?: (path: string, includeBuffers?: boolean) => import("./bridge").ProjectCompletionSnapshot | null;
@@ -211,6 +141,12 @@ type Props = {
 
 export function WorkspaceGroups(props: Props) {
   const { groups, activeGroup, groupSizes, onLayout } = props;
+  const [context, setContext] = useState<{ workspaceId: string; groupId: string; key: string; anchor: MenuAnchor } | null>(null);
+  const [toolbarMenu, setToolbarMenu] = useState<{ workspaceId: string; groupId: string; anchor: MenuAnchor } | null>(null);
+  const menuGroup = context?.workspaceId === props.workspaceId
+    ? groups.find((group) => group.id === context.groupId)
+    : undefined;
+  const menuTab = menuGroup?.tabs.find((tab) => tabKey(tab) === context?.key);
   const update = (
     next: EditorGroup[],
     selected = activeGroup,
@@ -232,38 +168,28 @@ export function WorkspaceGroups(props: Props) {
       props.onTargetSelect(tab.kind);
   }
 
-  async function closeTab(groupId: string, key: string) {
-    const tab = groups
-      .find((group) => group.id === groupId)
-      ?.tabs.find((item) => tabKey(item) === key);
-    if (!tab) return;
-    if (
-      tab.kind === "source" &&
-      tab.path &&
-      !groups.some(
-        (group) =>
-          group.id !== groupId &&
-          group.tabs.some((item) => tabKey(item) === key),
-      )
-    ) {
-      if (!(await props.onSourceClose(tab.path))) return;
+  function move(fromId: string, toId: string, key: string, position?: TabPosition) {
+    const next = moveTab(groups, fromId, toId, key, position);
+    if (next === groups) return;
+    update(next, toId);
+    if (fromId !== toId) {
+      const tab = next.find((group) => group.id === toId)?.tabs.find((item) => tabKey(item) === key);
+      if (tab?.kind === "source" && tab.path) props.onSourceSelect(tab.path);
+      else if (tab?.kind === "pdf" || tab?.kind === "html") props.onTargetSelect(tab.kind);
     }
-    update(
-      groups.map((group) => {
-        if (group.id !== groupId) return group;
-        const tabs = group.tabs.filter((item) => tabKey(item) !== key);
-        return {
-          ...group,
-          tabs,
-          active:
-            group.active === key
-              ? tabs.length
-                ? tabKey(tabs[0])
-                : null
-              : group.active,
-        };
-      }),
-    );
+  }
+
+  function dropTab(event: DragEvent<HTMLDivElement>, toId: string, target: TabDropTarget<string> | null = null) {
+    if (!event.dataTransfer.types.includes(tabDragType)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      const source = JSON.parse(event.dataTransfer.getData(tabDragType));
+      if (source?.workspaceId === props.workspaceId && typeof source.groupId === "string" && typeof source.key === "string")
+        move(source.groupId, toId, source.key, target ? { key: target.id, side: target.side } : undefined);
+    } catch {
+      // Ignore drag data from an inactive or incompatible tab strip.
+    }
   }
 
   function split(groupId: string) {
@@ -301,13 +227,7 @@ export function WorkspaceGroups(props: Props) {
     const to = groups[destination];
     const merged = {
       ...to,
-      tabs: [
-        ...to.tabs,
-        ...from.tabs.filter(
-          (tab) =>
-            !to.tabs.some((existing) => tabKey(existing) === tabKey(tab)),
-        ),
-      ],
+      tabs: mergeEditorTabs(to.tabs, from.tabs),
     };
     const next = groups
       .map((group) => (group.id === to.id ? merged : group))
@@ -341,6 +261,18 @@ export function WorkspaceGroups(props: Props) {
 
   return (
     <div className="workspace-groups">
+      {context && menuGroup && menuTab && (
+        <EditorTabMenu
+          language={props.language}
+          anchor={context.anchor}
+          group={menuGroup}
+          tab={menuTab}
+          onDismiss={() => setContext(null)}
+          onClose={(keys) => void props.onCloseTabs(menuGroup.id, keys)}
+          onPin={(pinned) => update(setTabPinned(groups, menuGroup.id, context.key, pinned))}
+          onMove={(position) => move(menuGroup.id, menuGroup.id, context.key, position)}
+        />
+      )}
       {groups
         .map((group, index) => {
           const active = group.tabs.find(
@@ -355,33 +287,74 @@ export function WorkspaceGroups(props: Props) {
               ? props.assetPreviews[active.path]
               : undefined;
           const build = target ? props.builds[target] : undefined;
+          const toolbarActions: MenuAction[] = [];
+          if (target) {
+            toolbarActions.push({
+              id: "build",
+              icon: <Play size={15} />,
+              label: t(props.language, target === "pdf" ? "buildPdf" : "buildHtml"),
+              enabled: true,
+              onSelect: () => props.onBuild(target),
+            });
+            if (build && ["queued", "running"].includes(build.state)) {
+              toolbarActions.push({
+                id: "cancelBuild",
+                icon: <Square size={14} />,
+                label: t(props.language, "stopBuild"),
+                enabled: true,
+                onSelect: () => props.onCancelBuild(target),
+              });
+            }
+          }
+          for (const preview of ["pdf", "html"] as const) {
+            toolbarActions.push({
+              id: preview,
+              icon: previewIcon(preview),
+              label: t(props.language, preview),
+              enabled: true,
+              onSelect: () => {
+                update(addTab(groups, group.id, { kind: preview }), group.id);
+                props.onTargetSelect(preview);
+              },
+            });
+          }
+          toolbarActions.push({
+            id: "split",
+            icon: <Split size={15} />,
+            label: t(props.language, "splitOpen"),
+            enabled: groups.length < 4,
+            onSelect: () => split(group.id),
+            separatorBefore: true,
+          });
+          if (groups.length > 1) {
+            toolbarActions.push({
+              id: "closeSplit",
+              icon: <X size={15} />,
+              label: t(props.language, "splitClose"),
+              enabled: true,
+              onSelect: () => closeGroup(group.id),
+            });
+          }
+          const compactMenu = toolbarMenu?.workspaceId === props.workspaceId && toolbarMenu.groupId === group.id
+            ? toolbarMenu.anchor : undefined;
+          const toolbarLabel = t(props.language, "tabGroupActions");
           return (
             <div
               className={`workspace-group ${activeGroup === group.id ? "focused-group" : ""}`}
               key={group.id}
               style={{ flexGrow: groupSizes[index] ?? 1 }}
-              onMouseDown={() => focus(group)}
+              onMouseDown={(event) => { if (event.button === 0) focus(group); }}
               onFocusCapture={() => focus(group)}
             >
               <div
                 className="pane-toolbar"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  try {
-                    const item = JSON.parse(
-                      event.dataTransfer.getData(
-                        "application/x-open-latex-tab",
-                      ),
-                    ) as { groupId: string; key: string };
-                    update(
-                      moveTab(groups, item.groupId, group.id, item.key),
-                      group.id,
-                    );
-                  } catch {
-                    /* Ignore unrelated drag data. */
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes(tabDragType)) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
                   }
                 }}
+                onDrop={(event) => dropTab(event, group.id)}
               >
                 <Tabs
                   label={t(props.language, "editorGroupLabel").replace(
@@ -395,73 +368,55 @@ export function WorkspaceGroups(props: Props) {
                         ? basename(tab.path ?? "")
                         : t(props.language, tab.kind),
                     accessibleLabel: tab.path ?? undefined,
+                    pinned: tab.pinned,
+                    icon: tab.kind === "pdf" || tab.kind === "html" ? previewIcon(tab.kind) : undefined,
                     dirty:
                       tab.kind === "source"
                         ? props.documents[tab.path ?? ""]?.dirty
                         : false,
                   }))}
                   selected={group.active ?? ""}
+                  scrollable
                   onSelect={(key) => select(group.id, key)}
-                  onClose={(key) => void closeTab(group.id, key)}
-                  onDragStart={(key, event) =>
-                    event.dataTransfer.setData(
-                      "application/x-open-latex-tab",
-                      JSON.stringify({ groupId: group.id, key }),
-                    )
-                  }
+                  onClose={(key) => void props.onCloseTabs(group.id, [key])}
+                  onContext={(key, anchor) => setContext({ workspaceId: props.workspaceId, groupId: group.id, key, anchor })}
+                  onDragStart={(key, event) => {
+                    setContext(null);
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData(tabDragType, JSON.stringify({ workspaceId: props.workspaceId, groupId: group.id, key }));
+                  }}
+                  drop={{ type: tabDragType, onDrop: (event, target) => dropTab(event, group.id, target) }}
                 />
-                <div className="spacer" />
-                {target && (
-                  <>
+                <div className="pane-toolbar-actions">
+                  {toolbarActions.map((action) => (
                     <IconButton
-                      icon={<Play size={15} />}
-                      label={
-                        target === "pdf"
-                          ? t(props.language, "buildPdf")
-                          : t(props.language, "buildHtml")
-                      }
-                      onClick={() => props.onBuild(target)}
+                      key={action.id}
+                      icon={action.icon}
+                      label={action.label}
+                      disabled={!action.enabled}
+                      onClick={() => void action.onSelect()}
                     />
-                    {build && ["queued", "running"].includes(build.state) && (
-                      <IconButton
-                        icon={<Square size={14} />}
-                        label={t(props.language, "stopBuild")}
-                        onClick={() => props.onCancelBuild(target)}
-                      />
-                    )}
-                  </>
-                )}
+                  ))}
+                </div>
                 <IconButton
-                  icon="P"
-                  label={t(props.language, "pdf")}
-                  onClick={() => {
-                    update(addTab(groups, group.id, { kind: "pdf" }), group.id);
-                    props.onTargetSelect("pdf");
+                  className="icon-button pane-compact-actions"
+                  icon={<Ellipsis size={17} />}
+                  label={toolbarLabel}
+                  aria-haspopup="menu"
+                  aria-expanded={!!compactMenu}
+                  onClick={(event) => {
+                    const target = event.currentTarget;
+                    const rect = target.getBoundingClientRect();
+                    setToolbarMenu(compactMenu ? null : {
+                      workspaceId: props.workspaceId,
+                      groupId: group.id,
+                      anchor: { x: rect.left, y: rect.bottom, target },
+                    });
                   }}
                 />
-                <IconButton
-                  icon="H"
-                  label={t(props.language, "html")}
-                  onClick={() => {
-                    update(
-                      addTab(groups, group.id, { kind: "html" }),
-                      group.id,
-                    );
-                    props.onTargetSelect("html");
-                  }}
-                />
-                <IconButton
-                  icon={<Split size={15} />}
-                  label={t(props.language, "splitOpen")}
-                  disabled={groups.length >= 4}
-                  onClick={() => split(group.id)}
-                />
-                {groups.length > 1 && (
-                  <IconButton
-                    icon={<X size={15} />}
-                    label={t(props.language, "splitClose")}
-                    onClick={() => closeGroup(group.id)}
-                  />
+                {compactMenu && (
+                  <Menu context={compactMenu} label={toolbarLabel} actions={toolbarActions}
+                    onDismiss={() => setToolbarMenu(null)} />
                 )}
               </div>
               {active?.kind === "source" &&

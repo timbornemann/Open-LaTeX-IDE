@@ -431,6 +431,8 @@ pub struct EditorGroup {
 pub struct GroupTab {
     pub kind: String,
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl Default for UserSettings {
@@ -1369,6 +1371,7 @@ mod tests {
                     tabs: vec![GroupTab {
                         kind: "asset".into(),
                         path: Some("figures/plot.png".into()),
+                        pinned: false,
                     }],
                     active: None,
                 }],
@@ -1386,6 +1389,40 @@ mod tests {
             .tabs[0]
             .path = Some("../outside.pdf".into());
         assert_eq!(settings.validate().unwrap_err().code, "SETTINGS_INVALID");
+    }
+    #[test]
+    fn workspace_tab_pins_round_trip_and_legacy_tabs_default_to_unpinned() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let mut settings = read_user_at(&path).unwrap();
+        let session: WorkspaceSession = serde_json::from_value(serde_json::json!({
+            "groups": [{
+                "id": "editor",
+                "tabs": [
+                    {"kind": "source", "path": "main.tex", "pinned": true},
+                    {"kind": "pdf"},
+                    {"kind": "asset", "path": "figure.png", "pinned": false}
+                ],
+                "active": "source:main.tex"
+            }],
+            "activeGroup": "editor",
+            "groupSizes": [100.0]
+        }))
+        .unwrap();
+        assert!(!session.groups[0].tabs[1].pinned);
+        settings
+            .workspace_sessions
+            .insert("workspace".into(), session);
+        write_user_at(&path, &mut settings).unwrap();
+        let restored = read_user_at(&path).unwrap();
+        let tabs = &restored.workspace_sessions["workspace"].groups[0].tabs;
+        assert!(tabs[0].pinned);
+        assert_eq!(tabs[0].path.as_deref(), Some("main.tex"));
+        assert_eq!(tabs[1].kind, "pdf");
+        assert!(!tabs[2].pinned);
+        let stored = serde_json::to_value(tabs).unwrap();
+        assert!(stored[1].get("pinned").is_none());
+        assert!(stored[2].get("pinned").is_none());
     }
     #[test]
     fn two_window_settings_snapshots_cannot_clobber_disk() {

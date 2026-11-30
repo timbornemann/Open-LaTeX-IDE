@@ -54,6 +54,7 @@ import {
   tabKey,
 } from "./WorkspaceGroups";
 import type { EditorGroup } from "./bridge";
+import { removeGroupTabs } from "./editorTabs";
 import { FileTree, type ExplorerContextAnchor } from "./FileTree";
 import { ExplorerMenu, ExplorerNameEditor, type ExplorerCommand, type ExplorerNameRequest } from "./ExplorerOverlay";
 import { containsEntry, copiedEntryName, displayEntryPath, entryPath, flattenExplorerTree, parentDirectory } from "./explorerPaths";
@@ -127,6 +128,13 @@ type ZoteroSource = {
   editVersion: number;
 };
 type ZoteroSession = { workspaceId: string; source?: ZoteroSource };
+type TabCloseRequest = {
+  workspaceId: string;
+  groupId: string;
+  keys: ReadonlySet<string>;
+  paths: string[];
+  dirty: { path: string; editVersion: number }[];
+};
 function zoteroInputError(code: string): AppError {
   return { code, localizationKey: "operationFailed", retryable: true };
 }
@@ -191,8 +199,10 @@ export function App() {
     setModal("settings");
   }
   const [closeRequested, setCloseRequested] = useState(false);
-  const [pendingTabClose, setPendingTabClose] = useState<string | null>(null);
-  const tabCloseResolver = useRef<((closed: boolean) => void) | null>(null);
+  const [pendingTabClose, setPendingTabClose] = useState<TabCloseRequest | null>(null);
+  const pendingTabCloseRef = useRef<TabCloseRequest | null>(null);
+  const closingTabs = useRef(false);
+  const [tabCloseBusy, setTabCloseBusy] = useState(false);
   const [configRepair, setConfigRepair] = useState<{
     content: string;
     revision: string;
@@ -324,33 +334,12 @@ export function App() {
         editorPositions.current.delete(groupId);
     }
   }, [groups, w?.workspaceId]);
-  useEffect(() => () => tabCloseResolver.current?.(false), []);
-  async function requestSourceClose(path: string): Promise<boolean> {
-    if (!model.documents[path]?.dirty) return model.closeDocument(path);
-    if (tabCloseResolver.current) return false;
-    return new Promise<boolean>((resolve) => {
-      tabCloseResolver.current = resolve;
-      setPendingTabClose(path);
-    });
-  }
-  function cancelSourceClose() {
-    tabCloseResolver.current?.(false);
-    tabCloseResolver.current = null;
-    setPendingTabClose(null);
-  }
-  async function discardAndCloseSource() {
-    if (!pendingTabClose) return;
-    try {
-      const closed = await model.closeDocument(pendingTabClose, true);
-      tabCloseResolver.current?.(closed);
-    } catch (error) {
-      tabCloseResolver.current?.(false);
-      report(displayAppError(error, language));
-    } finally {
-      tabCloseResolver.current = null;
+  useEffect(() => {
+    if (pendingTabCloseRef.current && pendingTabCloseRef.current.workspaceId !== w?.workspaceId) {
+      pendingTabCloseRef.current = null;
       setPendingTabClose(null);
     }
-  }
+  }, [w?.workspaceId]);
   useEffect(() => {
     const missing = model.missingRecovery[0];
     if (!w || !missing) return;
@@ -1864,21 +1853,118 @@ export function App() {
       updateInFlight.current = false;
     }
   }
-  async function closeActiveFile() {
-    const current = groupsRef.current;
-    const group = current.find((item) => item.id === activeGroup);
-    const key = group?.active;
-    const tab = group?.tabs.find((item) => tabKey(item) === key);
-    if (!group || !key || !tab) return;
-    if (tab.kind === "source" && tab.path) {
-      const elsewhere = current.some((item) => item.id !== group.id && item.tabs.some((other) => tabKey(other) === key));
-      if (!elsewhere && !(await requestSourceClose(tab.path))) return;
+  function updateWorkspaceLayout(nextGroups: EditorGroup[], nextActive: string, nextSizes: number[]) {
+    if (nextActive !== activeGroupRef.current || nextGroups.some((group) =>
+      groupsRef.current.find((old) => old.id === group.id)?.active !== group.active)) {
+      outlineNavigation.current?.cancel();
+      setPdfJump(null);
     }
-    setGroups((old) => old.map((item) => {
-      if (item.id !== group.id) return item;
-      const tabs = item.tabs.filter((other) => tabKey(other) !== key);
-      return { ...item, tabs, active: tabs[0] ? tabKey(tabs[0]) : null };
-    }));
+    groupsRef.current = nextGroups;
+    activeGroupRef.current = nextActive;
+    groupSizesRef.current = nextSizes;
+    setGroups(nextGroups);
+    setActiveGroup(nextActive);
+    setGroupSizes(nextSizes);
+    if (nextSizes.length === 2) setWorkSplit(nextSizes[0]);
+  }
+
+  function selectPreviewTarget(target: BuildTarget) {
+    setRightTab(target);
+    modelRef.current.setPreviewTarget(target);
+    void modelRef.current.refreshArtifact(target);
+  }
+
+  function documentPathsForTabClose(groupId: string, keys: ReadonlySet<string>) {
+    const all = groupsRef.current;
+    const tabs = all.find((group) => group.id === groupId)?.tabs.filter((tab) => keys.has(tabKey(tab)));
+    if (!tabs || tabs.length !== keys.size) return null;
+    const shared = new Set(all.filter((group) => group.id !== groupId).flatMap((group) => group.tabs.map(tabKey)));
+    return tabs.flatMap((tab) => tab.kind === "source" && tab.path && !shared.has(tabKey(tab)) ? [tab.path] : []).sort();
+  }
+
+  function cancelTabClose() {
+    pendingTabCloseRef.current = null;
+    setPendingTabClose(null);
+  }
+
+  async function finishTabClose(request: TabCloseRequest, decision: "save" | "discard" | "clean") {
+    if (closingTabs.current) return;
+    const authorized = () => {
+      if (modelRef.current.workspace?.workspaceId !== request.workspaceId) return false;
+      if (decision !== "clean" && pendingTabCloseRef.current !== request) return false;
+      const paths = documentPathsForTabClose(request.groupId, request.keys);
+      return !!paths && paths.length === request.paths.length && paths.every((path, i) => path === request.paths[i]);
+    };
+    if (!authorized()) {
+      cancelTabClose();
+      return;
+    }
+    closingTabs.current = true;
+    setTabCloseBusy(true);
+    try {
+      const approved = new Map(request.dirty.map(({ path, editVersion }) => [path, editVersion]));
+      if (decision === "save") {
+        if (request.paths.some((path) => {
+          const document = modelRef.current.getOpenDocument(path);
+          return document?.dirty && document.editVersion !== approved.get(path);
+        })) {
+          report(t(language, "tabCloseChanged"));
+          return;
+        }
+        await Promise.all(request.dirty.map(({ path }) => modelRef.current.saveDocument(path)));
+        if (!authorized()) return;
+        if (request.paths.some((path) => modelRef.current.getOpenDocument(path)?.dirty)) {
+          report(t(language, "tabCloseSaveFailed"));
+          return;
+        }
+      }
+      const stillClosing = () => authorized() && request.paths.every((path) => {
+        const document = modelRef.current.getOpenDocument(path);
+        return !document?.dirty || decision === "discard" && document.editVersion === approved.get(path);
+      });
+      if (!(await modelRef.current.closeDocuments(request.paths, decision === "discard", stillClosing))) {
+        if (authorized()) report(t(language, "tabCloseChanged"));
+        return;
+      }
+      if (!authorized()) return;
+      const next = groupsRef.current.map((group) =>
+        group.id === request.groupId ? removeGroupTabs(group, request.keys) : group);
+      const focused = activeGroupRef.current;
+      updateWorkspaceLayout(next, focused, groupSizesRef.current);
+      if (focused === request.groupId) {
+        const group = next.find((entry) => entry.id === focused);
+        const tab = group?.tabs.find((entry) => tabKey(entry) === group.active);
+        if (tab?.kind === "source" && tab.path) modelRef.current.setActive(tab.path);
+        else if (tab?.kind === "pdf" || tab?.kind === "html") selectPreviewTarget(tab.kind);
+      }
+    } catch (error) {
+      if (authorized()) report(displayAppError(error, language));
+    } finally {
+      closingTabs.current = false;
+      setTabCloseBusy(false);
+      if (pendingTabCloseRef.current === request) cancelTabClose();
+    }
+  }
+
+  function requestTabsClose(groupId: string, tabKeys: readonly string[]) {
+    const workspace = modelRef.current.workspace;
+    if (!workspace || !tabKeys.length || pendingTabCloseRef.current || closingTabs.current || transitionInFlight.current) return;
+    const keys = new Set(tabKeys);
+    const paths = documentPathsForTabClose(groupId, keys);
+    if (!paths) return;
+    const dirty = paths.flatMap((path) => {
+      const document = modelRef.current.getOpenDocument(path);
+      return document?.dirty ? [{ path, editVersion: document.editVersion }] : [];
+    });
+    const request = { workspaceId: workspace.workspaceId, groupId, keys, paths, dirty };
+    if (!dirty.length) return finishTabClose(request, "clean");
+    pendingTabCloseRef.current = request;
+    setPendingTabClose(request);
+  }
+
+  function closeActiveFile() {
+    const group = groupsRef.current.find((item) => item.id === activeGroupRef.current);
+    if (group?.active) return requestTabsClose(group.id, [group.active]);
   }
   async function saveAll() {
     await Promise.all(Object.entries(modelRef.current.documents)
@@ -2309,19 +2395,7 @@ export function App() {
                     groups={groups}
                     activeGroup={activeGroup}
                     groupSizes={groupSizes}
-                    onLayout={(nextGroups, nextActive, nextSizes) => {
-                      if (nextActive !== activeGroupRef.current || nextGroups.some((group) => groupsRef.current.find((old) => old.id === group.id)?.active !== group.active)) {
-                        outlineNavigation.current?.cancel();
-                        setPdfJump(null);
-                      }
-                      groupsRef.current = nextGroups;
-                      activeGroupRef.current = nextActive;
-                      groupSizesRef.current = nextSizes;
-                      setGroups(nextGroups);
-                      setActiveGroup(nextActive);
-                      setGroupSizes(nextSizes);
-                      if (nextSizes.length === 2) setWorkSplit(nextSizes[0]);
-                    }}
+                    onLayout={updateWorkspaceLayout}
                     documents={model.documents}
                     diagnostics={model.diagnostics}
                     artifacts={model.artifacts}
@@ -2340,7 +2414,7 @@ export function App() {
                     insertion={insertion}
                     onSelection={setSelectedText}
                     onSourceSelect={model.setActive}
-                    onSourceClose={requestSourceClose}
+                    onCloseTabs={requestTabsClose}
                     onSourceChange={model.changeDocument}
                     onSourceSave={(path) => void model.saveDocument(path)}
                     completionSnapshot={model.completionSnapshot}
@@ -2362,11 +2436,7 @@ export function App() {
                     onInverse={(path, line, column) =>
                       void inverse(path, line, column)
                     }
-                    onTargetSelect={(target) => {
-                      setRightTab(target);
-                      model.setPreviewTarget(target);
-                      void model.refreshArtifact(target);
-                    }}
+                    onTargetSelect={selectPreviewTarget}
                     onBuild={(target) =>
                       void model.startBuild(target, "manual")
                     }
@@ -2973,23 +3043,32 @@ export function App() {
         {pendingTabClose && (
           <Dialog
             title={t(language, "unsavedClose")}
-            onClose={cancelSourceClose}
+            onClose={() => { if (!closingTabs.current) cancelTabClose(); }}
+            dismissible={!tabCloseBusy}
             actions={
               <>
-                <Button onClick={cancelSourceClose}>
+                <Button onClick={cancelTabClose} disabled={tabCloseBusy}>
                   {t(language, "cancel")}
                 </Button>
                 <Button
                   kind="danger"
-                  onClick={() => void discardAndCloseSource()}
+                  disabled={tabCloseBusy}
+                  onClick={() => void finishTabClose(pendingTabClose, "discard")}
                 >
                   {t(language, "discardChanges")}
+                </Button>
+                <Button
+                  kind="primary"
+                  disabled={tabCloseBusy}
+                  onClick={() => void finishTabClose(pendingTabClose, "save")}
+                >
+                  {t(language, "tabSaveAndClose")}
                 </Button>
               </>
             }
           >
-            <p>{t(language, "discardTabDetail")}</p>
-            <p>{pendingTabClose}</p>
+            <p>{t(language, pendingTabClose.dirty.length === 1 ? "discardTabDetail" : "tabUnsavedDetails")}</p>
+            <ul>{pendingTabClose.dirty.map(({ path }) => <li key={path}>{path}</li>)}</ul>
           </Dialog>
         )}
         {model.buildSaveRequest && (
