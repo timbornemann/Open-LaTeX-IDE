@@ -1,6 +1,8 @@
 use crate::{
     error::{AppError, AppResult},
-    workspace::{atomic_write, read_bounded, Workspace, MAX_DOCUMENT_BYTES},
+    workspace::{
+        atomic_create, atomic_write, read_bounded, regular_entry, Workspace, MAX_DOCUMENT_BYTES,
+    },
 };
 use latex_services::PdfEngine;
 use serde::{Deserialize, Serialize};
@@ -281,6 +283,34 @@ impl ProjectConfig {
 
 pub fn project_path(ws: &Workspace) -> AppResult<PathBuf> {
     ws.resolve(".open-latex-ide/project.json")
+}
+
+const PROJECT_README: &str = "\
+# Open LaTeX IDE
+
+Write, build, and preview LaTeX documents with Open LaTeX IDE, a free, open-source desktop editor.
+
+[Open LaTeX IDE on GitHub](https://github.com/timbornemann/Open-LaTeX-IDE)
+";
+
+pub(crate) fn ensure_project_readme(ws: &Workspace) -> AppResult<()> {
+    let directory = ws.resolve(".open-latex-ide")?;
+    fs::create_dir_all(&directory)?;
+    let metadata = directory.symlink_metadata()?;
+    if !metadata.is_dir() || !regular_entry(&metadata) {
+        return Err(AppError::new("UNSUPPORTED_ENTRY", ".open-latex-ide"));
+    }
+
+    let path = ws.resolve(".open-latex-ide/README.md")?;
+    match path.symlink_metadata() {
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    match atomic_create(&path, PROJECT_README.as_bytes()) {
+        Err(error) if error.code == "ALREADY_EXISTS" => Ok(()),
+        result => result,
+    }
 }
 
 pub fn get_project(ws: &Workspace) -> AppResult<ProjectConfig> {
@@ -1538,6 +1568,42 @@ mod tests {
         let restored: TrustData = serde_json::from_value(persisted).unwrap();
         assert_eq!(restored.grants["workspace"][1], second);
     }
+    #[test]
+    fn project_readme_is_created_in_a_fresh_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+
+        ensure_project_readme(&ws).unwrap();
+        let readme = fs::read_to_string(root.path().join(".open-latex-ide/README.md")).unwrap();
+        assert!(readme.starts_with("# Open LaTeX IDE\n"));
+        assert!(readme.contains("](https://github.com/timbornemann/Open-LaTeX-IDE)"));
+    }
+
+    #[test]
+    fn project_readme_backfills_legacy_metadata_and_keeps_user_edits() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        set_project(&ws, ProjectConfig::default()).unwrap();
+        let directory = root.path().join(".open-latex-ide");
+        let config_path = directory.join("project.json");
+        let original_config = fs::read(&config_path).unwrap();
+        let ignore = directory.join(".gitignore");
+        fs::write(&ignore, "/build/\n/custom/\n").unwrap();
+
+        ensure_project_readme(&ws).unwrap();
+        let readme = directory.join("README.md");
+        assert_eq!(fs::read_to_string(&readme).unwrap(), PROJECT_README);
+        fs::write(&readme, "# Local project notes\n").unwrap();
+        ensure_project_readme(&ws).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&readme).unwrap(),
+            "# Local project notes\n"
+        );
+        assert_eq!(fs::read(config_path).unwrap(), original_config);
+        assert_eq!(fs::read_to_string(ignore).unwrap(), "/build/\n/custom/\n");
+    }
+
     #[cfg(windows)]
     #[test]
     fn project_config_rejects_junction_escape() {
@@ -1562,5 +1628,10 @@ mod tests {
             "PATH_OUTSIDE_WORKSPACE"
         );
         assert!(!outside.path().join("project.json").exists());
+        assert_eq!(
+            ensure_project_readme(&ws).unwrap_err().code,
+            "PATH_OUTSIDE_WORKSPACE"
+        );
+        assert!(!outside.path().join("README.md").exists());
     }
 }

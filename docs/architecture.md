@@ -59,6 +59,8 @@ Rust services:
 
 The shareable file `.open-latex-ide/project.json` uses a versioned schema. Version 1 contains `schemaVersion`, `mainDocument`, a selected PDF engine/profile, optional `pdfEngineMode`, an HTML profile, an optional bibliography file, a document language override, custom build profiles, and an optional output-directory override. Paths are project-relative and validated when loaded. Unknown future fields are preserved when possible. An invalid file is left untouched and reported with a repair action.
 
+After opening a workspace, the native host creates `.open-latex-ide/README.md` if it is missing. This also covers existing workspaces on their next open or automatic restoration. The README contains a short project introduction and a link to the public repository. Existing files are preserved. A workspace can still open if the README cannot be written.
+
 A null `mainDocument` selects automatic detection. The backend scans saved project sources within bounds and exposes the effective path and its origin separately from the explicit setting. The same resolution is used for build validation, language completion, and PDF engine selection. Discovery leaves the project file untouched. A missing explicit source remains available to repair in the settings and has no effective path.
 
 Generated output defaults to `.open-latex-ide/build/pdf/` and `.open-latex-ide/build/html/`. The IDE creates `.open-latex-ide/.gitignore` to ignore only the build directory, without editing the project's root ignore rules. Output folders are hidden from the normal tree but can be revealed on request.

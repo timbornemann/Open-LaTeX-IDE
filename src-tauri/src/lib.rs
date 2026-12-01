@@ -560,6 +560,7 @@ fn open_root_mode(
         if let Some(file) = requested_file {
             queue_requested_file(app, state, &owner, &ws.id, file)?;
         }
+        let _ = config::ensure_project_readme(&ws);
         let recent_error = config::record_recent(&ws.root)
             .err()
             .map(|error| AppError::new("RESUME_SAVE_FAILED", error.detail.unwrap_or_default()));
@@ -688,6 +689,7 @@ fn open_root_mode(
     if let Some(file) = requested_file {
         queue_requested_file(app, state, &label, &ws.id, file)?;
     }
+    let _ = config::ensure_project_readme(&ws);
     let recent_error = config::record_recent(&ws.root)
         .err()
         .map(|error| AppError::new("RESUME_SAVE_FAILED", error.detail.unwrap_or_default()));
