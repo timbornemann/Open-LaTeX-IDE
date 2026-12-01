@@ -2,6 +2,7 @@ import type { Completion } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import type { ProjectCompletionSymbol } from "./bridge";
 import { t, type Key, type Language } from "./i18n";
+import { latexArguments } from "./latexCompletionCatalog";
 import {
   boundedCompletionText,
   completionDocumentation,
@@ -9,7 +10,6 @@ import {
 } from "./lspCompletion";
 
 // These examples also apply when TexLab provides the corresponding command.
-// The catalog does not add candidates or change how they are inserted.
 const commandExamples: Record<string, readonly [Key, string]> = {
   begin: ["latexBegin", "\\begin{itemize}\n  \\item Text\n\\end{itemize}"],
   end: ["latexEnd", "\\end{itemize}"],
@@ -62,15 +62,13 @@ export function completionInformation({
   partial: boolean;
   language: () => Language;
 }): Completion["info"] {
-  const example =
-    command && !project && remote?.detail !== "user-defined" &&
-    Object.hasOwn(commandExamples, name)
-      ? commandExamples[name]
-      : undefined;
-  if (!example && !project && !remote?.documentation) return undefined;
+  const knownCommand = command && !project && remote?.detail !== "user-defined";
+  const example = knownCommand && Object.hasOwn(commandExamples, name) ? commandExamples[name] : undefined;
+  const signature = knownCommand && !example ? latexArguments(name) : undefined;
+  if (!example && !signature?.length && !project && !remote?.documentation) return undefined;
   return () => {
     const documentation = completionDocumentation(remote);
-    if (!example && !project && !documentation) return null;
+    if (!example && !signature?.length && !project && !documentation) return null;
     const locale = language();
     const panel = document.createElement("div");
     panel.className = "cm-completion-details";
@@ -100,6 +98,12 @@ export function completionInformation({
     } else if (example) {
       paragraph(t(locale, example[0]));
       codeBlock("completionExample", example[1]);
+    } else if (signature?.length) {
+      const slots = signature.map(({ kind, label }) => {
+        const argument = t(locale, label);
+        return kind === "required" ? `{${argument}}` : `[${argument}]`;
+      });
+      codeBlock("completionSyntax", "\\" + name + slots.join(""));
     }
     if (documentation) paragraph(documentation);
     return panel;

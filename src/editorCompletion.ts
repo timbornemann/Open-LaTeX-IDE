@@ -4,6 +4,7 @@ import {
   type CompletionContext,
   pickedCompletion,
   snippet,
+  startCompletion,
 } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import {
@@ -20,44 +21,16 @@ import {
   type LspCompletion,
 } from "./lspCompletion";
 import { completionInformation } from "./editorCompletionDetails";
+import { latexArgumentContext, rememberLatexCommandSignature } from "./editorArgumentHints";
+import { completeLatexPath } from "./editorPathCompletion";
+import { latexArguments, latexCompletionCommands } from "./latexCompletionCatalog";
+import { parentDirectory } from "./explorerPaths";
 import { t, type Language } from "./i18n";
 
 type Snapshot = (
   path: string,
   includeBuffers?: boolean,
 ) => ProjectCompletionSnapshot | null;
-const commands = [
-  "begin",
-  "end",
-  "section",
-  "subsection",
-  "label",
-  "ref",
-  "cite",
-  "textbf",
-  "emph",
-  "includegraphics",
-  "frac",
-  "sqrt",
-  "sum",
-  "int",
-  "alpha",
-  "beta",
-  "gamma",
-];
-type SnippetLabels = {
-  environment: string;
-  numerator: string;
-  denominator: string;
-  title: string;
-  key: string;
-};
-const templates = (labels: SnippetLabels): Record<string, string> => ({
-  begin: `begin{\${1:${labels.environment}}}\n  \${0}\n\\end{\${1:${labels.environment}}}`,
-  frac: `frac{\${1:${labels.numerator}}}{\${2:${labels.denominator}}}\${0}`,
-  section: `section{\${1:${labels.title}}}\${0}`,
-  cite: `cite{\${1:${labels.key}}}\${0}`,
-});
 type Candidate = {
   name: string;
   project?: ProjectCompletionSymbol;
@@ -87,13 +60,15 @@ function applyCandidate(
   commandContext: boolean,
   environment: boolean,
   beginEnvironment: boolean,
-  labels: SnippetLabels,
+  language: Language,
 ): Completion["apply"] {
   return (view, completion, from, to) => {
     const item = candidate.remote;
     const fallbackEnd =
       commandContext || environment ? afterToken(view, to, environment) : to;
-    const range = item
+    const builtinArguments = commandContext && !candidate.project && item?.detail !== "user-defined"
+      ? latexArguments(candidate.name) : undefined;
+    const range = item && !builtinArguments && !(commandContext && candidate.project)
       ? completionRange(view.state.doc, item, from, fallbackEnd)
       : { from, to: fallbackEnd };
     const precedingSlash =
@@ -103,6 +78,7 @@ function applyCandidate(
       view.state.doc.sliceString(range.from, range.from + 1) === "\\";
     const addSlash = commandContext && rangeStartsSlash && !precedingSlash;
     const followingArgs = commandContext && hasArguments(view, range.to);
+    const required = builtinArguments?.filter((argument) => argument.kind === "required");
     let text: string;
     let active: string | null = null;
     if (candidate.project && commandContext) {
@@ -143,14 +119,14 @@ function applyCandidate(
             ).join("") +
             "${0}";
       }
-    } else if (
-      candidate.builtin &&
-      commandContext &&
-      templates(labels)[candidate.name] &&
-      !followingArgs
-    ) {
+    } else if (builtinArguments) {
       text = candidate.name;
-      active = templates(labels)[candidate.name];
+      if (!followingArgs && candidate.name === "begin") {
+        const label = t(language, "completionEnvironment");
+        active = "begin{${1:" + label + "}}\n  ${0}\n\\end{${1:" + label + "}}";
+      } else if (!followingArgs && required?.length) {
+        active = text + required.map((_, i) => "{${" + (i + 1) + "}}").join("") + "${0}";
+      }
     } else if (item) {
       text = followingArgs ? candidate.name : completionText(item).text;
       active = followingArgs ? null : completionSnippet(item);
@@ -176,6 +152,17 @@ function applyCandidate(
           Transaction.userEvent.of("input.complete"),
         ],
       });
+    if (candidate.project && commandContext) {
+      view.dispatch({
+        effects: rememberLatexCommandSignature.of({
+          name: candidate.name,
+          commandStart: range.from - Number(precedingSlash),
+          requiredArguments: candidate.project.requiredArguments,
+          signature: candidate.project.signature,
+        }),
+      });
+    }
+    if (active && required?.[0]?.path) startCompletion(view);
   };
 }
 
@@ -199,11 +186,18 @@ export function editorCompletions(
   workspaceId: string,
   path: string,
   snapshot: Snapshot | undefined,
-  partialLabel: () => string,
-  snippetLabels: () => SnippetLabels,
   language: () => Language,
 ) {
   return async (context: CompletionContext) => {
+    if (!/\.bib$/i.test(path)) {
+      const argument = latexArgumentContext(context.state, context.pos);
+      if (argument?.argument?.path) {
+        const captured = snapshot?.(path, false) ?? null;
+        const baseDirectory = parentDirectory(captured?.mainPath ?? "");
+        return completeLatexPath(context, workspaceId, baseDirectory, argument, argument.argument.path,
+          language(), () => (snapshot?.(path, false)?.scope ?? null) === (captured?.scope ?? null), path);
+      }
+    }
     const before = context.state.doc
       .lineAt(context.pos)
       .text.slice(0, context.pos - context.state.doc.lineAt(context.pos).from);
@@ -353,7 +347,7 @@ export function editorCompletions(
             };
         }
       if (commandContext)
-        for (const name of commands) {
+        for (const name of latexCompletionCommands) {
           const candidate = candidates.get(name);
           if (candidate) candidate.builtin = true;
           else candidates.set(name, { name, builtin: true });
@@ -367,11 +361,11 @@ export function editorCompletions(
         if (candidate) candidate.remote ??= item;
         else candidates.set(name, { name, remote: item });
       }
-      const labels = snippetLabels();
+      const locale = language();
       const partial = projectItems?.partial ?? false;
-      const partialDetail = partial ? " · " + partialLabel() : "";
-      const builtinDetail = t(language(), "completionBuiltin");
-      const userDefinedDetail = t(language(), "completionUserDefined");
+      const partialDetail = partial ? " · " + t(locale, "completionPartial") : "";
+      const builtinDetail = t(locale, "completionBuiltin");
+      const userDefinedDetail = t(locale, "completionUserDefined");
       const options: Completion[] = [...candidates.values()].map(
         (candidate) => {
           const filter = commandContext
@@ -413,7 +407,7 @@ export function editorCompletions(
               commandContext,
               environment,
               envMatch?.[1] === "begin",
-              labels,
+              locale,
             ),
           };
         },

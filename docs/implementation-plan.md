@@ -50,6 +50,8 @@ The sidebar outline follows the effective main document and its included files i
 
 Current completion merges version-guarded TexLab suggestions with built-ins and a bounded index of static project declarations, including unsaved imported buffers. That index also supplies original source excerpts and jump targets for custom-command previews. Complex TeX expansion remains outside this index.
 
+Verify insertion of required braces, keyboard navigation between arguments, and contextual hints for typed and completed commands. Verify file suggestions inside path arguments with a nested main document, a partial directory name, and a stopped language service. Keep existing arguments, bibliography and label completion, and the active undo history intact.
+
 **Exit gate:** Included files and large bibliographies produce useful completion without blocking typing. Grammar starts lazily, remains offline, and survives server restart. Formatting is manual by default; format-on-save requires an explicit setting. The editor/build continue when either language server is unavailable.
 
 ## Stage 5 — research and guided project changes

@@ -13,9 +13,9 @@ import { Editor } from "../Editor";
 import type { ProjectCompletionSnapshot } from "../bridge";
 import type { Language } from "../i18n";
 
-const mocks = vi.hoisted(() => ({ project: vi.fn(), request: vi.fn() }));
+const mocks = vi.hoisted(() => ({ project: vi.fn(), request: vi.fn(), tree: vi.fn() }));
 vi.mock("../bridge", () => ({
-  api: { projectCompletionSymbols: mocks.project },
+  api: { projectCompletionSymbols: mocks.project, listTree: mocks.tree },
   requestLsp: mocks.request,
 }));
 
@@ -37,6 +37,7 @@ beforeEach(() => {
     value: () => new DOMRect(),
   });
   mocks.request.mockResolvedValue([]);
+  mocks.tree.mockResolvedValue({ entries: [], nextCursor: null, workspaceRevision: 1 });
   mocks.project.mockResolvedValue({
     symbols: [],
     partial: false,
@@ -53,7 +54,7 @@ afterEach(() => {
   else delete (Range.prototype as Partial<Range>).getBoundingClientRect;
 });
 
-function setup(text: string, cursor = text.length, language: Language = "en") {
+function setup(text: string, cursor = text.length, language: Language = "en", mainPath?: string) {
   let scope = "scope-1";
   const snapshot = (
     path: string,
@@ -62,6 +63,7 @@ function setup(text: string, cursor = text.length, language: Language = "en") {
     workspaceId: "w",
     activePath: path,
     activeVersion: 3,
+    mainPath,
     buffers: include
       ? [
           { path, text, version: 3 },
@@ -128,6 +130,69 @@ async function choose(editor: EditorView, label: string) {
 }
 
 describe("editor completion", () => {
+  it("adds required groups, highlights each argument and advances by Tab", async () => {
+    const { editor, save } = setup("\\fr", 3, "de");
+    await choose(editor, "\\frac");
+    expect(editor.state.doc.toString()).toBe("\\frac{}{}");
+    expect(editor.state.selection.main.head).toBe(6);
+    expect(editor.dom.querySelector(".cm-argument-hint-active")?.textContent).toContain("Zähler");
+    editor.dispatch(editor.state.replaceSelection("a"));
+    fireEvent.keyDown(editor.contentDOM, { key: "Tab" });
+    expect(editor.state.selection.main.head).toBe(9);
+    expect(editor.dom.querySelector(".cm-argument-hint-active")?.textContent).toContain("Nenner");
+    editor.dispatch(editor.state.replaceSelection("b"));
+    fireEvent.keyDown(editor.contentDOM, { key: "Tab" });
+    expect(editor.state.doc.toString()).toBe("\\frac{a}{b}");
+    expect(editor.state.selection.main.head).toBe(11);
+    expect(editor.dom.querySelector(".cm-argument-hint")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["\\textb", 6, "\\textbf", "\\textbf{}"],
+    ["\\textbExtra{Already here}", 6, "\\textbf", "\\textbf{Already here}"],
+    ["\\includegr[width=2cm]{chart.png}", 10, "\\includegraphics", "\\includegraphics[width=2cm]{chart.png}"],
+    ["\\alp", 4, "\\alpha", "\\alpha"],
+  ])("completes %s with the known required braces and preserves existing text", async (text, cursor, selection, result) => {
+    const { editor } = setup(text, cursor);
+    await choose(editor, selection);
+    expect(editor.state.doc.toString()).toBe(result);
+    expect(undo(editor)).toBe(true);
+    expect(editor.state.doc.toString()).toBe(text);
+  });
+
+  it("browses project paths inside an inserted input snippet without TexLab", async () => {
+    mocks.tree.mockImplementation(async (_workspace, directory: string) => ({
+      entries: directory === "paper" ? [
+        { name: "sections", path: "paper/sections", kind: "directory" },
+        { name: "references.bib", path: "paper/references.bib", kind: "file" },
+      ] : [
+        { name: "intro.tex", path: "paper/sections/intro.tex", kind: "file" },
+      ],
+      nextCursor: null,
+      workspaceRevision: 1,
+    }));
+    const { editor } = setup("\\inp", 4, "en", "paper/book.tex");
+    await choose(editor, "\\input");
+    expect(editor.state.doc.toString()).toBe("\\input{}");
+    expect(editor.state.selection.main.head).toBe(7);
+    mocks.request.mockClear();
+    async function pickPath(label: string) {
+      await waitFor(() => expect(currentCompletions(editor.state).some((item) => item.label === label)).toBe(true));
+      expect(currentCompletions(editor.state).some((item) => item.label.endsWith(".bib"))).toBe(false);
+      editor.dispatch({ effects: setSelectedCompletion(currentCompletions(editor.state).findIndex((item) => item.label === label)) });
+      await waitFor(() => expect(acceptCompletion(editor)).toBe(true));
+    }
+    await pickPath("sections/");
+    expect(editor.state.doc.toString()).toBe("\\input{sections/}");
+    await pickPath("intro.tex");
+    expect(editor.state.doc.toString()).toBe("\\input{sections/intro.tex}");
+    fireEvent.keyDown(editor.contentDOM, { key: "Tab" });
+    expect(editor.state.selection.main.head).toBe(editor.state.doc.length);
+    expect(mocks.tree.mock.calls.map((call) => call[1])).toEqual(["paper", "paper/sections"]);
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["en", "Example", "Sets a fraction with the numerator above the denominator in math mode."],
     ["de", "Beispiel", "Setzt im Mathemodus einen Bruch mit dem Zähler über dem Nenner."],

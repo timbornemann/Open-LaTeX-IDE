@@ -351,18 +351,19 @@ export function useWorkspace(
     const w = workspaceRef.current;
     const activeVersion = lspVersions.current[path];
     if (!w || !documentsRef.current[path] || !activeVersion) return null;
+    const mainPath = effectiveMainDocument(w) || undefined;
     const entries = Object.entries(documentsRef.current)
       .filter(([name]) => /\.(?:tex|ltx|sty|cls|tikz|bib)$/i.test(name))
       .sort(([a], [b]) => a.localeCompare(b));
     const scope = JSON.stringify([w.workspaceId, sessionEpoch.current, completionGraphGeneration.current,
-      effectiveMainDocument(w), texlabGeneration.current,
+      mainPath, texlabGeneration.current,
       entries.map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion])]);
     const versions = entries.map(([name]) => ({ path: name, version: lspVersions.current[name] }));
     const documentVersions = versions.length <= 128 && versions.every((item) => item.version > 0) ? versions : null;
     const { buffers, excludedPaths } = includeBuffers
       ? boundedSourceBuffers(entries, path, (name) => lspVersions.current[name])
       : { buffers: [], excludedPaths: [] };
-    return { workspaceId: w.workspaceId, activePath: path, activeVersion, buffers, excludedPaths, documentVersions, partial: excludedPaths.length > 0, scope };
+    return { workspaceId: w.workspaceId, activePath: path, activeVersion, mainPath, buffers, excludedPaths, documentVersions, partial: excludedPaths.length > 0, scope };
   }, []);
   const projectOutlineSnapshot = useCallback((includeBuffers = true): ProjectOutlineSnapshot | null => {
     const w = workspaceRef.current;

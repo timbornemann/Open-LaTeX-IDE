@@ -33,6 +33,7 @@ import { openEditorFind, openEditorReplace, useEditorSearch } from "./EditorSear
 import { useEditorQuickFixes } from "./editorQuickFixes";
 import { editorCompletions } from "./editorCompletion";
 import { editorCompletionDetailsTheme } from "./editorCompletionDetails";
+import { editorArgumentHints } from "./editorArgumentHints";
 import { editorDefinitions, editorDefinitionTheme } from "./editorDefinition";
 import type { LspRange } from "./lspActions";
 import { t, type Language } from "./i18n";
@@ -217,6 +218,7 @@ export function Editor({
   const languageRef = useRef(language);
   languageRef.current = language;
   const languageMode = useRef(new Compartment());
+  const argumentHints = useRef(new Compartment());
   const keyboard = useRef(new Compartment());
   const accessibility = useRef(new Compartment());
   const editorLabel = t(language, "editorSource").replace("{path}", path);
@@ -304,15 +306,10 @@ export function Editor({
           }),
           lintGutter(),
           editorCompletionDetailsTheme,
+          argumentHints.current.of(isLatex ? editorArgumentHints(language) : []),
           autocompletion({
             override: isLatex || isBib
-              ? [editorCompletions(workspaceId, path, (name, include) => completionRef.current?.(name, include) ?? null, () => t(languageRef.current, "completionPartial"), () => ({
-                  environment: t(languageRef.current, "completionEnvironment"),
-                  numerator: t(languageRef.current, "completionNumerator"),
-                  denominator: t(languageRef.current, "completionDenominator"),
-                  title: t(languageRef.current, "completionTitle"),
-                  key: t(languageRef.current, "completionKey"),
-                }), () => languageRef.current)]
+              ? [editorCompletions(workspaceId, path, (name, include) => completionRef.current?.(name, include) ?? null, () => languageRef.current)]
               : [],
           }),
           syntaxHighlighting(syntaxStyle),
@@ -376,6 +373,11 @@ export function Editor({
       effects: accessibility.current.reconfigure(EditorView.contentAttributes.of({ "aria-label": editorLabel })),
     });
   }, [editorLabel]);
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: argumentHints.current.reconfigure(isLatex ? editorArgumentHints(language) : []),
+    });
+  }, [isLatex, language]);
   useEffect(() => {
     const editor = view.current;
     if (editor) {
