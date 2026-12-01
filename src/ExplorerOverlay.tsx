@@ -1,6 +1,6 @@
 import {
   ClipboardPaste, Copy, CopyPlus, FilePlus2, FolderOpen, FolderPlus, Link,
-  ListTree, Pencil, Scissors, Star, Trash2, type LucideIcon,
+  ListTree, Pencil, Pin, PinOff, Scissors, Star, Trash2, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -12,10 +12,10 @@ import { Button, Notice, TextField } from "./ui";
 export type ExplorerCommand =
   | "open" | "toggle" | "newFile" | "newFolder" | "rename" | "cut" | "copy"
   | "paste" | "duplicate" | "copyPath" | "copyRelativePath" | "reveal" | "setMain"
-  | "delete";
+  | "togglePin" | "delete";
 
 export function ExplorerMenu({
-  language, entry, anchor, expanded, canPaste, isMain, onDismiss, onAction,
+  language, entry, anchor, expanded, canPaste, isMain, isPinned, onDismiss, onAction,
 }: {
   language: Language;
   entry: TreeEntry | null;
@@ -23,6 +23,7 @@ export function ExplorerMenu({
   expanded: boolean;
   canPaste: boolean;
   isMain: boolean;
+  isPinned?: boolean;
   onDismiss: () => void;
   onAction: (command: ExplorerCommand) => void;
 }) {
@@ -47,6 +48,7 @@ export function ExplorerMenu({
     action("open", "explorerOpen", FolderOpen, { shortcut: "Enter" });
     if (/\.(tex|ltx)$/i.test(entry.path))
       action("setMain", "explorerSetMain", Star, { enabled: !isMain });
+    action("togglePin", isPinned ? "explorerUnpin" : "explorerPin", isPinned ? PinOff : Pin);
   } else {
     if (entry)
       action("toggle", expanded ? "explorerCollapse" : "explorerExpand", ListTree);

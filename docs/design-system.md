@@ -135,6 +135,8 @@ Explorer rows use file and open/closed folder icons, branch guides, and the shar
 
 When dragging an Explorer row, identify the source and highlight the destination folder or project root. Keep the keyboard move workflow through Cut and Paste available. Reuse the reference review when a drop changes document paths.
 
+Mark pinned files with a small pin icon and a localized accessible description. Keep the file icon, row height, and focus treatment. Offer pin and unpin through the file context menu.
+
 ## Themes
 
 Theme files are declarative JSON, not arbitrary CSS. The public theme contract is versioned:

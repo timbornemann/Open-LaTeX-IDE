@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
+import { ChevronDown, ChevronRight, File, Folder, FolderOpen, Pin } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TreeEntry } from "./bridge";
 import type { ExplorerDrag } from "./explorerDrag";
@@ -8,6 +8,13 @@ import { TreeRow } from "./ui";
 const rowHeight = 28;
 const overscan = 8;
 const hoverExpandDelay = 600;
+
+function revealRow(index: number, scrollTop: number, height: number, maxScroll: number) {
+  const top = index * rowHeight;
+  return Math.max(0, Math.min(maxScroll,
+    top < scrollTop ? top : Math.max(scrollTop, top + rowHeight - height),
+  ));
+}
 
 export type ExplorerContextAnchor = {
   x: number;
@@ -29,6 +36,8 @@ export function FileTree({
   expanded,
   selected,
   cutPath,
+  pinnedPaths,
+  pinnedLabel,
   label,
   loading,
   drag,
@@ -42,6 +51,8 @@ export function FileTree({
   expanded: Record<string, boolean>;
   selected: string | null;
   cutPath?: string | null;
+  pinnedPaths?: ReadonlySet<string>;
+  pinnedLabel?: string;
   label?: string;
   loading?: Record<string, boolean>;
   drag?: ExplorerDrag;
@@ -53,6 +64,7 @@ export function FileTree({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const previousEntries = useRef(entries);
+  const previousPinnedPaths = useRef(pinnedPaths);
   const pendingKeyboardFocus = useRef(false);
   const scrollOffset = useRef(0);
   const dragScrollFrame = useRef<number | null>(null);
@@ -85,17 +97,20 @@ export function FileTree({
   const start = Math.max(0, first - overscan);
   const end = Math.min(entries.length, first + Math.ceil(height / rowHeight) + overscan);
   const currentIndex = indices.get(focusedPath ?? selected ?? "");
+  const reorderedPinIndex = focusedPath &&
+    (previousPinnedPaths.current?.has(focusedPath) ?? false) !== (pinnedPaths?.has(focusedPath) ?? false)
+    ? currentIndex : undefined;
   const focusedIndex = currentIndex !== undefined && currentIndex >= start && currentIndex < end
     ? currentIndex
     : first;
   const renderedRows = entries.slice(start, end).map((entry, offset) => ({ entry, index: start + offset }));
   const dragIndex = drag?.source ? indices.get(drag.source.path) : undefined;
-  if (dragIndex !== undefined && (dragIndex < start || dragIndex >= end)) {
-    // Keep the native drag source alive while virtual rows scroll away.
-    const pinned = { entry: entries[dragIndex], index: dragIndex };
-    if (dragIndex < start) renderedRows.unshift(pinned);
-    else renderedRows.push(pinned);
+  // Keep the drag source and a focused file being reordered mounted until the viewport catches up.
+  for (const index of new Set([dragIndex, reorderedPinIndex])) {
+    if (index !== undefined && (index < start || index >= end))
+      renderedRows.push({ entry: entries[index], index });
   }
+  if (renderedRows.length > end - start) renderedRows.sort((a, b) => a.index - b.index);
 
   const hoveredFolder = drag?.target ? entries[indices.get(drag.target) ?? -1] : undefined;
   const collapsedTarget = hoveredFolder?.kind === "directory" && !expanded[hoveredFolder.path] ? hoveredFolder : undefined;
@@ -135,24 +150,25 @@ export function FileTree({
 
   useLayoutEffect(() => {
     const previous = previousEntries.current;
-    if (previous === entries || !host.current) return;
+    previousPinnedPaths.current = pinnedPaths;
+    const node = host.current;
+    if (previous === entries || !node) return;
     previousEntries.current = entries;
     const previousTop = scrollOffset.current;
-    if (previousTop === 0) return;
+    const revealPin = reorderedPinIndex !== undefined && node.contains(node.ownerDocument.activeElement);
+    if (previousTop === 0 && !revealPin) return;
     const anchorIndex = Math.floor(previousTop / rowHeight);
     let path = previous[anchorIndex]?.path;
     while (path && !indices.has(path)) path = parentDirectory(path);
     const index = path ? indices.get(path) : undefined;
-    const nextTop = Math.min(
-      maxScroll,
-      index === undefined ? previousTop : index * rowHeight + previousTop % rowHeight,
-    );
+    const nextTop = revealPin ? revealRow(reorderedPinIndex, previousTop, height, maxScroll)
+      : Math.min(maxScroll, index === undefined ? previousTop : index * rowHeight + previousTop % rowHeight);
     if (nextTop !== previousTop) {
-      host.current.scrollTop = nextTop;
+      node.scrollTop = nextTop;
       scrollOffset.current = nextTop;
       setScrollTop(nextTop);
     }
-  }, [entries, indices, maxScroll]);
+  }, [entries, height, indices, maxScroll, pinnedPaths, reorderedPinIndex]);
 
   useLayoutEffect(() => {
     if (!pendingKeyboardFocus.current) return;
@@ -210,12 +226,7 @@ export function FileTree({
     if (next === current) return;
     pendingKeyboardFocus.current = true;
     setFocusedPath(entries[next].path);
-    const nextTop = next * rowHeight;
-    const top = Math.max(0, Math.min(maxScroll,
-      nextTop < scrollTop
-        ? nextTop
-        : Math.max(scrollTop, nextTop + rowHeight - height),
-    ));
+    const top = revealRow(next, scrollTop, height, maxScroll);
     if (top !== scrollTop) {
       host.current?.scrollTo({ top });
       scrollOffset.current = top;
@@ -265,12 +276,14 @@ export function FileTree({
           const directory = entry.kind === "directory";
           const open = directory && !!expanded[entry.path];
           const busy = directory && open && !!loading?.[entry.path];
+          const pinned = !directory && pinnedPaths?.has(entry.path);
           const Icon = directory ? open ? FolderOpen : Folder : File;
           return (
             <div
               key={entry.path}
               data-tree-index={index}
               data-cut={cutPath === entry.path ? "" : undefined}
+              data-explorer-pinned={pinned ? "" : undefined}
               data-explorer-drag-source={drag?.source?.path === entry.path ? "" : undefined}
               data-explorer-drop-target={drag?.target === entry.path ? "" : undefined}
               draggable={drag?.enabled}
@@ -291,6 +304,7 @@ export function FileTree({
               </span>
               <TreeRow
                 label={entry.name}
+                description={pinned ? pinnedLabel : undefined}
                 depth={guides.length}
                 directory={directory}
                 expanded={open}
@@ -303,6 +317,7 @@ export function FileTree({
                 onClick={() => onOpen(entry)}
                 onExpand={() => onExpand(entry)}
               />
+              {pinned && <Pin size={12} className="explorer-pin-indicator" aria-hidden="true" />}
             </div>
           );
         })}

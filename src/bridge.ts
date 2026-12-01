@@ -117,6 +117,7 @@ export type WorkspaceSession = {
   groups?: EditorGroup[];
   activeGroup?: string;
   groupSizes?: number[];
+  explorerPins?: string[];
 };
 export type DictionaryLanguage =
   | "en-US"

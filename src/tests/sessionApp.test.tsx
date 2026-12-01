@@ -268,6 +268,46 @@ describe("App project session flow", () => {
     expect(api.restoreLastWorkspace).toHaveBeenCalledOnce();
   });
 
+  it("keeps Explorer pins personal to each workspace when switching and returning", async () => {
+    settings.previewMode = "manual";
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    vi.spyOn(api, "listTree").mockResolvedValue({
+      entries: [
+        { path: "main.tex", name: "main.tex", kind: "file" },
+        { path: "appendix.tex", name: "appendix.tex", kind: "file" },
+      ],
+      nextCursor: null,
+      workspaceRevision: 1,
+    });
+    vi.spyOn(api, "prepareWorkspaceOpen")
+      .mockResolvedValueOnce(prepared())
+      .mockResolvedValueOnce({
+        ...prepared(), token: "switch-2", currentWorkspaceId: second.workspaceId,
+        target: { rootName: first.rootName, rootPath: first.rootPath, requestedFile: null },
+      });
+    const complete = vi.spyOn(api, "completeWorkspaceOpen")
+      .mockResolvedValueOnce(second).mockResolvedValueOnce(first);
+    render(<App />);
+
+    const tree = () => within(screen.getByRole("tree", { name: "Explorer" }));
+    const main = await within(await screen.findByRole("tree", { name: "Explorer" })).findByRole("treeitem", { name: "main.tex" });
+    fireEvent.contextMenu(main);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin file" }));
+    await choosePaletteCommand("Open folder");
+    await waitFor(() => expect(complete).toHaveBeenCalledWith("switch-1"));
+    await waitFor(() => expect(screen.getAllByText(second.rootName).length).toBeGreaterThan(0));
+    expect(settings.workspaceSessions.first.explorerPins).toEqual(["main.tex"]);
+    expect(await tree().findByRole("treeitem", { name: "main.tex" })).not.toHaveAccessibleDescription("Pinned");
+    expect(tree().getAllByRole("treeitem")[0]).toHaveAccessibleName("appendix.tex");
+
+    await choosePaletteCommand("Open folder");
+    await waitFor(() => expect(complete).toHaveBeenCalledWith("switch-2"));
+    await waitFor(() => expect(screen.getAllByText(first.rootName).length).toBeGreaterThan(0));
+    expect(await tree().findByRole("treeitem", { name: "main.tex" })).toHaveAccessibleDescription("Pinned");
+    expect(tree().getAllByRole("treeitem")[0]).toHaveAccessibleName("main.tex");
+    expect(settings.workspaceSessions.second?.explorerPins ?? []).toEqual([]);
+  });
+
   it("shows an actionable notice when startup restoration is unavailable", async () => {
     vi.mocked(api.restoreLastWorkspace).mockRejectedValue({ code: "WORKSPACE_UNAVAILABLE", localizationKey: "operationFailed", retryable: true });
     render(<App />);

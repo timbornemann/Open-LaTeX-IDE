@@ -132,12 +132,14 @@ describe("Explorer file actions in the IDE", () => {
     expect(folderActions.getByRole("menuitem", { name: "New file" })).toBeInTheDocument();
     expect(folderActions.getByRole("menuitem", { name: "Paste" })).toHaveAttribute("aria-disabled", "true");
     expect(folderActions.queryByRole("menuitem", { name: "Set as main document" })).toBeNull();
+    expect(folderActions.queryByRole("menuitem", { name: "Pin file" })).toBeNull();
     choose(folderMenu, "Show in system file manager");
     expect(api.revealEntry).toHaveBeenCalledExactlyOnceWith(workspace.workspaceId, folder.path);
 
     const rootMenu = openContext(screen.getByRole("tree", { name: "Explorer" }), "Folder actions");
     expect(within(rootMenu).getByRole("menuitem", { name: "New folder" })).toBeInTheDocument();
     expect(within(rootMenu).queryByRole("menuitem", { name: "Rename" })).toBeNull();
+    expect(within(rootMenu).queryByRole("menuitem", { name: "Pin file" })).toBeNull();
     expect(within(rootMenu).queryByRole("menuitem", { name: "Delete" })).toBeNull();
 
     choose(openContext(file, "File actions"), "Delete");
@@ -147,6 +149,36 @@ describe("Explorer file actions in the IDE", () => {
     fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
     expect(api.deleteEntry).not.toHaveBeenCalled();
     expect(file).toBeInTheDocument();
+    expect(api.moveEntry).not.toHaveBeenCalled();
+  });
+
+  it("pins and unpins files among their own siblings while keeping folders first", async () => {
+    entries.push(
+      { path: "chapters/appendix", name: "appendix", kind: "directory" },
+      { path: "chapters/alpha.tex", name: "alpha.tex", kind: "file" },
+      { path: "chapters/section.tex", name: "section.tex", kind: "file" },
+    );
+    const tree = await openExplorer();
+    fireEvent.click(await tree.findByRole("treeitem", { name: folder.name }));
+    const nestedFile = await tree.findByRole("treeitem", { name: "section.tex" });
+    const rootFile = tree.getByRole("treeitem", { name: main.name });
+    const rowNames = () => tree.getAllByRole("treeitem").map((row) => row.querySelector(".tree-entry-name")?.textContent);
+    expect(rowNames()).toEqual(["chapters", "appendix", "alpha.tex", "section.tex", "draft.tex", "main.tex"]);
+
+    nestedFile.focus();
+    fireEvent.keyDown(nestedFile, { key: "F10", shiftKey: true });
+    choose(screen.getByRole("menu", { name: "File actions" }), "Pin file");
+    expect(nestedFile).toHaveFocus();
+    await waitFor(() => expect(nestedFile).toHaveAccessibleDescription("Pinned"));
+    expect(nestedFile.closest(".explorer-tree-item")?.querySelector(".explorer-pin-indicator")).toBeInTheDocument();
+    choose(openContext(rootFile, "File actions"), "Pin file");
+    await waitFor(() => expect(rowNames()).toEqual(["chapters", "appendix", "section.tex", "alpha.tex", "main.tex", "draft.tex"]));
+
+    choose(openContext(nestedFile, "File actions"), "Unpin file");
+    await waitFor(() => expect(nestedFile).not.toHaveAccessibleDescription("Pinned"));
+    expect(nestedFile.closest(".explorer-tree-item")?.querySelector(".explorer-pin-indicator")).toBeNull();
+    expect(rootFile).toHaveAccessibleDescription("Pinned");
+    expect(rowNames()).toEqual(["chapters", "appendix", "alpha.tex", "section.tex", "main.tex", "draft.tex"]);
     expect(api.moveEntry).not.toHaveBeenCalled();
   });
 
@@ -221,6 +253,8 @@ describe("Explorer file actions in the IDE", () => {
     const tree = await openExplorer();
     const file = await tree.findByRole("treeitem", { name: draft.name });
     const directory = tree.getByRole("treeitem", { name: folder.name });
+    choose(openContext(file, "File actions"), "Pin file");
+    await waitFor(() => expect(file).toHaveAccessibleDescription("Pinned"));
     const drag = beginExplorerDrag(file);
     expect(file.closest("[data-explorer-drag-source]")).toBeInTheDocument();
     fireEvent.dragOver(directory, drag);
@@ -233,6 +267,7 @@ describe("Explorer file actions in the IDE", () => {
     expect(api.moveEntry).not.toHaveBeenCalled();
     fireEvent.click(within(review).getByRole("button", { name: "Cancel" }));
     expect(file).toHaveAttribute("aria-level", "1");
+    expect(file).toHaveAccessibleDescription("Pinned");
     expect(api.moveEntry).not.toHaveBeenCalled();
 
     const secondDrag = beginExplorerDrag(file);
@@ -240,7 +275,11 @@ describe("Explorer file actions in the IDE", () => {
     releaseExplorerDrag(file, directory, secondDrag);
     const confirmedReview = await screen.findByRole("dialog", { name: "Review proposed edits" });
     fireEvent.click(within(confirmedReview).getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(tree.getByRole("treeitem", { name: draft.name })).toHaveAttribute("aria-level", "2"));
+    await waitFor(() => {
+      const moved = tree.getByRole("treeitem", { name: draft.name });
+      expect(moved).toHaveAttribute("aria-level", "2");
+      expect(moved).toHaveAccessibleDescription("Pinned");
+    });
     expect(api.moveEntry).toHaveBeenCalledExactlyOnceWith(workspace.workspaceId, draft.path, "chapters/draft.tex", [reference]);
     expect(api.saveDocument).not.toHaveBeenCalled();
   });
@@ -256,7 +295,10 @@ describe("Explorer file actions in the IDE", () => {
     const source = await tree.findByRole("treeitem", { name: parts.name });
     fireEvent.click(source);
     const childDirectory = await tree.findByRole("treeitem", { name: deeper.name });
-    fireEvent.click(tree.getByRole("treeitem", { name: leaf.name }));
+    const child = tree.getByRole("treeitem", { name: leaf.name });
+    choose(openContext(child, "File actions"), "Pin file");
+    await waitFor(() => expect(child).toHaveAccessibleDescription("Pinned"));
+    fireEvent.click(child);
     expect(await screen.findByRole("textbox", { name: `Source editor ${leaf.path}` })).toHaveValue("Project text");
 
     for (const invalidTarget of [source, childDirectory, directory]) {
@@ -275,7 +317,10 @@ describe("Explorer file actions in the IDE", () => {
     releaseExplorerDrag(source, heading, drag);
 
     expect(await screen.findByRole("textbox", { name: "Source editor parts/leaf.tex" })).toHaveValue("Project text");
-    await waitFor(() => expect(tree.getByRole("treeitem", { name: parts.name })).toHaveAttribute("aria-level", "1"));
+    await waitFor(() => {
+      expect(tree.getByRole("treeitem", { name: parts.name })).toHaveAttribute("aria-level", "1");
+      expect(tree.getByRole("treeitem", { name: leaf.name })).toHaveAccessibleDescription("Pinned");
+    });
     expect(api.previewMove).toHaveBeenCalledExactlyOnceWith(workspace.workspaceId, parts.path, "parts");
     expect(api.moveEntry).toHaveBeenCalledExactlyOnceWith(workspace.workspaceId, parts.path, "parts", []);
     expect(api.saveDocument).not.toHaveBeenCalled();

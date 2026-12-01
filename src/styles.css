@@ -451,6 +451,17 @@ h3 {
 .explorer-tree .explorer-file-icon {
   color: var(--textMuted);
 }
+.explorer-tree-item[data-explorer-pinned] .tree-label {
+  padding-inline-end: calc(var(--space-5) + var(--space-1));
+}
+.explorer-pin-indicator {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--accent);
+  pointer-events: none;
+}
 .explorer-tree .tree-label[aria-expanded] .tree-entry-name {
   font-weight: 550;
 }

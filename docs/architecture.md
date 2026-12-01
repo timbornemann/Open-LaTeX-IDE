@@ -192,6 +192,8 @@ Document saves use a revision precondition: if the on-disk version changed since
 
 The Explorer caches directory pages by relative path and refreshes affected branches while keeping their last visible rows. The view uses relative paths as row identities and anchors scroll to a visible entry. Explorer drag and drop is scoped to the current workspace session. It uses the same workspace-relative move preview and reviewed transaction as cut and paste, then remaps open source and asset tabs. Copy, move, and reveal validate workspace ownership in the backend. A copy is published only after its contents have been staged. Copy and move preserve existing destinations.
 
+Explorer pins are workspace-relative paths stored in the project's personal workspace session. The tree keeps folder order and groups pinned files ahead of the other files in the same directory. Successful Explorer moves and renames remap pinned paths, including descendants. Deleting an entry in the Explorer removes its pins. Pinning does not change project files or editor tab pins.
+
 Stable error codes include `NO_TEX_DISTRIBUTION`, `TOOL_MISSING`, `MIKTEX_PERL_MISSING`, `PACKAGE_INSTALL_DENIED`, `PACKAGE_INSTALL_FAILED`, `PROJECT_UNTRUSTED`, `PATH_OUTSIDE_WORKSPACE`, `EXTERNAL_CHANGE`, `BUILD_FAILED`, `BUILD_CANCELED`, `STALE_BUILD`, `LSP_UNAVAILABLE`, `ZOTERO_UNAVAILABLE`, `THEME_INVALID`, and `UPDATE_SIGNATURE_INVALID`. `MIKTEX_PERL_MISSING` is emitted only for a failed built-in MiKTeX latexmk PDF build when MiKTeX reports that Perl is unavailable as its script engine. Errors retain technical logs for inspection and offer a localized next action.
 
 ## Build and preview data flow

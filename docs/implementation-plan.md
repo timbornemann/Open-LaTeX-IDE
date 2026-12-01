@@ -28,6 +28,8 @@ Keep one undo and redo history per open buffer for the workspace session. Verify
 
 Verify dragging files and folders between Explorer directories and to the project root. An invalid or occupied destination leaves the source in place. Reference changes go through the existing review and open tabs follow successful moves.
 
+Verify that Explorer file pins reorder only files in their own directory, are restored with the project, and follow successful Explorer moves and renames.
+
 **Exit gate:** An existing multi-file project opens without destructive restructuring. The Explorer supports create, rename, move, copy, and delete, and reviews affected import paths. Expanding or refreshing a branch preserves other visible rows and the scroll anchor. Editor tabs scroll, reorder, and restore their pins. Canceling a bulk close leaves all views and buffers available. A dirty external-edit conflict preserves both versions, and recovery survives an abnormal shutdown. A 5,000-file fixture keeps tree and search responsive.
 
 ## Stage 3 — TeX builds and previews

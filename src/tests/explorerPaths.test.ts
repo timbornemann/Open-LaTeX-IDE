@@ -35,6 +35,26 @@ describe("Explorer paths", () => {
     ]);
   });
 
+  it("orders pinned files ahead of other files within each folder", () => {
+    const items = [
+      entry("a.tex"),
+      entry("z.tex"),
+      entry("chapters", "directory"),
+      entry("chapters/figures", "directory"),
+      entry("chapters/a.tex"),
+      entry("chapters/part10.tex"),
+      entry("chapters/part2.tex"),
+      entry("chapters/figures/chart.png"),
+      entry("other", "directory"),
+      entry("other/z.tex"),
+    ];
+    const pins = new Set(["z.tex", "chapters/part10.tex", "chapters/part2.tex", "chapters/figures/chart.png", "other/z.tex"]);
+    expect(flattenExplorerTree(items, { chapters: true }, "de", pins).map(({ path }) => path)).toEqual([
+      "chapters", "chapters/figures", "chapters/part2.tex", "chapters/part10.tex", "chapters/a.tex",
+      "other", "z.tex", "a.tex",
+    ]);
+  });
+
   it("numbers duplicate names before file extensions without splitting folder or dotfile names", () => {
     expect(copiedEntryName(entry("ch/intro.tex"), "Kopie", 2)).toBe("intro - Kopie (2).tex");
     expect(copiedEntryName(entry(".gitignore"), "Copy", 1)).toBe(".gitignore - Copy");

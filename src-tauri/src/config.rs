@@ -418,6 +418,8 @@ pub struct WorkspaceSession {
     pub active_group: String,
     #[serde(default)]
     pub group_sizes: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explorer_pins: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -526,6 +528,10 @@ impl UserSettings {
                     .iter()
                     .chain(&session.split_tabs)
                     .any(|tab| tab.len() > 512)
+                || session
+                    .explorer_pins
+                    .iter()
+                    .any(|path| path.len() > 512 || !relative_session_path(path))
             {
                 return Err(AppError::new("SETTINGS_INVALID", "workspace session"));
             }
@@ -559,17 +565,10 @@ impl UserSettings {
                     if !["source", "pdf", "html", "asset"].contains(&tab.kind.as_str())
                         || tab.path.as_ref().is_some_and(|path| path.len() > 512)
                         || (["source", "asset"].contains(&tab.kind.as_str())
-                            && tab.path.as_ref().is_none_or(|path| {
-                                path.is_empty()
-                                    || path.contains('\\')
-                                    || path.starts_with('/')
-                                    || path.split('/').any(|part| {
-                                        part.is_empty()
-                                            || part == "."
-                                            || part == ".."
-                                            || part.contains(':')
-                                    })
-                            }))
+                            && tab
+                                .path
+                                .as_ref()
+                                .is_none_or(|path| !relative_session_path(path)))
                     {
                         return Err(AppError::new("SETTINGS_INVALID", "workspace group tab"));
                     }
@@ -581,6 +580,13 @@ impl UserSettings {
         }
         Ok(())
     }
+}
+
+fn relative_session_path(path: &str) -> bool {
+    !path.contains(['\\', '\0'])
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(':'))
 }
 
 pub fn app_data() -> AppResult<PathBuf> {
@@ -1427,6 +1433,70 @@ mod tests {
         assert!(stored[1].get("pinned").is_none());
         assert!(stored[2].get("pinned").is_none());
     }
+    #[test]
+    fn explorer_pins_round_trip_with_legacy_workspace_sessions() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let mut settings = read_user_at(&path).unwrap();
+        let legacy: WorkspaceSession =
+            serde_json::from_value(serde_json::json!({"tabs": ["main.tex"]})).unwrap();
+        assert!(legacy.explorer_pins.is_empty());
+        settings.workspace_sessions.insert("legacy".into(), legacy);
+        settings.workspace_sessions.insert(
+            "pinned".into(),
+            WorkspaceSession {
+                explorer_pins: vec!["main.tex".into(), "chapters/Überblick.tex".into()],
+                ..Default::default()
+            },
+        );
+        write_user_at(&path, &mut settings).unwrap();
+        let mut restored = read_user_at(&path).unwrap();
+        assert_eq!(
+            restored.workspace_sessions["pinned"].explorer_pins,
+            ["main.tex", "chapters/Überblick.tex"]
+        );
+        assert!(restored.workspace_sessions["legacy"]
+            .explorer_pins
+            .is_empty());
+
+        restored
+            .workspace_sessions
+            .get_mut("pinned")
+            .unwrap()
+            .explorer_pins
+            .clear();
+        write_user_at(&path, &mut restored).unwrap();
+        let stored: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(stored["workspaceSessions"]["pinned"]
+            .get("explorerPins")
+            .is_none());
+    }
+
+    #[test]
+    fn explorer_pins_require_bounded_workspace_relative_paths() {
+        let mut settings = UserSettings::default();
+        for invalid_path in [
+            String::new(),
+            "/main.tex".into(),
+            "C:/main.tex".into(),
+            "chapters\\main.tex".into(),
+            "chapters//main.tex".into(),
+            "chapters/./main.tex".into(),
+            "chapters/../main.tex".into(),
+            "main\0.tex".into(),
+            "x".repeat(513),
+        ] {
+            settings.workspace_sessions.insert(
+                "workspace".into(),
+                WorkspaceSession {
+                    explorer_pins: vec![invalid_path],
+                    ..Default::default()
+                },
+            );
+            assert_eq!(settings.validate().unwrap_err().code, "SETTINGS_INVALID");
+        }
+    }
+
     #[test]
     fn two_window_settings_snapshots_cannot_clobber_disk() {
         let root = tempfile::tempdir().unwrap();

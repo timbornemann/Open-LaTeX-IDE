@@ -116,6 +116,34 @@ it("keeps the same scroll anchor and focused path when another folder adds rows"
   expect(focused).toHaveAttribute("tabindex", "0");
 });
 
+it("keeps a focused file visible and identified across pin and unpin reordering", () => {
+  const entries = Array.from({ length: 60 }, (_, index): TreeEntry => ({
+    path: `file-${index}.tex`, name: `file-${index}.tex`, kind: "file",
+  }));
+  const file = entries[30];
+  const props = { selected: null, expanded: {}, onOpen: vi.fn(), onExpand: vi.fn(), onContext: vi.fn() };
+  const view = render(<FileTree {...props} entries={entries} />);
+  const tree = screen.getByRole("tree");
+  tree.scrollTop = 28 * 28;
+  fireEvent.scroll(tree);
+  const row = screen.getByRole("treeitem", { name: file.name });
+  row.focus();
+
+  view.rerender(<FileTree {...props} entries={[file, ...entries.filter((entry) => entry !== file)]}
+    pinnedPaths={new Set([file.path])} pinnedLabel="Pinned" />);
+  expect(tree.scrollTop).toBe(0);
+  expect(row).toHaveFocus();
+  expect(row).toHaveAccessibleDescription("Pinned");
+  expect(row.closest(".explorer-tree-item")?.querySelector(".explorer-pin-indicator")).toBeInTheDocument();
+
+  view.rerender(<FileTree {...props} entries={entries} />);
+  expect(tree.scrollTop).toBeGreaterThan(0);
+  expect(row).toHaveFocus();
+  expect(row).not.toHaveAttribute("aria-description");
+  expect(row.closest(".explorer-tree-item")?.querySelector(".explorer-pin-indicator")).toBeNull();
+  expect(props.onOpen).not.toHaveBeenCalled();
+});
+
 function dataTransfer() {
   const data = new Map<string, string>();
   return {

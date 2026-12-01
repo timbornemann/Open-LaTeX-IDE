@@ -34,6 +34,7 @@ export function flattenExplorerTree(
   entries: TreeEntry[],
   expanded: Record<string, boolean>,
   language: string,
+  pinnedPaths?: ReadonlySet<string>,
 ) {
   const children = new Map<string, TreeEntry[]>();
   const order = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
@@ -43,8 +44,9 @@ export function flattenExplorerTree(
     siblings.push(entry);
     children.set(directory, siblings);
   }
+  const priority = (entry: TreeEntry) => entry.kind === "directory" ? 0 : pinnedPaths?.has(entry.path) ? 1 : 2;
   const sort = (siblings: TreeEntry[]) => siblings.sort((a, b) =>
-    Number(b.kind === "directory") - Number(a.kind === "directory") ||
+    priority(a) - priority(b) ||
     order.compare(a.name, b.name) ||
     a.name.localeCompare(b.name));
   const visible: TreeEntry[] = [];

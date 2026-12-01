@@ -430,7 +430,9 @@ export function App() {
         let current = settingsRef.current;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const saved = await api.setUserSettings(update(current));
+            const next = update(current);
+            if (next === current) return current;
+            const saved = await api.setUserSettings(next);
             settingsRef.current = saved;
             setSettings(saved);
             return saved;
@@ -452,6 +454,27 @@ export function App() {
     },
     [],
   );
+  function updateExplorerPins(workspaceId: string, update: (pins: readonly string[]) => string[]) {
+    return persistSettings((current) => {
+      const session = current.workspaceSessions[workspaceId];
+      const previous = session?.explorerPins ?? [];
+      const pins = [...new Set(update(previous))];
+      if (pins.length === previous.length && pins.every((path, i) => path === previous[i]))
+        return current;
+
+      return {
+        ...current,
+        workspaceSessions: {
+          ...current.workspaceSessions,
+          [workspaceId]: {
+            ...(session ?? { tabs: [], active: null, splitTabs: [], splitActive: null }),
+            explorerPins: pins.length ? pins : undefined,
+          },
+        },
+      };
+    });
+  }
+
   const flushVisibleSettings = async () => {
     const currentWorkspace = modelRef.current.workspace;
     const layout = {
@@ -471,7 +494,12 @@ export function App() {
       ...current,
       layout,
       workspaceSessions: session && currentWorkspace
-        ? { ...current.workspaceSessions, [currentWorkspace.workspaceId]: session }
+        ? {
+          ...current.workspaceSessions,
+          [currentWorkspace.workspaceId]: {
+            ...current.workspaceSessions[currentWorkspace.workspaceId], ...session,
+          },
+        }
         : current.workspaceSessions,
     }));
     await settingsQueue.current;
@@ -702,17 +730,15 @@ export function App() {
         activeGroup,
         groupSizes,
       };
-      if (
-        JSON.stringify(settingsRef.current.workspaceSessions[w.workspaceId]) !==
-        JSON.stringify(session)
-      )
-        void persistSettings((current) => ({
+      void persistSettings((current) => {
+        const previous = current.workspaceSessions[w.workspaceId];
+        const next = { ...previous, ...session };
+        if (JSON.stringify(previous) === JSON.stringify(next)) return current;
+        return {
           ...current,
-          workspaceSessions: {
-            ...current.workspaceSessions,
-            [w.workspaceId]: session,
-          },
-        })).catch(() => {});
+          workspaceSessions: { ...current.workspaceSessions, [w.workspaceId]: next },
+        };
+      }).catch(() => {});
     }, 550);
     return () => clearTimeout(timer);
   }, [
@@ -1294,6 +1320,9 @@ export function App() {
       await api.moveEntry(workspaceId, from, to, changes);
       if (!current()) return;
       const remap = (path: string) => containsEntry(from, path) ? to + path.slice(from.length) : path;
+      void updateExplorerPins(workspaceId, (pins) => pins.map(remap)).catch((error) => {
+        if (current()) report(displayAppError(error, settingsRef.current.language));
+      });
       if (onApplied) onApplied();
       else setExplorerClipboard((old) => {
         if (!old || old.workspaceId !== workspaceId || !containsEntry(from, old.entry.path)) return old;
@@ -1419,6 +1448,13 @@ export function App() {
         case "toggle":
           if (entry) toggleExplorerDirectory(entry);
           break;
+        case "togglePin":
+          if (entry?.kind === "file") {
+            const pinned = explorerPins.has(entry.path);
+            await updateExplorerPins(workspaceId, (pins) => pinned
+              ? pins.filter((path) => path !== entry.path) : [...pins, entry.path]);
+          }
+          break;
         case "newFile":
         case "newFolder":
           editExplorerName(command, directory, anchor);
@@ -1490,6 +1526,8 @@ export function App() {
   async function deleteEntry() {
     if (!w || !selectedEntry || explorerMutation.current) return;
     const path = selectedEntry.path;
+    const current = () => modelRef.current.getWorkspace()?.workspaceId === w.workspaceId &&
+      modelRef.current.getWorkspaceEpoch() === workspaceEpoch;
     if (!model.canMutatePath(path)) {
       report(t(language, "saveBeforeDelete"));
       return;
@@ -1501,8 +1539,12 @@ export function App() {
         path,
         model.documents[path]?.revision,
       );
-      if (modelRef.current.workspace?.workspaceId !== w.workspaceId) return;
+      if (!current()) return;
+      void updateExplorerPins(w.workspaceId, (pins) => pins.filter((pin) => !containsEntry(path, pin))).catch((error) => {
+        if (current()) report(displayAppError(error, settingsRef.current.language));
+      });
       await model.removeOpenPaths(path);
+      if (!current()) return;
       setGroups((old) =>
         old.map((group) => {
           const tabs = group.tabs.filter(
@@ -1524,7 +1566,7 @@ export function App() {
         }),
       );
       await model.refreshTree(parentDirectory(path));
-      if (modelRef.current.workspace?.workspaceId !== w.workspaceId) return;
+      if (!current()) return;
       setExplorerSelection((old) => old && containsEntry(path, old) ? null : old);
       setExplorerClipboard((old) => old && containsEntry(path, old.entry.path) ? null : old);
       setModal(null);
@@ -2270,9 +2312,11 @@ export function App() {
       enabled: item.enabled, description: item.description, action: item.onSelect,
     })),
   ];
+  const savedExplorerPins = w ? settings.workspaceSessions[w.workspaceId]?.explorerPins : undefined;
+  const explorerPins = useMemo(() => new Set(savedExplorerPins), [savedExplorerPins]);
   const visibleTree = useMemo(
-    () => flattenExplorerTree(model.tree, model.expanded, language),
-    [model.tree, model.expanded, language],
+    () => flattenExplorerTree(model.tree, model.expanded, language, explorerPins),
+    [model.tree, model.expanded, language, explorerPins],
   );
   const mainDocumentOptions: MainDocumentOptions = {
     paths: w?.mainDocumentChoices ?? [...new Set([
@@ -2422,6 +2466,8 @@ export function App() {
                           drag={explorerDrag}
                           loading={model.treeLoading}
                           cutPath={explorerClipboard?.kind === "cut" ? explorerClipboard.entry.path : undefined}
+                          pinnedPaths={explorerPins}
+                          pinnedLabel={t(language, "explorerPinned")}
                           onContext={openExplorerMenu}
                           onEntryKeyDown={explorerKey}
                           onScroll={() => setExplorerContext(null)}
@@ -2442,6 +2488,7 @@ export function App() {
                             expanded={!!explorerContext.entry && !!model.expanded[explorerContext.entry.path]}
                             canPaste={canPasteExplorerEntry(explorerContext.entry?.path ?? "")}
                             isMain={w.projectConfig.mainDocument === explorerContext.entry?.path}
+                            isPinned={!!explorerContext.entry && explorerPins.has(explorerContext.entry.path)}
                             onDismiss={() => setExplorerContext(null)}
                             onAction={(command) => void explorerAction(command, explorerContext.entry, explorerContext.anchor)}
                           />
