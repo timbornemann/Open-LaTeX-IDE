@@ -25,8 +25,8 @@ This document records the Tauri 2 JSON wire contract used during implementation.
 | `copy_entry` | `{workspaceId,from,to}` | `{workspaceRevision}`. The native backend copies saved regular files and directories inside the owned workspace and publishes the destination only once the copy succeeds. It rejects an existing destination, a directory copied into itself, and links or special entries encountered during the copy. |
 | `reveal_entry` | `{workspaceId,path}` | `{revealed:true}`. Reveals the entry in the system file manager. An empty path opens the workspace root. |
 | `delete_entry` | `{workspaceId,path,expectedRevision?:string}` | `{workspaceRevision}` |
-| `preview_move` | `{workspaceId,from,to}` | `{changes:[{path,before,after,expectedRevision}],warnings:string[]}` |
-| `move_entry` | `{workspaceId,from,to,updates?:ReviewedChange[]}` | `{workspaceRevision}` |
+| `preview_move` | `{workspaceId,from,to}` | `{changes:[{path,before,after,expectedRevision}],warnings:string[]}`. Checks that the destination parent exists, the destination is available, and a directory stays outside its own subtree. |
+| `move_entry` | `{workspaceId,from,to,updates?:ReviewedChange[]}` | `{workspaceRevision}`. Rechecks the destination and renames without replacing an occupied path. |
 | `apply_reviewed_changes` | `{workspaceId,changes:ReviewedChange[]}` | `{workspaceRevision}` |
 | `list_recovery` | `{workspaceId}` | `{buffers:[{path,content,savedAt}]}` |
 | `store_recovery` | `{workspaceId,path,content}` | `{saved:true}` |

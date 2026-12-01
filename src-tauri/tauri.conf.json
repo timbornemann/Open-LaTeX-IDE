@@ -14,7 +14,15 @@
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; worker-src 'self' blob:; frame-src 'self' about: blob:",
       "freezePrototype": true
     },
-    "windows": [{ "label": "main", "title": "Open LaTeX IDE", "width": 1440, "height": 900, "minWidth": 1024, "minHeight": 680 }]
+    "windows": [{
+      "label": "main",
+      "title": "Open LaTeX IDE",
+      "width": 1440,
+      "height": 900,
+      "minWidth": 1024,
+      "minHeight": 680,
+      "dragDropEnabled": false
+    }]
   },
   "plugins": {
     "updater": { "pubkey": "" }

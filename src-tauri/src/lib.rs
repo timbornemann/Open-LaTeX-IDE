@@ -9,7 +9,7 @@ mod zotero_import;
 use crate::{
     build_progress::{LatexmkProgress, LatexmkStage},
     error::{AppError, AppResult},
-    workspace::{Document, EntryKind, ReviewedChange, TreePage, Workspaces},
+    workspace::{Document, EntryKind, ReviewedChange, TreePage, Workspace, Workspaces},
 };
 use base64::Engine as _;
 use notify::Watcher;
@@ -645,6 +645,7 @@ fn open_root_mode(
         )
         .inner_size(1440.0, 900.0)
         .min_inner_size(1024.0, 680.0)
+        .disable_drag_drop_handler()
         .visible(false)
         .build();
         if let Err(error) = created {
@@ -4538,10 +4539,16 @@ fn walk_source_files(
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if entry.file_name() == ".open-latex-ide" || path.is_symlink() {
+        if entry.file_name() == ".open-latex-ide" {
             continue;
         }
-        if path.is_dir() {
+        let Ok(metadata) = path.symlink_metadata() else {
+            continue;
+        };
+        if !workspace::regular_entry(&metadata) {
+            continue;
+        }
+        if metadata.is_dir() {
             walk_source_files(root, &path, output, max)?;
         } else if matches!(
             path.extension().and_then(|s| s.to_str()),
@@ -4916,7 +4923,33 @@ fn path_from_directory(directory: &str, target: &str) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
-fn moved_reference(argument: &str, including_file: &str, from: &str, to: &str) -> Option<String> {
+fn reference_exists(ws: &Workspace, path: &str, command: &str) -> bool {
+    let is_file = |path: &str| ws.reveal_path(path).is_ok_and(|path| path.is_file());
+    if is_file(path) {
+        return true;
+    }
+    if Path::new(path).extension().is_some() {
+        return false;
+    }
+    let extensions: &[&str] = match command {
+        "input" | "include" => &["tex"],
+        "addbibresource" | "bibliography" => &["bib"],
+        "includegraphics" => &["pdf", "png", "jpg", "jpeg", "eps", "mps", "svg"],
+        _ => &[],
+    };
+    extensions
+        .iter()
+        .any(|ext| is_file(&format!("{path}.{ext}")))
+}
+
+fn moved_reference(
+    ws: &Workspace,
+    command: &str,
+    argument: &str,
+    including_file: &str,
+    from: &str,
+    to: &str,
+) -> Option<String> {
     let trimmed = argument.trim();
     if trimmed.is_empty() || trimmed.contains(['{', '}', '\\']) {
         return None;
@@ -4925,6 +4958,10 @@ fn moved_reference(argument: &str, including_file: &str, from: &str, to: &str) -
         .rsplit_once('/')
         .map(|(dir, _)| dir)
         .unwrap_or("");
+    let moved_file = remap_moved_path(including_file, from, to);
+    let destination_directory = moved_file.as_deref().map_or(directory, |path| {
+        path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
+    });
     let has_extension = Path::new(trimmed).extension().is_some();
     let from_extension = Path::new(from)
         .extension()
@@ -4959,15 +4996,32 @@ fn moved_reference(argument: &str, including_file: &str, from: &str, to: &str) -
                 mapped.truncate(mapped.len() - from_extension.len() - 1);
             }
             return Some(if relative_style {
-                path_from_directory(directory, &mapped)
+                path_from_directory(destination_directory, &mapped)
             } else {
                 mapped
             });
         }
     }
+    if directory != destination_directory
+        && (trimmed.starts_with("./") || trimmed.starts_with("../"))
+    {
+        let candidate = if directory.is_empty() {
+            clean_relative(trimmed)?
+        } else {
+            clean_relative(&format!("{directory}/{trimmed}"))?
+        };
+        let root_candidate = clean_relative(trimmed);
+        let ambiguous = root_candidate
+            .as_deref()
+            .is_some_and(|root| root != candidate && reference_exists(ws, root, command));
+        if !ambiguous && reference_exists(ws, &candidate, command) {
+            return Some(path_from_directory(destination_directory, &candidate));
+        }
+    }
     None
 }
 fn preview_reference_edits(
+    ws: &Workspace,
     before: &str,
     including_file: &str,
     from: &str,
@@ -4976,6 +5030,7 @@ fn preview_reference_edits(
     let pattern = Regex::new(r"\\(input|include|includegraphics|bibliography|addbibresource)\s*(?:\[[^]]*\])?\s*\{([^}]+)\}").map_err(|e|AppError::new("INTERNAL",e.to_string()))?;
     let mut edits = Vec::new();
     for captures in pattern.captures_iter(before) {
+        let command = &captures[1];
         let Some(argument) = captures.get(2) else {
             continue;
         };
@@ -5003,7 +5058,7 @@ fn preview_reference_edits(
             if index > 0 {
                 replacement.push(',');
             }
-            if let Some(mapped) = moved_reference(piece, including_file, from, to) {
+            if let Some(mapped) = moved_reference(ws, command, piece, including_file, from, to) {
                 let leading = piece.len() - piece.trim_start().len();
                 let trailing = piece.len() - piece.trim_end().len();
                 replacement.push_str(&piece[..leading]);
@@ -5040,9 +5095,8 @@ async fn preview_move(
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Value> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    ws.resolve(&request.from)?;
-    ws.resolve(&request.to)?;
     tauri::async_runtime::spawn_blocking(move || {
+        ws.validate_move(&request.from, &request.to)?;
         let mut files = Vec::new();
         walk_source_files(&ws.root, &ws.root, &mut files, 20000)?;
         let mut changes = Vec::new();
@@ -5063,7 +5117,7 @@ async fn preview_move(
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            let after = preview_reference_edits(&before, &path, &request.from, &request.to)?;
+            let after = preview_reference_edits(&ws, &before, &path, &request.from, &request.to)?;
             if after != before {
                 changes.push(ReviewedChange {
                     path,
@@ -7023,8 +7077,13 @@ mod host_tests {
     }
     #[test]
     fn move_preview_only_replaces_references_and_resolves_relative_paths() {
+        use super::workspace::Workspaces;
+
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
         let source = "section is prose\n\\input{section}\n% \\input{section}\n\\bibliography{other, section}\n";
         let after = preview_reference_edits(
+            &ws,
             source,
             "chapters/main.tex",
             "chapters/section.tex",
@@ -7037,6 +7096,7 @@ mod host_tests {
         );
         assert_eq!(
             preview_reference_edits(
+                &ws,
                 "\\input{chapters/section}",
                 "main.tex",
                 "chapters/section.tex",
@@ -7044,6 +7104,62 @@ mod host_tests {
             )
             .unwrap(),
             "\\input{chapters/new}"
+        );
+    }
+
+    #[test]
+    fn move_preview_resolves_references_from_the_new_source_directory() {
+        use super::{
+            workspace::{fingerprint, Workspaces},
+            ReviewedChange,
+        };
+        use std::fs;
+
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        fs::create_dir_all(root.path().join("chapters/parts")).unwrap();
+        fs::create_dir_all(root.path().join("archive/paper")).unwrap();
+        fs::write(root.path().join("shared.tex"), "shared").unwrap();
+        fs::write(root.path().join("chapters/notes.tex"), "notes").unwrap();
+        fs::write(root.path().join("chapters/parts/section.tex"), "section").unwrap();
+        let path = "chapters/parts/main.tex";
+        let before = "\\input{section}\n\\input{../../shared}\n\\input{../notes}\n\\input{unknown}";
+        fs::write(root.path().join(path), before).unwrap();
+        let after =
+            preview_reference_edits(&ws, before, path, "chapters/parts", "archive/paper/parts")
+                .unwrap();
+        assert_eq!(
+            after,
+            "\\input{section}\n\\input{../../../shared}\n\\input{../../../chapters/notes}\n\\input{unknown}"
+        );
+        ws.move_reviewed(
+            "chapters/parts",
+            "archive/paper/parts",
+            &[ReviewedChange {
+                path: path.into(),
+                expected_revision: fingerprint(before.as_bytes()),
+                before: before.into(),
+                after: after.clone(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            ws.read("archive/paper/parts/main.tex").unwrap().content,
+            after
+        );
+        assert!(!root.path().join(path).exists());
+
+        fs::write(root.path().join("chapters/shared.tex"), "chapter").unwrap();
+        assert_eq!(
+            preview_reference_edits(
+                &ws,
+                "\\input{./shared}\n\\input{notes}",
+                "chapters/main.tex",
+                "chapters/main.tex",
+                "archive/paper/main.tex",
+            )
+            .unwrap(),
+            "\\input{./shared}\n\\input{notes}"
         );
     }
     #[cfg(windows)]

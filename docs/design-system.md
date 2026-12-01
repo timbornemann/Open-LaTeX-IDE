@@ -131,6 +131,8 @@ A background update check offers an available version through a dismissible, loc
 
 Explorer rows use file and open/closed folder icons, branch guides, and the shared tree focus and selection states. Folder loading is indicated on its row without changing the surrounding layout. Context menus open at the pointer or focused row and stay within the viewport. Create and rename forms anchor to their invoking row or toolbar button. Confirmations for permanent changes use the shared Dialog.
 
+When dragging an Explorer row, identify the source and highlight the destination folder or project root. Keep the keyboard move workflow through Cut and Paste available. Reuse the reference review when a drop changes document paths.
+
 ## Themes
 
 Theme files are declarative JSON, not arbitrary CSS. The public theme contract is versioned:

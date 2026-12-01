@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { FileTree } from "../FileTree";
 import type { TreeEntry } from "../bridge";
+import { explorerDragType, useExplorerDrag } from "../explorerDrag";
 
 beforeEach(() => {
   globalThis.ResizeObserver = class {
@@ -113,4 +114,113 @@ it("keeps the same scroll anchor and focused path when another folder adds rows"
   expect(tree.scrollTop).toBe(19 * 28 + 5);
   expect(focused).toHaveFocus();
   expect(focused).toHaveAttribute("tabindex", "0");
+});
+
+function dataTransfer() {
+  const data = new Map<string, string>();
+  return {
+    effectAllowed: "all",
+    dropEffect: "none",
+    get types() { return Array.from(data.keys()); },
+    getData: (type: string) => data.get(type) ?? "",
+    setData: (type: string, value: string) => { data.set(type, value); },
+  };
+}
+
+const dragFolder: TreeEntry = { path: "chapters", name: "chapters", kind: "directory" };
+const dragNested: TreeEntry = { path: "chapters/methods", name: "methods", kind: "directory" };
+const dragFile: TreeEntry = { path: "chapters/intro.tex", name: "intro.tex", kind: "file" };
+const dragRootFile: TreeEntry = { path: "main.tex", name: "main.tex", kind: "file" };
+
+function DragTree({
+  onMove, onExpand = vi.fn(), workspaceId = "workspace", entries = [dragFolder, dragNested, dragFile, dragRootFile],
+}: {
+  onMove: (entry: TreeEntry, directory: string) => void;
+  onExpand?: (entry: TreeEntry) => void;
+  workspaceId?: string;
+  entries?: TreeEntry[];
+}) {
+  const drag = useExplorerDrag({ workspaceId, enabled: true, onMove });
+  return <>
+    <div {...drag.rootProps} data-testid="project-root" />
+    <FileTree entries={entries} selected={null} expanded={{ chapters: true }} drag={drag}
+      onOpen={vi.fn()} onContext={vi.fn()} onExpand={onExpand} />
+  </>;
+}
+
+it("offers an internal file move and expands a collapsed destination while hovering", () => {
+  vi.useFakeTimers();
+  try {
+    const onMove = vi.fn();
+    const onExpand = vi.fn();
+    render(<DragTree onMove={onMove} onExpand={onExpand} />);
+    const source = screen.getByRole("treeitem", { name: "main.tex" });
+    const target = screen.getByRole("treeitem", { name: "methods" });
+    const transfer = dataTransfer();
+    expect(source.closest(".explorer-tree-item")).toHaveAttribute("draggable", "true");
+
+    fireEvent.dragStart(source, { dataTransfer: transfer });
+    expect(transfer.effectAllowed).toBe("move");
+    expect(source.closest(".explorer-tree-item")).toHaveAttribute("data-explorer-drag-source");
+    fireEvent.dragOver(target, { dataTransfer: transfer });
+    expect(target.closest(".explorer-tree-item")).toHaveAttribute("data-explorer-drop-target");
+    expect(transfer.dropEffect).toBe("move");
+    act(() => vi.advanceTimersByTime(600));
+    expect(onExpand).toHaveBeenCalledExactlyOnceWith(dragNested);
+    fireEvent.drop(target, { dataTransfer: transfer });
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(dragRootFile, "chapters/methods");
+    expect(target.closest(".explorer-tree-item")).not.toHaveAttribute("data-explorer-drop-target");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("moves a nested entry to the root and ignores self, same-parent, descendant and foreign drops", () => {
+  const onMove = vi.fn();
+  render(<DragTree onMove={onMove} />);
+  const folder = screen.getByRole("treeitem", { name: "chapters" });
+  const nested = screen.getByRole("treeitem", { name: "methods" });
+  const file = screen.getByRole("treeitem", { name: "intro.tex" });
+  const root = screen.getByTestId("project-root");
+
+  for (const [source, target] of [[folder, folder], [folder, nested], [file, folder], [folder, root]]) {
+    const transfer = dataTransfer();
+    fireEvent.dragStart(source, { dataTransfer: transfer });
+    fireEvent.dragOver(target, { dataTransfer: transfer });
+    expect(transfer.dropEffect).toBe("none");
+    fireEvent.drop(target, { dataTransfer: transfer });
+  }
+  const external = dataTransfer();
+  external.setData(explorerDragType, "another-window");
+  fireEvent.dragOver(root, { dataTransfer: external });
+  fireEvent.drop(root, { dataTransfer: external });
+  expect(onMove).not.toHaveBeenCalled();
+
+  const transfer = dataTransfer();
+  fireEvent.dragStart(nested, { dataTransfer: transfer });
+  fireEvent.dragOver(root, { dataTransfer: transfer });
+  expect(root).toHaveAttribute("data-explorer-drop-target");
+  fireEvent.drop(root, { dataTransfer: transfer });
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(dragNested, "");
+});
+
+it("keeps a native drag source mounted during virtual scrolling and invalidates it on workspace switch", () => {
+  const entries = [dragRootFile, ...Array.from({ length: 60 }, (_, index): TreeEntry => ({
+    path: `file-${index}.tex`, name: `file-${index}.tex`, kind: "file",
+  })), dragFolder];
+  const onMove = vi.fn();
+  const view = render(<DragTree entries={entries} onMove={onMove} />);
+  const source = screen.getByRole("treeitem", { name: "main.tex" });
+  const tree = screen.getByRole("tree");
+  const transfer = dataTransfer();
+  fireEvent.dragStart(source, { dataTransfer: transfer });
+  tree.scrollTop = 42 * 28;
+  fireEvent.scroll(tree);
+  expect(source).toBeInTheDocument();
+
+  view.rerender(<DragTree entries={entries} onMove={onMove} workspaceId="other" />);
+  const folder = screen.getByRole("treeitem", { name: "chapters" });
+  fireEvent.drop(folder, { dataTransfer: transfer });
+  expect(onMove).not.toHaveBeenCalled();
+  expect(source).not.toBeInTheDocument();
 });

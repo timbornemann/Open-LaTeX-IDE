@@ -26,6 +26,8 @@ Project opening in this stage also includes the guarded File menu flow and perso
 
 Keep one undo and redo history per open buffer for the workspace session. Verify tab switches, simultaneous views of the same file, saves, and resets after the last tab closes or the disk version is accepted.
 
+Verify dragging files and folders between Explorer directories and to the project root. An invalid or occupied destination leaves the source in place. Reference changes go through the existing review and open tabs follow successful moves.
+
 **Exit gate:** An existing multi-file project opens without destructive restructuring. The Explorer supports create, rename, move, copy, and delete, and reviews affected import paths. Expanding or refreshing a branch preserves other visible rows and the scroll anchor. Editor tabs scroll, reorder, and restore their pins. Canceling a bulk close leaves all views and buffers available. A dirty external-edit conflict preserves both versions, and recovery survives an abnormal shutdown. A 5,000-file fixture keeps tree and search responsive.
 
 ## Stage 3 — TeX builds and previews

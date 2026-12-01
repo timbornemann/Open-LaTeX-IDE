@@ -53,6 +53,7 @@ import {
 import type { EditorGroup } from "./bridge";
 import { removeGroupTabs } from "./editorTabs";
 import { FileTree, type ExplorerContextAnchor } from "./FileTree";
+import { useExplorerDrag } from "./explorerDrag";
 import { ExplorerMenu, ExplorerNameEditor, type ExplorerCommand, type ExplorerNameRequest } from "./ExplorerOverlay";
 import { containsEntry, copiedEntryName, displayEntryPath, entryPath, flattenExplorerTree, parentDirectory } from "./explorerPaths";
 import { writeClipboardText } from "./clipboard";
@@ -1275,7 +1276,9 @@ export function App() {
   ) {
     const from = entry.path;
     if (from === to) return;
-    const current = () => modelRef.current.workspace?.workspaceId === workspaceId;
+    const epoch = modelRef.current.getWorkspaceEpoch();
+    const current = () => modelRef.current.getWorkspace()?.workspaceId === workspaceId &&
+      modelRef.current.getWorkspaceEpoch() === epoch;
     if (!current()) return;
     if (!modelRef.current.canMutatePath(from))
       throw new Error(t(language, "saveBeforeMove"));
@@ -1328,10 +1331,28 @@ export function App() {
     }
   }
 
+  async function dropExplorerEntry(entry: TreeEntry, directory: string) {
+    if (!w || busyActions || modal || modelRef.current.review || explorerMutation.current ||
+      modelRef.current.getWorkspaceEpoch() !== workspaceEpoch ||
+      modelRef.current.getWorkspace()?.workspaceId !== w.workspaceId ||
+      parentDirectory(entry.path) === directory ||
+      (entry.kind === "directory" && containsEntry(entry.path, directory))) return;
+
+    setExplorerContext(null);
+    explorerMutation.current = true;
+    try {
+      await moveExplorerEntry(w.workspaceId, entry, entryPath(directory, entry.name));
+    } catch (error) {
+      if (modelRef.current.getWorkspaceEpoch() === workspaceEpoch) report(explorerError(error));
+    } finally {
+      explorerMutation.current = false;
+    }
+  }
+
   function explorerError(error: unknown) {
     const code = asAppError(error).code;
     if (code === "ALREADY_EXISTS") return t(language, "explorerNameExists");
-    if (code === "INVALID_COPY_TARGET") return t(language, "explorerInsideSelf");
+    if (code === "INVALID_COPY_TARGET" || code === "INVALID_MOVE_TARGET") return t(language, "explorerInsideSelf");
     if (code === "UNSUPPORTED_ENTRY") return t(language, "explorerUnsupportedEntry");
     if (error instanceof Error && error.message === t(language, "saveBeforeMove"))
       return error.message;
@@ -2062,6 +2083,11 @@ export function App() {
       report(t(settingsRef.current.language, "operationFailed"));
   }
   const busyActions = transitionInFlight.current || transitionBusy;
+  const explorerDrag = useExplorerDrag({
+    workspaceId: w ? `${w.workspaceId}:${workspaceEpoch}` : undefined,
+    enabled: !!w && sidebar === "explorer" && !sidebarCollapsed && !busyActions && !modal && !model.review && !explorerName,
+    onMove: (entry, directory) => void dropExplorerEntry(entry, directory),
+  });
   const availableUpdateVersion = updateInfo?.available ? updateInfo.version : undefined;
   const activeEditorGroup = groups.find((group) => group.id === activeGroup);
   const activeTab = activeEditorGroup?.tabs.find((tab) => tabKey(tab) === activeEditorGroup.active);
@@ -2354,6 +2380,7 @@ export function App() {
                   >
                     <div
                       className="section-header"
+                      {...(sidebar === "explorer" ? explorerDrag.rootProps : {})}
                       tabIndex={sidebar === "explorer" ? 0 : undefined}
                       onKeyDown={sidebar === "explorer" ? (event) => {
                         if (event.target !== event.currentTarget) return;
@@ -2392,6 +2419,7 @@ export function App() {
                           expanded={model.expanded}
                           selected={explorerSelection ?? model.active}
                           label={t(language, "explorer")}
+                          drag={explorerDrag}
                           loading={model.treeLoading}
                           cutPath={explorerClipboard?.kind === "cut" ? explorerClipboard.entry.path : undefined}
                           onContext={openExplorerMenu}

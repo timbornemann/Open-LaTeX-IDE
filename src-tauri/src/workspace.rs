@@ -20,22 +20,6 @@ struct MainDocumentCache {
     discovery: Arc<MainDocumentDiscovery>,
 }
 
-enum MoveRename {
-    Ordinary,
-    #[cfg(windows)]
-    CaseOnly,
-}
-
-impl MoveRename {
-    fn apply(&self, source: &Path, target: &Path) -> io::Result<()> {
-        match self {
-            Self::Ordinary => fs::rename(source, target),
-            #[cfg(windows)]
-            Self::CaseOnly => rename_without_replacement(source, target),
-        }
-    }
-}
-
 pub fn read_bounded(path: &Path, limit: usize) -> AppResult<Vec<u8>> {
     let mut bytes = Vec::new();
     fs::File::open(path)
@@ -266,13 +250,42 @@ impl Workspace {
             .write_lock
             .lock()
             .map_err(|_| AppError::new("INTERNAL", "write lock"))?;
-        let source = self.resolve(from)?;
-        let target = self.resolve(to)?;
-        if !source.exists() {
-            return Err(AppError::new("NOT_FOUND", from));
-        }
-        move_rename(&source, &target, to)?.apply(&source, &target)?;
+        let (source, target) = self.move_paths(from, to)?;
+        rename_move(&source, &target, to)?;
         Ok(self.changed())
+    }
+
+    pub(crate) fn validate_move(&self, from: &str, to: &str) -> AppResult<()> {
+        self.move_paths(from, to).map(|_| ())
+    }
+
+    fn move_paths(&self, from: &str, to: &str) -> AppResult<(PathBuf, PathBuf)> {
+        let (source, metadata) = self.checked_regular_entry(&self.resolve(from)?)?;
+        let target = self.resolve(to)?;
+        let parent = target
+            .parent()
+            .filter(|parent| parent.is_dir())
+            .ok_or_else(|| AppError::new("NOT_DIRECTORY", to))?;
+        let parent = self.canonical_workspace_path(parent)?;
+        if metadata.is_dir() && parent.starts_with(&source) {
+            return Err(AppError::new("INVALID_MOVE_TARGET", to));
+        }
+        let target = parent.join(
+            target
+                .file_name()
+                .ok_or_else(|| AppError::new("PATH_OUTSIDE_WORKSPACE", to))?,
+        );
+        match target.symlink_metadata() {
+            Ok(_) => {
+                #[cfg(windows)]
+                if is_case_only_move(&source, &target) {
+                    return Ok((source, target));
+                }
+                Err(AppError::new("ALREADY_EXISTS", to))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok((source, target)),
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub fn copy_entry(&self, from: &str, to: &str) -> AppResult<u64> {
@@ -385,11 +398,9 @@ impl Workspace {
             .write_lock
             .lock()
             .map_err(|_| AppError::new("INTERNAL", "write lock"))?;
-        let source = self.resolve(from)?;
-        let target = self.resolve(to)?;
-        let rename = move_rename(&source, &target, to)?;
+        let (source, target) = self.move_paths(from, to)?;
         self.validate_changes(changes)?;
-        rename.apply(&source, &target)?;
+        rename_move(&source, &target, to)?;
         let moved_changes: Vec<ReviewedChange> = changes
             .iter()
             .cloned()
@@ -409,7 +420,7 @@ impl Workspace {
                 revision
             }),
             Err(error) => {
-                if let Err(rollback) = rename.apply(&target, &source) {
+                if let Err(rollback) = rename_without_replacement(&target, &source) {
                     Err(AppError::new(
                         "ROLLBACK_FAILED",
                         format!(
@@ -617,17 +628,14 @@ impl Workspace {
     }
 }
 
-fn move_rename(source: &Path, target: &Path, relative_target: &str) -> AppResult<MoveRename> {
-    if !target.exists() {
-        return Ok(MoveRename::Ordinary);
-    }
-    #[cfg(windows)]
-    if is_case_only_move(source, target) {
-        return Ok(MoveRename::CaseOnly);
-    }
-    #[cfg(not(windows))]
-    let _ = source;
-    Err(AppError::new("ALREADY_EXISTS", relative_target))
+fn rename_move(source: &Path, target: &Path, relative_target: &str) -> AppResult<()> {
+    rename_without_replacement(source, target).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            AppError::new("ALREADY_EXISTS", relative_target)
+        } else {
+            error.into()
+        }
+    })
 }
 
 #[cfg(windows)]
@@ -748,7 +756,7 @@ fn rename_without_replacement(source: &Path, target: &Path) -> io::Result<()> {
 fn rename_without_replacement(_source: &Path, _target: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "Atomic copy is unsupported on this platform",
+        "Atomic rename is unsupported on this platform",
     ))
 }
 
@@ -1182,6 +1190,84 @@ mod tests {
         let entries = ws.tree(None, 0, 20).unwrap().entries;
         assert!(entries.iter().any(|entry| entry.path == "übersicht.tex"));
         assert!(entries.iter().all(|entry| entry.path != "Übersicht.tex"));
+    }
+
+    #[test]
+    fn move_preflight_checks_destination_and_moves_between_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        fs::create_dir_all(root.path().join("source/nested")).unwrap();
+        fs::create_dir(root.path().join("destination")).unwrap();
+        fs::write(root.path().join("source/paper.tex"), "paper").unwrap();
+        fs::write(root.path().join("destination/paper.tex"), "existing").unwrap();
+        let before = ws.revision();
+
+        assert_eq!(
+            ws.validate_move("source", "source/nested/source")
+                .unwrap_err()
+                .code,
+            "INVALID_MOVE_TARGET"
+        );
+        assert_eq!(
+            ws.validate_move("source", "missing/source")
+                .unwrap_err()
+                .code,
+            "NOT_DIRECTORY"
+        );
+        assert_eq!(
+            ws.validate_move("source/paper.tex", "destination/paper.tex")
+                .unwrap_err()
+                .code,
+            "ALREADY_EXISTS"
+        );
+        assert_eq!(ws.revision(), before);
+
+        let (source, target) = ws.move_paths("source", "destination/source").unwrap();
+        fs::create_dir(&target).unwrap();
+        assert_eq!(
+            rename_move(&source, &target, "destination/source")
+                .unwrap_err()
+                .code,
+            "ALREADY_EXISTS"
+        );
+        fs::remove_dir(&target).unwrap();
+        assert_eq!(
+            ws.move_entry("source", "destination/source").unwrap(),
+            before + 1
+        );
+        assert!(!source.exists());
+        assert_eq!(
+            ws.read("destination/source/paper.tex").unwrap().content,
+            "paper"
+        );
+        assert_eq!(
+            ws.read("destination/paper.tex").unwrap().content,
+            "existing"
+        );
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn move_preflight_rejects_a_folder_aliased_to_its_own_descendant() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspaces::default().open(root.path()).unwrap();
+        let nested = root.path().join("source").join("nested");
+        let alias = root.path().join("alias");
+        fs::create_dir_all(&nested).unwrap();
+        #[cfg(windows)]
+        junction(&alias, &nested);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&nested, &alias).unwrap();
+
+        assert_eq!(
+            ws.validate_move("source", "alias/source").unwrap_err().code,
+            "INVALID_MOVE_TARGET"
+        );
+        assert_eq!(
+            ws.move_entry("source", "alias/source").unwrap_err().code,
+            "INVALID_MOVE_TARGET"
+        );
+        assert!(nested.is_dir());
     }
 
     #[test]

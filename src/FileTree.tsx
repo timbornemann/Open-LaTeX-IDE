@@ -1,11 +1,13 @@
 import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TreeEntry } from "./bridge";
+import type { ExplorerDrag } from "./explorerDrag";
 import { parentDirectory } from "./explorerPaths";
 import { TreeRow } from "./ui";
 
 const rowHeight = 28;
 const overscan = 8;
+const hoverExpandDelay = 600;
 
 export type ExplorerContextAnchor = {
   x: number;
@@ -29,6 +31,7 @@ export function FileTree({
   cutPath,
   label,
   loading,
+  drag,
   onOpen,
   onExpand,
   onContext,
@@ -41,6 +44,7 @@ export function FileTree({
   cutPath?: string | null;
   label?: string;
   loading?: Record<string, boolean>;
+  drag?: ExplorerDrag;
   onOpen: (entry: TreeEntry) => void;
   onExpand: (entry: TreeEntry) => void;
   onContext: (entry: TreeEntry | null, anchor: ExplorerContextAnchor) => void;
@@ -51,6 +55,10 @@ export function FileTree({
   const previousEntries = useRef(entries);
   const pendingKeyboardFocus = useRef(false);
   const scrollOffset = useRef(0);
+  const dragScrollFrame = useRef<number | null>(null);
+  const dragScrollY = useRef<number | null>(null);
+  const onExpandRef = useRef(onExpand);
+  onExpandRef.current = onExpand;
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(400);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
@@ -80,6 +88,50 @@ export function FileTree({
   const focusedIndex = currentIndex !== undefined && currentIndex >= start && currentIndex < end
     ? currentIndex
     : first;
+  const renderedRows = entries.slice(start, end).map((entry, offset) => ({ entry, index: start + offset }));
+  const dragIndex = drag?.source ? indices.get(drag.source.path) : undefined;
+  if (dragIndex !== undefined && (dragIndex < start || dragIndex >= end)) {
+    // Keep the native drag source alive while virtual rows scroll away.
+    const pinned = { entry: entries[dragIndex], index: dragIndex };
+    if (dragIndex < start) renderedRows.unshift(pinned);
+    else renderedRows.push(pinned);
+  }
+
+  const hoveredFolder = drag?.target ? entries[indices.get(drag.target) ?? -1] : undefined;
+  const collapsedTarget = hoveredFolder?.kind === "directory" && !expanded[hoveredFolder.path] ? hoveredFolder : undefined;
+  useEffect(() => {
+    if (!collapsedTarget) return;
+    const timer = window.setTimeout(() => onExpandRef.current(collapsedTarget), hoverExpandDelay);
+    return () => window.clearTimeout(timer);
+  }, [collapsedTarget]);
+
+  const stopDragScroll = useCallback(() => {
+    dragScrollY.current = null;
+    if (dragScrollFrame.current !== null) cancelAnimationFrame(dragScrollFrame.current);
+    dragScrollFrame.current = null;
+  }, []);
+  useEffect(() => {
+    if (!drag?.source) stopDragScroll();
+    return stopDragScroll;
+  }, [drag?.source, stopDragScroll]);
+
+  function scrollDuringDrag() {
+    dragScrollFrame.current = null;
+    const node = host.current;
+    const y = dragScrollY.current;
+    if (!node || y === null) return;
+    const { top, bottom, height } = node.getBoundingClientRect();
+    const margin = Math.min(rowHeight, height / 4);
+    if (!margin || y < top || y > bottom) return;
+    const speed = y < top + margin ? -Math.ceil((top + margin - y) / 3)
+      : y > bottom - margin ? Math.ceil((y - bottom + margin) / 3) : 0;
+    if (!speed) return;
+    const before = node.scrollTop;
+    node.scrollTop += speed;
+    if (node.scrollTop === before) return;
+    drag?.clearTarget();
+    dragScrollFrame.current = requestAnimationFrame(scrollDuringDrag);
+  }
 
   useLayoutEffect(() => {
     const previous = previousEntries.current;
@@ -116,6 +168,13 @@ export function FileTree({
   function rowFor(target: EventTarget) {
     const row = target instanceof Element ? target.closest<HTMLElement>("[data-tree-index]") : null;
     return row && host.current?.contains(row) ? row : null;
+  }
+
+  function dropDirectory(target: EventTarget) {
+    const row = rowFor(target);
+    if (!row) return "";
+    const entry = entries[Number(row.dataset.treeIndex)];
+    return entry?.kind === "directory" ? entry.path : undefined;
   }
 
   function stepFocus(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -171,7 +230,20 @@ export function FileTree({
       aria-label={label}
       aria-busy={entries.length === 0 && loading?.[""] ? true : undefined}
       tabIndex={entries.length === 0 ? 0 : -1}
+      data-explorer-drop-target={drag?.target === "" ? "" : undefined}
       ref={host}
+      onDragOver={drag ? (event) => {
+        if (!drag.over(event, dropDirectory(event.target))) return;
+        dragScrollY.current = event.clientY;
+        if (dragScrollFrame.current === null) dragScrollFrame.current = requestAnimationFrame(scrollDuringDrag);
+      } : undefined}
+      onDragLeave={drag ? (event) => {
+        if (drag.leave(event)) stopDragScroll();
+      } : undefined}
+      onDrop={drag ? (event) => {
+        stopDragScroll();
+        drag.drop(event, dropDirectory(event.target));
+      } : undefined}
       onScroll={(event) => {
         scrollOffset.current = event.currentTarget.scrollTop;
         setScrollTop(scrollOffset.current);
@@ -188,8 +260,7 @@ export function FileTree({
       onKeyDown={stepFocus}
     >
       <div className="explorer-tree-list" style={{ height: entries.length * rowHeight }}>
-        {entries.slice(start, end).map((entry, offset) => {
-          const index = start + offset;
+        {renderedRows.map(({ entry, index }) => {
           const guides = branchGuides(entry.path, lastChildren);
           const directory = entry.kind === "directory";
           const open = directory && !!expanded[entry.path];
@@ -200,8 +271,13 @@ export function FileTree({
               key={entry.path}
               data-tree-index={index}
               data-cut={cutPath === entry.path ? "" : undefined}
+              data-explorer-drag-source={drag?.source?.path === entry.path ? "" : undefined}
+              data-explorer-drop-target={drag?.target === entry.path ? "" : undefined}
+              draggable={drag?.enabled}
               className="explorer-tree-item"
               style={{ top: index * rowHeight }}
+              onDragStart={drag ? (event) => drag.start(event, entry) : undefined}
+              onDragEnd={drag ? drag.end : undefined}
             >
               <span className="explorer-guides" aria-hidden="true">
                 {guides.map((last, level) => (

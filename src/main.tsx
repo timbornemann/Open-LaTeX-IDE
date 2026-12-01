@@ -10,6 +10,13 @@ import "katex/dist/katex.min.css";
 const showCatalog =
   fixtureEnabled && new URLSearchParams(location.search).has("catalog");
 
+function preventExternalFileDrop(event: DragEvent) {
+  if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+}
+
+window.addEventListener("dragover", preventExternalFileDrop);
+window.addEventListener("drop", preventExternalFileDrop);
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
