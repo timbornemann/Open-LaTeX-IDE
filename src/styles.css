@@ -270,16 +270,10 @@ h3 {
 .welcome-card p {
   color: var(--textMuted);
 }
-.logo-mark {
-  width: 58px;
-  height: 58px;
-  display: grid;
-  place-items: center;
-  margin: 0 auto 18px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  color: var(--accent);
-  background: var(--surface);
+.welcome-logo {
+  display: block;
+  margin-inline: auto;
+  margin-block-end: var(--space-4);
 }
 .welcome-actions {
   display: flex;

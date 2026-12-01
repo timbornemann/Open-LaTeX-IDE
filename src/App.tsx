@@ -13,13 +13,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  Braces,
   FilePlus2,
   FolderOpen,
   FolderPlus,
   PanelBottom,
   TerminalSquare,
 } from "lucide-react";
+import appLogo from "../src-tauri/icons/logo.svg?no-inline";
 import {
   api,
   asAppError,
@@ -2389,9 +2389,7 @@ export function App() {
           {!w ? (
             <main className="welcome">
               <div className="welcome-card">
-                <div className="logo-mark">
-                  <Braces size={28} />
-                </div>
+                <img className="welcome-logo" src={appLogo} alt="" width={64} height={64} />
                 <h1>{t(language, "noProject")}</h1>
                 <p>{t(language, "noProjectDetail")}</p>
                 <div className="welcome-actions">

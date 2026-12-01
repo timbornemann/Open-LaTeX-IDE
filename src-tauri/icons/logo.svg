@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" role="img" aria-labelledby="title description">
+  <title id="title">Open LaTeX IDE</title>
+  <desc id="description">A mint backslash and a white T on a rounded graphite tile.</desc>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#22282D"/>
+  <path d="M12 18h7l13 28h-7z" fill="#A9D4BB"/>
+  <path d="M27 18h25v6h-9v22h-7V24h-9z" fill="#F4F5F6"/>
+</svg>

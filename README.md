@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/logo.svg" width="64" height="64" alt="">
+
 # Open-LaTeX-IDE
 
 Open-LaTeX-IDE is a local-first desktop workspace for writing, building, and previewing LaTeX projects with an installed TeX distribution. The release targets are Windows 10/11 x64 and Linux x64. The [review status](docs/review-status.md) records the available release evidence.

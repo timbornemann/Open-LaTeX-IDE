@@ -12,6 +12,12 @@ The design system has three layers:
 
 The eventual code layout should have one token source and one shared component package consumed by all feature modules. A component catalog should show every state in both built-in themes, DE/EN, keyboard focus, and reduced-motion mode.
 
+## Application identity
+
+The application mark combines a mint backslash and a white T on a rounded graphite tile. [The SVG master](../src-tauri/icons/logo.svg) is the source for the welcome screen, favicon, native app icons, installer, and repository README. In the workspace, keep the mark separate from controls and file-type icons.
+
+To regenerate the desktop icons, run `pnpm exec tauri icon src-tauri/icons/logo.svg --output <staging-directory>` and copy `icon.ico` and `icon.png` back into `src-tauri/icons/`. Use the same command with `--png 40 --png 100` for the installer artwork. Place the 40 px mark at (8, 8) on a white 150 × 57 canvas for the header. Place the 100 px mark at (32, 107) on a graphite `#121416` 164 × 314 canvas for the sidebar. Export both as 24-bit BMPs for NSIS.
+
 ## Color tokens
 
 Colors below are the initial reference values. Every component uses semantic names rather than literal hex values. The app supports light, dark, and system selection. System mode selects the corresponding built-in or imported variant on OS theme changes.
