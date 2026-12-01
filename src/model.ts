@@ -29,6 +29,7 @@ import {
 } from "./diagnostics";
 import { t } from "./i18n";
 import { displayAppError, displayErrorCode } from "./errorMessages";
+import { EditorDocumentHistory } from "./editorHistory";
 import { containsEntry, parentDirectory } from "./explorerPaths";
 import { effectiveMainDocument } from "./mainDocumentState";
 import type { AutoPreviewState } from "./livePreview";
@@ -36,6 +37,7 @@ import type { AutoPreviewState } from "./livePreview";
 export type OpenDocument = DocumentData & {
   dirty: boolean;
   editVersion: number;
+  documentHistory?: EditorDocumentHistory;
   formattedSaveVersion?: number;
   conflict?: { diskContent: string; diskRevision: string };
   recovered?: boolean;
@@ -790,6 +792,7 @@ export function useWorkspace(
               content: item.content,
               dirty: true,
               editVersion: 1,
+              documentHistory: new EditorDocumentHistory(),
               recovered: true,
               conflict:
                 item.content !== disk.content
@@ -845,23 +848,27 @@ export function useWorkspace(
             !shouldActivate()
           )
             return "error";
-          if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(data.content))
-            return "binary";
-          diskRevisions.current[path] = data.revision;
-          setDocuments((old) => ({
-            ...old,
-            [path]: { ...data, dirty: false, editVersion: 0 },
-          }));
-          lspVersions.current[path] = 1;
-          void api
-            .lspOpenDocument(
-              w.workspaceId,
-              path,
-              path.endsWith(".bib") ? "bibtex" : "latex",
-              data.content,
-              1,
-            )
-            .catch(() => {});
+          if (!documentsRef.current[path]) {
+            if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(data.content))
+              return "binary";
+            diskRevisions.current[path] = data.revision;
+            const next = {
+              ...documentsRef.current,
+              [path]: { ...data, dirty: false, editVersion: 0, documentHistory: new EditorDocumentHistory() },
+            };
+            documentsRef.current = next;
+            setDocuments(next);
+            lspVersions.current[path] = 1;
+            void api
+              .lspOpenDocument(
+                w.workspaceId,
+                path,
+                path.endsWith(".bib") ? "bibtex" : "latex",
+                data.content,
+                1,
+              )
+              .catch(() => {});
+          }
         } catch (error) {
           if (asAppError(error).code === "NOT_TEXT") return "binary";
           report(displayAppError(error, settings.language));
@@ -922,6 +929,7 @@ export function useWorkspace(
         const before = snapshots.get(path);
         const after = documentsRef.current[path];
         return !pendingSaves.current[path] && before?.editVersion === after?.editVersion &&
+          before?.documentHistory === after?.documentHistory &&
           before?.revision === after?.revision && before?.dirty === after?.dirty &&
           before?.content === after?.content && before?.conflict?.diskRevision === after?.conflict?.diskRevision;
       });
@@ -1000,6 +1008,7 @@ export function useWorkspace(
             }
             if (
               sessionEpoch.current !== epoch ||
+              documentsRef.current[path]?.documentHistory !== doc.documentHistory ||
               editVersions.current[path] !== snapshot.editVersion
             )
               return;
@@ -1012,7 +1021,8 @@ export function useWorkspace(
           );
           if (
             sessionEpoch.current !== epoch ||
-            workspaceRef.current?.workspaceId !== w.workspaceId
+            workspaceRef.current?.workspaceId !== w.workspaceId ||
+            documentsRef.current[path]?.documentHistory !== doc.documentHistory
           )
             return;
           diskRevisions.current[path] = saved.revision;
@@ -1022,7 +1032,9 @@ export function useWorkspace(
             report(t(settings.language, "savedWithoutFormatting").replace("{reason}", formattingWarning));
           }
           let formattedSaveVersion: number | undefined;
-          if (!newerEdit && documentsRef.current[path]?.content !== snapshot.content) {
+          const current = documentsRef.current[path];
+          if (!newerEdit && current && current.content !== snapshot.content) {
+            current.documentHistory?.reconcile(snapshot.content);
             const version = (lspVersions.current[path] ?? 1) + 1;
             lspVersions.current[path] = version;
             formattedSaveVersion = version;
@@ -1180,6 +1192,7 @@ export function useWorkspace(
         saveEdits.current.delete(path);
         const next = { ...documentsRef.current, [path]: {
           ...doc, content: conflict.diskContent, revision: conflict.diskRevision, dirty: false, conflict: undefined,
+          documentHistory: new EditorDocumentHistory(),
         } };
         documentsRef.current = next;
         setDocuments(next);
@@ -1216,7 +1229,8 @@ export function useWorkspace(
       );
       if (
         sessionEpoch.current !== epoch ||
-        workspaceRef.current?.workspaceId !== w.workspaceId
+        workspaceRef.current?.workspaceId !== w.workspaceId ||
+        documentsRef.current[path]?.documentHistory !== doc.documentHistory
       )
         return;
       diskRevisions.current[path] = saved.revision;
@@ -1912,11 +1926,16 @@ export function useWorkspace(
       setDocuments((old) => {
         const next = { ...old };
         for (const item of read) {
+          const current = old[item.oldPath];
+          if (!current) continue;
           delete next[item.oldPath];
           next[item.newPath] = {
             ...item.data,
             dirty: false,
             editVersion: editVersions.current[item.newPath],
+            documentHistory: current.content === item.data.content
+              ? current.documentHistory
+              : new EditorDocumentHistory(),
           };
         }
         return next;
@@ -2027,7 +2046,7 @@ export function useWorkspace(
           editVersions.current[change.path] ?? 0,
         ]),
       );
-      const openPaths = new Set(Object.keys(documentsRef.current));
+      const openDocuments = new Map(Object.entries(documentsRef.current));
       const result = await api.applyChanges(w.workspaceId, changes);
       if (
         workspaceRef.current?.workspaceId !== w.workspaceId ||
@@ -2045,51 +2064,34 @@ export function useWorkspace(
       );
       setReview(null);
       await refreshTree();
-      for (const change of changes)
-        if (openPaths.has(change.path) && documentsRef.current[change.path]) {
-          const data = await api.readDocument(w.workspaceId, change.path);
-          if (
-            workspaceRef.current?.workspaceId !== w.workspaceId ||
-            sessionEpoch.current !== epoch
-          )
-            return;
-          const newerEdit =
-            (editVersions.current[change.path] ?? 0) !== versions[change.path];
-          if (!newerEdit) {
-            diskRevisions.current[change.path] = data.revision;
-            const lspVersion = (lspVersions.current[change.path] ?? 1) + 1;
-            lspVersions.current[change.path] = lspVersion;
-            void api
-              .lspChangeDocument(
-                w.workspaceId,
-                change.path,
-                data.content,
-                lspVersion,
-              )
-              .catch(() => {});
-          }
-          setDocuments((old) =>
-            old[change.path]
-              ? {
-                  ...old,
-                  [change.path]: newerEdit
-                    ? {
-                        ...old[change.path],
-                        conflict: {
-                          diskContent: data.content,
-                          diskRevision: data.revision,
-                        },
-                        dirty: true,
-                      }
-                    : {
-                        ...data,
-                        dirty: false,
-                        editVersion: versions[change.path],
-                      },
-                }
-              : old,
-          );
+      for (const { path } of changes) {
+        const opened = openDocuments.get(path);
+        if (!opened || documentsRef.current[path]?.documentHistory !== opened.documentHistory) continue;
+        const data = await api.readDocument(w.workspaceId, path);
+        if (workspaceRef.current?.workspaceId !== w.workspaceId || sessionEpoch.current !== epoch) return;
+        const current = documentsRef.current[path];
+        if (!current || current.documentHistory !== opened.documentHistory) continue;
+        const newerEdit = (editVersions.current[path] ?? 0) !== versions[path];
+        const nextDocument: OpenDocument = newerEdit ? {
+          ...current,
+          conflict: { diskContent: data.content, diskRevision: data.revision },
+          dirty: true,
+        } : {
+          ...data,
+          dirty: false,
+          editVersion: versions[path],
+          documentHistory: current.content === data.content ? current.documentHistory : new EditorDocumentHistory(),
+        };
+        const next = { ...documentsRef.current, [path]: nextDocument };
+        documentsRef.current = next;
+        setDocuments(next);
+        if (!newerEdit) {
+          diskRevisions.current[path] = data.revision;
+          const lspVersion = (lspVersions.current[path] ?? 1) + 1;
+          lspVersions.current[path] = lspVersion;
+          void api.lspChangeDocument(w.workspaceId, path, data.content, lspVersion).catch(() => {});
         }
+      }
     },
     [refreshTree],
   );
@@ -2299,27 +2301,20 @@ export function useWorkspace(
         markArtifactStale();
         const doc = documentsRef.current[event.path];
         if (!doc) return;
-        if (doc.dirty)
-          setDocuments((old) => ({
-            ...old,
-            [event.path]: {
-              ...old[event.path],
-              conflict: {
-                diskContent: event.content,
-                diskRevision: event.diskRevision,
-              },
-            },
-          }));
-        else {
+        const nextDocument: OpenDocument = doc.dirty ? {
+          ...doc,
+          conflict: { diskContent: event.content, diskRevision: event.diskRevision },
+        } : {
+          ...doc,
+          content: event.content,
+          revision: event.diskRevision,
+          documentHistory: doc.content === event.content ? doc.documentHistory : new EditorDocumentHistory(),
+        };
+        const next = { ...documentsRef.current, [event.path]: nextDocument };
+        documentsRef.current = next;
+        setDocuments(next);
+        if (!doc.dirty) {
           diskRevisions.current[event.path] = event.diskRevision;
-          setDocuments((old) => ({
-            ...old,
-            [event.path]: {
-              ...old[event.path],
-              content: event.content,
-              revision: event.diskRevision,
-            },
-          }));
           const version = (lspVersions.current[event.path] ?? 1) + 1;
           lspVersions.current[event.path] = version;
           void api

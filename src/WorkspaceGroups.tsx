@@ -488,6 +488,7 @@ export function WorkspaceGroups(props: Props) {
                   workspaceId={props.workspaceId}
                   path={active.path}
                   value={props.documents[active.path].content}
+                  documentHistory={props.documents[active.path].documentHistory}
                   formattedSaveVersion={props.documents[active.path].formattedSaveVersion}
                   onChange={(text) => props.onSourceChange(active.path!, text)}
                   onCompositionChange={(composing) => props.onSourceCompositionChange?.(active.path!, composing)}

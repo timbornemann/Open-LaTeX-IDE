@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { EditorSelection, EditorState, Compartment, Annotation, Transaction } from "@codemirror/state";
+import { EditorSelection, EditorState, Compartment, Transaction } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -7,7 +7,6 @@ import {
 } from "@codemirror/view";
 import {
   defaultKeymap,
-  history,
   historyKeymap,
   indentWithTab,
 } from "@codemirror/commands";
@@ -28,6 +27,7 @@ import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
 import type { Diagnostic, ProjectCompletionSnapshot, ReviewedChange } from "./bridge";
 import { editorAppearance } from "./editorAppearance";
+import { EditorDocumentHistory, programmaticSourceEdit, sourceChanges } from "./editorHistory";
 import { editorContextHandlers, EditorContextMenu } from "./EditorContextMenu";
 import { openEditorFind, openEditorReplace, useEditorSearch } from "./EditorSearch";
 import { useEditorQuickFixes } from "./editorQuickFixes";
@@ -116,8 +116,6 @@ const editorTheme = EditorView.theme({
   ".cm-snippetField": { backgroundColor: "var(--selection)", outline: "1px solid var(--accent)" },
   ".cm-snippetFieldPosition": { borderLeftColor: "var(--accent)" },
 });
-const programmatic = Annotation.define<boolean>();
-
 function formattedCompletionCursor(previous: string, next: string, cursor: number): number | undefined {
   const line = previous.slice(previous.lastIndexOf("\n", cursor - 1) + 1, cursor);
   const prefix = /\\(?:(?:begin|end)\{[A-Za-z@*_-]*|[A-Za-z@]*)$/.exec(line)?.[0];
@@ -140,6 +138,7 @@ export function Editor({
   workspaceId,
   path,
   value,
+  documentHistory,
   formattedSaveVersion,
   onChange,
   onCompositionChange,
@@ -168,6 +167,7 @@ export function Editor({
   completionContextKey?: string;
   language?: Language;
   value: string;
+  documentHistory?: EditorDocumentHistory;
   formattedSaveVersion?: number;
   onChange: (text: string) => void;
   onCompositionChange?: (composing: boolean) => void;
@@ -189,6 +189,7 @@ export function Editor({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const historyBinding = useRef<{ supplied?: EditorDocumentHistory; history: EditorDocumentHistory; detach: () => void } | null>(null);
   const appliedFormatVersion = useRef(formattedSaveVersion);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -265,6 +266,7 @@ export function Editor({
   }
   useEffect(() => {
     if (!host.current) return;
+    const history = documentHistory ?? new EditorDocumentHistory();
     const definition = editorDefinitions({
       workspaceId, path, latex: isLatex,
       snapshot: (includeBuffers) => completionRef.current?.(path, includeBuffers) ?? null,
@@ -283,13 +285,10 @@ export function Editor({
     }
     const editor = new EditorView({
       parent: host.current,
-      state: EditorState.create({
-        doc: valueRef.current,
-        extensions: [
+      state: history.createState(valueRef.current, [
           EditorState.allowMultipleSelections.of(true),
           lineNumbers(),
           sourceNavigationExtension,
-          history(),
           editorAppearance,
           bracketMatching(),
           search.extension,
@@ -323,8 +322,9 @@ export function Editor({
           keyboard.current.of(editorKeymap(keybindings)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
+              historyBinding.current?.history.observe(update);
               quickFix.dismiss();
-              if (!update.transactions.some((transaction) => transaction.annotation(programmatic)))
+              if (!update.transactions.some((transaction) => transaction.annotation(programmaticSourceEdit)))
                 changeRef.current(update.state.doc.toString());
             }
             if (update.view.hasFocus && (update.selectionSet || update.docChanged || update.focusChanged)) {
@@ -341,11 +341,13 @@ export function Editor({
               );
             }
           }),
-        ],
-      }),
+      ]),
     });
+    historyBinding.current = { supplied: documentHistory, history, detach: history.attach(editor) };
     view.current = editor;
     return () => {
+      historyBinding.current?.detach();
+      historyBinding.current = null;
       definition.cancel();
       definitions.current = null;
       setComposing(false);
@@ -353,6 +355,15 @@ export function Editor({
       view.current = null;
     };
   }, [workspaceId, path]);
+  useEffect(() => {
+    const editor = view.current;
+    const current = historyBinding.current;
+    if (!editor || !current || current.supplied === documentHistory) return;
+    const history = documentHistory ?? new EditorDocumentHistory();
+    current.detach();
+    history.install(editor, valueRef.current);
+    historyBinding.current = { supplied: documentHistory, history, detach: history.attach(editor) };
+  }, [documentHistory]);
   useEffect(() => {
     const editor = view.current;
     if (editor)
@@ -381,15 +392,7 @@ export function Editor({
     if (previous !== value) {
       const next = editor.state.toText(value).toString();
       if (previous === next) return;
-      let from = 0;
-      let to = previous.length;
-      let end = next.length;
-      while (from < to && from < end && previous.charCodeAt(from) === next.charCodeAt(from)) from++;
-      while (to > from && end > from && previous.charCodeAt(to - 1) === next.charCodeAt(end - 1)) {
-        to--;
-        end--;
-      }
-      const changes = editor.state.changes({ from, to, insert: next.slice(from, end) });
+      const changes = sourceChanges(editor.state, previous, next);
       let selection: EditorSelection | undefined;
       if (formatted && completionStatus(editor.state)) {
         const current = editor.state.selection;
@@ -403,11 +406,11 @@ export function Editor({
       editor.dispatch({
         changes,
         selection,
-        annotations: [programmatic.of(true), Transaction.addToHistory.of(false)],
+        annotations: [programmaticSourceEdit.of(true), Transaction.addToHistory.of(false)],
       });
       if (selection) startCompletion(editor);
     }
-  }, [value, formattedSaveVersion]);
+  }, [value, formattedSaveVersion, documentHistory]);
   useEffect(() => {
     const editor = view.current;
     if (!editor) return;
@@ -417,7 +420,7 @@ export function Editor({
         mapEditorDiagnostics(editor.state.doc, path, diagnostics),
       ),
     );
-  }, [diagnostics, value, path]);
+  }, [diagnostics, value, path, documentHistory]);
   useEffect(() => {
     const editor = view.current;
     if (editor) revealSourceNavigation(editor, navigation?.path === path ? navigation : null);

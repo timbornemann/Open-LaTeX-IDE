@@ -420,9 +420,14 @@ describe("completion snapshots", () => {
     );
     await act(async () => result.current.loadWorkspace(workspace("one")));
     await act(async () => result.current.openDocument("main.tex"));
+    const history = result.current.documents["main.tex"].documentHistory!;
+    const reconcile = vi.spyOn(history, "reconcile");
     act(() => result.current.changeDocument("main.tex", "unformatted"));
     await act(async () => result.current.saveDocument("main.tex"));
     expect(result.current.documents["main.tex"].content).toBe("formatted");
+    expect(result.current.documents["main.tex"].documentHistory).toBe(history);
+    expect(reconcile).toHaveBeenCalledOnce();
+    expect(reconcile).toHaveBeenCalledWith("formatted");
     expect(result.current.completionSnapshot("main.tex")!.activeVersion).toBe(
       3,
     );
@@ -850,6 +855,50 @@ describe("workspace document state", () => {
     expect(result.current.tabs).toEqual([]);
   });
 
+  it("keeps the first open buffer and its history across overlapping reads", async () => {
+    type ReadResult = Awaited<ReturnType<typeof import("../bridge").api.readDocument>>;
+    let finishRead!: (value: ReadResult) => void;
+    mocks.api.readDocument
+      .mockImplementationOnce(() => new Promise<ReadResult>((resolve) => { finishRead = resolve; }))
+      .mockResolvedValueOnce({ path: "main.tex", content: "current disk", revision: "r2", workspaceRevision: 2 });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    let pending!: ReturnType<typeof result.current.openDocument>;
+    act(() => { pending = result.current.openDocument("main.tex"); });
+    await act(async () => result.current.openDocument("main.tex"));
+    const history = result.current.documents["main.tex"].documentHistory;
+    expect(history).toBeDefined();
+    act(() => result.current.changeDocument("main.tex", "edited after opening"));
+    await act(async () => {
+      finishRead({ path: "main.tex", content: "older disk", revision: "r1", workspaceRevision: 1 });
+      expect(await pending).toBe("opened");
+    });
+    expect(result.current.documents["main.tex"]).toMatchObject({ content: "edited after opening", documentHistory: history });
+    expect(result.current.documents["main.tex"].documentHistory).toBe(history);
+    expect(mocks.api.lspOpenDocument).toHaveBeenCalledOnce();
+  });
+
+  it("keeps one history for the lifetime of an open buffer", async () => {
+    mocks.api.saveDocument.mockResolvedValue({ path: "main.tex", revision: "r2", workspaceRevision: 2 });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("main.tex"));
+    const initial = result.current.documents["main.tex"].documentHistory;
+    expect(initial).toBeDefined();
+    act(() => result.current.changeDocument("main.tex", "draft"));
+    await act(async () => result.current.saveDocument("main.tex"));
+    expect(result.current.documents["main.tex"].documentHistory).toBe(initial);
+    await act(async () => expect(await result.current.closeDocument("main.tex")).toBe(true));
+    expect(result.current.documents["main.tex"]).toBeUndefined();
+    await act(async () => result.current.openDocument("main.tex"));
+    const reopened = result.current.documents["main.tex"].documentHistory;
+    expect(reopened).toBeDefined();
+    expect(reopened).not.toBe(initial);
+    await act(async () => result.current.loadWorkspace(workspace("two")));
+    await act(async () => result.current.openDocument("main.tex"));
+    expect(result.current.documents["main.tex"].documentHistory).not.toBe(reopened);
+  });
+
   it("reloads a clean external edit without triggering a save", async () => {
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
     await act(async () => result.current.loadWorkspace(workspace("one")));
@@ -857,6 +906,11 @@ describe("workspace document state", () => {
     await waitFor(() =>
       expect(mocks.handlers.has("externalDocumentChanged")).toBe(true),
     );
+    const history = result.current.documents["main.tex"].documentHistory;
+    act(() => mocks.handlers.get("externalDocumentChanged")?.({
+      workspaceId: "one", path: "main.tex", diskRevision: "r1", content: "disk",
+    }));
+    expect(result.current.documents["main.tex"].documentHistory).toBe(history);
     act(() =>
       mocks.handlers.get("externalDocumentChanged")?.({
         workspaceId: "one",
@@ -867,6 +921,7 @@ describe("workspace document state", () => {
     );
     expect(result.current.documents["main.tex"].content).toBe("outside");
     expect(result.current.documents["main.tex"].dirty).toBe(false);
+    expect(result.current.documents["main.tex"].documentHistory).not.toBe(history);
     expect(mocks.api.saveDocument).not.toHaveBeenCalled();
     mocks.api.saveDocument.mockResolvedValue({
       path: "main.tex",
@@ -1631,6 +1686,7 @@ describe("workspace document state", () => {
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
     await act(async () => result.current.loadWorkspace(workspace("one")));
     await act(async () => result.current.openDocument("main.tex"));
+    const history = result.current.documents["main.tex"].documentHistory;
     act(() => result.current.changeDocument("main.tex", "mine"));
     await waitFor(() =>
       expect(mocks.handlers.has("externalDocumentChanged")).toBe(true),
@@ -1643,7 +1699,9 @@ describe("workspace document state", () => {
         content: "theirs",
       }),
     );
+    expect(result.current.documents["main.tex"].documentHistory).toBe(history);
     await act(async () => result.current.resolveConflict("main.tex", false));
+    expect(result.current.documents["main.tex"].documentHistory).not.toBe(history);
     act(() => result.current.changeDocument("main.tex", "new edit"));
     await act(async () => result.current.saveDocument("main.tex"));
     expect(mocks.api.saveDocument).toHaveBeenCalledWith(
@@ -1669,6 +1727,7 @@ describe("workspace document state", () => {
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
     await act(async () => result.current.loadWorkspace(workspace("one")));
     await act(async () => result.current.openDocument("main.tex"));
+    const history = result.current.documents["main.tex"].documentHistory;
     act(() => result.current.changeDocument("main.tex", "mine"));
     await waitFor(() =>
       expect(mocks.handlers.has("externalDocumentChanged")).toBe(true),
@@ -1682,6 +1741,7 @@ describe("workspace document state", () => {
       }),
     );
     await act(async () => result.current.resolveConflict("main.tex", true));
+    expect(result.current.documents["main.tex"].documentHistory).toBe(history);
     expect(result.current.workspace?.workspaceRevision).toBe(3);
     act(() => result.current.changeDocument("main.tex", "my next edit"));
     await act(async () => result.current.saveDocument("main.tex"));
