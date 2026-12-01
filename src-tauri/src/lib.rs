@@ -1,3 +1,4 @@
+mod build_progress;
 mod config;
 mod error;
 mod export;
@@ -6,6 +7,7 @@ mod workspace;
 mod zotero_import;
 
 use crate::{
+    build_progress::{LatexmkProgress, LatexmkStage},
     error::{AppError, AppResult},
     workspace::{Document, EntryKind, ReviewedChange, TreePage, Workspaces},
 };
@@ -1722,26 +1724,23 @@ fn record_build_log(
     builds: &mut HashMap<String, Value>,
     build_id: &str,
     text: &str,
+    stage: Option<LatexmkStage>,
 ) -> Option<(Option<Value>, u64)> {
-    let build = builds.get_mut(build_id)?;
-    if !matches!(
-        build.get("state").and_then(Value::as_str),
-        Some("queued" | "running")
-    ) {
+    let build = builds.get_mut(build_id)?.as_object_mut()?;
+    let state = build.get("state").and_then(Value::as_str);
+    if !matches!(state, Some("queued" | "running")) {
         return None;
     }
-    let running = if build["state"] == "queued" {
-        build["state"] = json!("running");
-        Some(build.clone())
-    } else {
-        None
-    };
+    let mut report_progress = state == Some("queued");
+    if report_progress {
+        build.insert("state".into(), json!("running"));
+    }
     let sequence = build
         .get("logSequence")
         .and_then(Value::as_u64)
         .unwrap_or(0)
         .saturating_add(1);
-    build["logSequence"] = json!(sequence);
+    build.insert("logSequence".into(), json!(sequence));
     let current = build.get("log").and_then(Value::as_str).unwrap_or("");
     let remaining = MAX_STORED_BUILD_LOG_BYTES.saturating_sub(current.len());
     let mut append_end = text.len().min(remaining);
@@ -1752,12 +1751,29 @@ fn record_build_log(
         let mut next = String::with_capacity(current.len() + append_end);
         next.push_str(current);
         next.push_str(&text[..append_end]);
-        build["log"] = json!(next);
+        build.insert("log".into(), json!(next));
     }
     if append_end < text.len() {
-        build["logTruncated"] = json!(true);
+        build.insert("logTruncated".into(), json!(true));
     }
-    Some((running, sequence))
+    if let Some(stage) = stage {
+        let stage = json!(stage);
+        if build.get("stage") != Some(&stage) {
+            build.insert("stage".into(), stage);
+            report_progress = true;
+        }
+    }
+    // The full log remains available in get_build and streams separately as buildLog.
+    let progress = report_progress.then(|| {
+        Value::Object(
+            build
+                .iter()
+                .filter(|(key, _)| key.as_str() != "log")
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        )
+    });
+    Some((progress, sequence))
 }
 
 fn finished_build_payload(
@@ -1816,6 +1832,9 @@ async fn start_build(
         profile_id,
         pdf_engine_resolution,
     } = prepared;
+    let mut latexmk_progress = (build.target == latex_services::BuildTarget::Pdf
+        && matches!(&build.profile, latex_services::BuildProfile::Latexmk { .. }))
+    .then(LatexmkProgress::default);
     let build_id = uuid::Uuid::new_v4().to_string();
     let revision = build.revision;
     if !ws.accepts_revision(revision) {
@@ -1875,17 +1894,24 @@ async fn start_build(
                 }
             },
             move |chunk| {
+                let stage = if chunk.stream == "stdout" && !chunk.truncated {
+                    latexmk_progress
+                        .as_mut()
+                        .and_then(|progress| progress.observe_stdout(&chunk.text))
+                } else {
+                    None
+                };
                 let recorded = progress_results.lock().ok().and_then(|mut builds| {
-                    record_build_log(&mut builds, &progress_build_id, &chunk.text)
+                    record_build_log(&mut builds, &progress_build_id, &chunk.text, stage)
                 });
-                if let (Some((running, sequence)), Some(window)) =
+                if let (Some((progress, sequence)), Some(window)) =
                     (recorded, progress_app.get_webview_window(&progress_label))
                 {
-                    if let Some(running) = running {
+                    if let Some(progress) = progress {
                         let _ = window.emit_to(
                             tauri::EventTarget::webview_window(window.label()),
                             "buildProgress",
-                            running,
+                            progress,
                         );
                     }
                     let _ = window.emit_to(
@@ -6360,7 +6386,7 @@ mod host_tests {
             "running"
         );
         assert_eq!(
-            record_build_log(&mut builds, "active", "Grüße 😀\n")
+            record_build_log(&mut builds, "active", "Grüße 😀\n", None)
                 .unwrap()
                 .1,
             1
@@ -6368,15 +6394,68 @@ mod host_tests {
         assert_eq!(builds["active"]["log"], "Grüße 😀\n");
         assert_eq!(builds["active"]["logSequence"], 1);
         assert_eq!(
-            record_build_log(&mut builds, "active", "next").unwrap().1,
+            record_build_log(&mut builds, "active", "next", None)
+                .unwrap()
+                .1,
             2
         );
         assert_eq!(builds["active"]["logSequence"], 2);
         assert_eq!(builds["waiting"]["state"], "queued");
         builds.get_mut("active").unwrap()["state"] = serde_json::json!("succeeded");
-        assert!(record_build_log(&mut builds, "active", "late output").is_none());
+        assert!(record_build_log(&mut builds, "active", "late output", None).is_none());
         assert_eq!(builds["active"]["log"], "Grüße 😀\nnext");
     }
+    #[test]
+    fn build_stage_events_share_the_log_cursor_and_are_emitted_on_change() {
+        let mut builds = std::collections::HashMap::from([(
+            "active".into(),
+            serde_json::json!({"workspaceId":"one","buildId":"active","workspaceRevision":3,"state":"running","target":"pdf","log":"","logSequence":0}),
+        )]);
+        let mut tracker = super::LatexmkProgress::default();
+        let marker = "Run number 2 of rule 'pdflatex'\n";
+        let stage = tracker.observe_stdout(marker);
+        let (progress, sequence) = record_build_log(&mut builds, "active", marker, stage).unwrap();
+        let progress = progress.unwrap();
+        assert_eq!(sequence, 1);
+        assert_eq!(progress["logSequence"], sequence);
+        assert_eq!(progress["workspaceId"], "one");
+        assert_eq!(progress["buildId"], "active");
+        assert_eq!(progress["workspaceRevision"], 3);
+        assert_eq!(
+            progress["stage"],
+            serde_json::json!({"phase":"typesetting","pass":2})
+        );
+        assert!(progress.get("log").is_none());
+        assert_eq!(builds["active"]["log"], marker);
+
+        assert_eq!(
+            record_build_log(&mut builds, "active", marker, stage),
+            Some((None, 2))
+        );
+        assert_eq!(
+            record_build_log(&mut builds, "active", "ordinary output\n", None),
+            Some((None, 3))
+        );
+        assert_eq!(builds["active"]["stage"], progress["stage"]);
+
+        let marker = "Run number 1 of rule 'bibtex main'\n";
+        let (progress, sequence) = record_build_log(
+            &mut builds,
+            "active",
+            marker,
+            tracker.observe_stdout(marker),
+        )
+        .unwrap();
+        let progress = progress.unwrap();
+        assert_eq!(sequence, 4);
+        assert_eq!(progress["logSequence"], sequence);
+        assert_eq!(
+            progress["stage"],
+            serde_json::json!({"phase":"bibliography","pass":1})
+        );
+        assert_eq!(builds["active"]["stage"], progress["stage"]);
+    }
+
     #[test]
     fn stored_build_log_caps_on_utf8_boundary() {
         let log = format!("{}😀", "a".repeat(MAX_STORED_BUILD_LOG_BYTES - 1));
@@ -6388,7 +6467,7 @@ mod host_tests {
             "one".into(),
             serde_json::json!({"state":"running","log":""}),
         )]);
-        record_build_log(&mut builds, "one", &log);
+        record_build_log(&mut builds, "one", &log, None);
         assert_eq!(
             builds["one"]["log"].as_str().unwrap().len(),
             MAX_STORED_BUILD_LOG_BYTES - 1

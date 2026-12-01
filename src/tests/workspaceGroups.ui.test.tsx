@@ -7,8 +7,17 @@ vi.mock("../Editor", () => ({
   Editor: ({ path }: { path: string }) => <button>{`Editor ${path}`}</button>,
 }));
 vi.mock("../Preview", () => ({
-  Preview: ({ target, outlineOpen, onOutlineOpenChange }: { target: string; outlineOpen?: boolean; onOutlineOpenChange?: (open: boolean) => void }) => (
-    <div>Preview content{target === "pdf" && <button aria-pressed={outlineOpen} onClick={() => onOutlineOpenChange?.(!outlineOpen)}>Toggle outline</button>}</div>
+  Preview: ({ target, outlineOpen, outlineDivider, onOutlineOpenChange, onOutlineDividerChange }: {
+    target: string;
+    outlineOpen?: boolean;
+    outlineDivider?: number;
+    onOutlineOpenChange?: (open: boolean) => void;
+    onOutlineDividerChange?: (divider: number) => void;
+  }) => (
+    <div>Preview content{target === "pdf" && <>
+      <button aria-pressed={outlineOpen} onClick={() => onOutlineOpenChange?.(!outlineOpen)}>Toggle outline</button>
+      <button onClick={() => onOutlineDividerChange?.(61)}>Resize outline: {outlineDivider ?? "default"}</button>
+    </>}</div>
   ),
 }));
 import { WorkspaceGroups, moveTab, tabKey } from "../WorkspaceGroups";
@@ -16,7 +25,7 @@ import { WorkspaceGroups, moveTab, tabKey } from "../WorkspaceGroups";
 const source = { kind: "source" as const, path: "main.tex" };
 
 describe("editor group interactions", () => {
-  it("keeps the outline open only for the PDF tab it belongs to when switching tabs", async () => {
+  it("keeps each PDF tab's outline visibility and width when switching tabs", async () => {
     const pdf = { kind: "pdf" } as const;
     const html = { kind: "html" } as const;
     const groupView = (active: "pdf" | "html") => <WorkspaceGroups
@@ -52,12 +61,15 @@ describe("editor group interactions", () => {
     const pane = (index: number) => within(view.container.querySelectorAll<HTMLElement>(".workspace-group")[index]);
     const toggle = { name: "Toggle outline" };
     fireEvent.click(await pane(0).findByRole("button", toggle));
+    fireEvent.click(pane(0).getByRole("button", { name: "Resize outline: default" }));
     expect(pane(0).getByRole("button", toggle)).toHaveAttribute("aria-pressed", "true");
     expect(pane(1).getByRole("button", toggle)).toHaveAttribute("aria-pressed", "false");
+    expect(pane(1).getByRole("button", { name: "Resize outline: default" })).toBeInTheDocument();
     view.rerender(groupView("html"));
     expect(pane(0).queryByRole("button", toggle)).toBeNull();
     view.rerender(groupView("pdf"));
     expect(await pane(0).findByRole("button", toggle)).toHaveAttribute("aria-pressed", "true");
+    expect(pane(0).getByRole("button", { name: "Resize outline: 61" })).toBeInTheDocument();
     expect(pane(1).getByRole("button", toggle)).toHaveAttribute("aria-pressed", "false");
   });
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Artifact } from "../bridge";
+import type { Artifact, BuildEvent } from "../bridge";
 
 const mocks = vi.hoisted(() => ({
   tasks: [] as {
@@ -125,10 +125,18 @@ describe("PDF bookmarks", () => {
     const toggle = screen.getByRole("button", { name: "Show PDF outline" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("tree", { name: "PDF outline" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("separator", { name: "Resize PDF outline" })).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const chapter = await screen.findByRole("treeitem", { name: "First chapter" });
-    expect(screen.getByRole("region", { name: "PDF outline" })).toHaveAttribute("id", toggle.getAttribute("aria-controls"));
+    const outline = screen.getByRole("region", { name: "PDF outline" });
+    const divider = screen.getByRole("separator", { name: "Resize PDF outline" });
+    expect(outline).toHaveAttribute("id", toggle.getAttribute("aria-controls"));
+    expect(scroll.nextElementSibling).toBe(divider);
+    expect(divider.nextElementSibling).toBe(outline);
+    fireEvent.keyDown(divider, { key: "ArrowLeft" });
+    expect(divider).toHaveAttribute("aria-valuenow", "66");
+    expect(scroll.parentElement?.style.gridTemplateColumns).toContain("66%");
     expect(pdf.getDestination).not.toHaveBeenCalled();
     expect(screen.queryByRole("treeitem", { name: "External action" })).not.toBeInTheDocument();
 
@@ -157,7 +165,10 @@ describe("PDF bookmarks", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide PDF outline" }));
     expect(scroll).toBe(container.querySelector(".pdf-scroll"));
     expect(screen.queryByRole("region", { name: "PDF outline" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("separator", { name: "Resize PDF outline" })).not.toBeInTheDocument();
     expect(screen.getByText("Page 3 / 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show PDF outline" }));
+    expect(screen.getByRole("separator", { name: "Resize PDF outline" })).toHaveAttribute("aria-valuenow", "66");
   });
 
   it("shows an empty outline for an ordinary PDF asset without bookmarks", async () => {
@@ -202,6 +213,57 @@ describe("PDF bookmarks", () => {
     await act(async () => finishDestination([2, { name: "Fit" }]));
     expect(screen.getByText("Page 1 / 3")).toBeInTheDocument();
     expect(scroll.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("PDF build indicator", () => {
+  const build: BuildEvent = { workspaceId: "w", target: "pdf", buildId: "build", workspaceRevision: 2, profileId: "latexmk", state: "running" };
+  const renderBuild = (event: BuildEvent, result?: Artifact) => (
+    <Preview target="pdf" workspaceId="w" language="de" build={event} artifact={result} onError={vi.fn()} onInverse={vi.fn()} />
+  );
+
+  it("shows observed phases and pass numbers without a percentage before a PDF exists", () => {
+    const view = render(renderBuild({ ...build, state: "queued" }));
+    expect(screen.getByRole("status")).toHaveTextContent("PDF-Build in Warteschlange");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    view.rerender(renderBuild(build));
+    const progress = screen.getByRole("progressbar", { name: "Fortschritt beim PDF-Build" });
+    expect(progress).not.toHaveAttribute("aria-valuenow");
+    expect(progress).toHaveAccessibleDescription("Vorschau wird erstellt …");
+
+    view.rerender(renderBuild({ ...build, stage: { phase: "typesetting", pass: 2 } }));
+    expect(progress).toHaveAccessibleDescription("LaTeX-Satz läuft … · Durchlauf 2");
+    view.rerender(renderBuild({ ...build, stage: { phase: "bibliography", pass: 1 } }));
+    expect(progress).toHaveAccessibleDescription("Literaturverzeichnis wird erstellt … · Durchlauf 1");
+    view.rerender(renderBuild({ ...build, state: "canceled" }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Build abgebrochen");
+  });
+
+  it("retains the last good PDF during a new build, failure and PDF loading", async () => {
+    let acceptReplacement!: (value: unknown) => void;
+    mocks.tasks.push(
+      { promise: Promise.resolve(document("last good")), destroy: vi.fn() },
+      { promise: new Promise((resolve) => { acceptReplacement = resolve; }), destroy: vi.fn() },
+    );
+    const old = artifact("old");
+    const view = render(renderBuild({ ...build, state: "succeeded" }, old));
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("last good"));
+    const scroller = screen.getByRole("region", { name: "PDF" });
+    view.rerender(renderBuild({ ...build, stage: { phase: "indexing" } }, { ...old, stale: true }));
+    expect(screen.getByRole("progressbar")).toHaveAccessibleDescription(/Stichwortverzeichnis wird erstellt/);
+    expect(screen.getByRole("region", { name: "PDF" })).toBe(scroller);
+    view.rerender(renderBuild({ ...build, state: "failed" }, { ...old, stale: true }));
+    expect(screen.getByRole("status")).toHaveTextContent("Vorschau konnte nicht erstellt werden");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("region", { name: "PDF" })).toBe(scroller);
+
+    view.rerender(renderBuild({ ...build, state: "succeeded" }, artifact("new")));
+    expect(screen.getByRole("progressbar")).toHaveAccessibleDescription(/PDF wird geladen/);
+    expect(screen.getByRole("region", { name: "PDF" })).toBe(scroller);
+    await act(async () => acceptReplacement(document("replacement")));
+    await waitFor(() => expect(mocks.rendered).toHaveBeenCalledWith("replacement"));
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });
 

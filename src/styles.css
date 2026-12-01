@@ -12,6 +12,7 @@
   --tab-height: 34px;
   --toolbar-height: 40px;
   --motion-fast: 120ms;
+  --motion-progress: 1.4s;
   --focus-width: 2px;
   /* Field outlines use a validated text token; --border remains a divider. */
   --controlBorder: var(--textMuted);
@@ -611,9 +612,11 @@ h3 {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
-.empty-preview[role="status"] {
+.empty-preview-activity {
+  width: min(100%, 24rem);
   padding: var(--space-3);
   text-align: center;
 }
@@ -625,6 +628,36 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.preview-build-progress {
+  flex: none;
+  height: var(--space-1);
+  margin: 0 var(--space-2) var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surfaceRaised);
+}
+.empty-preview-activity .preview-build-progress {
+  margin: var(--space-2) 0 0;
+}
+.preview-build-progress::after {
+  content: "";
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: preview-build-progress var(--motion-progress) ease-in-out infinite;
+}
+@keyframes preview-build-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .preview-build-progress::after {
+    animation: none;
+    transform: translateX(92%);
+  }
 }
 .preview-toolbar {
   min-height: 36px;
@@ -645,11 +678,10 @@ h3 {
 .preview-toolbar input {
   width: 98px;
 }
-.preview:has(> .pdf-preview-body) {
-  container: pdf-preview / inline-size;
-}
 .pdf-preview-body {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -657,13 +689,14 @@ h3 {
 .pdf-preview-body > .pdf-scroll {
   min-width: 0;
 }
+.pdf-preview-body > .splitter {
+  touch-action: none;
+}
 .pdf-outline-panel {
   display: flex;
-  flex: 0 0 min(14rem, 44%);
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-inline-end: 1px solid var(--border);
   background: var(--surface);
   --tree-indent-limit: 45%;
 }
@@ -675,6 +708,7 @@ h3 {
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   font-size: var(--type-metadata);
+  overflow-wrap: anywhere;
 }
 .pdf-outline-scroll {
   min-height: 0;
@@ -688,17 +722,6 @@ h3 {
   min-width: 0;
   text-align: start;
   outline-offset: calc(-1 * var(--focus-width));
-}
-@container pdf-preview (max-width: 22rem) {
-  .pdf-preview-body {
-    flex-direction: column;
-  }
-  .pdf-outline-panel {
-    flex: 0 0 auto;
-    max-height: min(45%, 12rem);
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--border);
-  }
 }
 .pdf-scroll {
   position: relative;

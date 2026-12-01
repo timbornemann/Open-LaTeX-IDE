@@ -179,6 +179,15 @@ function buildProgressRank(state: BuildEvent["state"]): number {
   return state === "queued" ? 0 : state === "running" ? 1 : 2;
 }
 
+function advancesBuildProgress(incoming: BuildEvent, current?: BuildEvent): boolean {
+  if (!current) return true;
+  const difference = buildProgressRank(incoming.state) - buildProgressRank(current.state);
+  if (difference) return difference > 0;
+  // Pass numbers belong to individual rules. The log sequence orders those rules.
+  return incoming.state === "running" && incoming.stage !== undefined &&
+    (incoming.logSequence ?? -1) > (current.logSequence ?? -1);
+}
+
 function earlyActivity(
   activity: Record<string, EarlyBuildActivity>,
   buildId: string,
@@ -455,6 +464,38 @@ export function useWorkspace(
     },
     [],
   );
+
+  const applyBuildProgress = useCallback((event: BuildEvent) => {
+    setBuilds((old) => {
+      const current = old[event.target];
+      return current?.buildId === event.buildId && !advancesBuildProgress(event, current)
+        ? old
+        : { ...old, [event.target]: event };
+    });
+  }, []);
+
+  const applyBuildSnapshot = useCallback((
+    target: BuildTarget,
+    buildId: string,
+    revision: number,
+    snapshot: Awaited<ReturnType<typeof api.getBuild>>,
+  ) => {
+    if (
+      snapshot.workspaceId !== workspaceRef.current?.workspaceId ||
+      snapshot.target !== target ||
+      snapshot.buildId !== buildId ||
+      snapshot.workspaceRevision !== revision ||
+      activeBuildIds.current[target] !== buildId ||
+      activeBuildRevisions.current[target] !== revision ||
+      processedBuildIds.current.has(buildId)
+    ) return;
+    if (terminalBuild(snapshot.state)) {
+      handleFinished.current(snapshot);
+      return;
+    }
+    applyBuildProgress(snapshot);
+    applyLogSnapshot(target, buildId, revision, snapshot.log, snapshot.logSequence);
+  }, [applyBuildProgress, applyLogSnapshot]);
 
   const flushRecovery = useCallback(async (path: string): Promise<void> => {
     clearTimeout(recoveryTimers.current[path]);
@@ -1435,13 +1476,9 @@ export function useWorkspace(
           pdfEngineResolution: result.pdfEngineResolution,
           state: result.state,
         };
-        const latest =
-          matchedEarly?.finished ??
-          (matchedEarly?.progress &&
-          buildProgressRank(matchedEarly.progress.state) >=
-            buildProgressRank(initial.state)
-            ? matchedEarly.progress
-            : initial);
+        const earlyProgress = matchedEarly?.progress;
+        const latest = matchedEarly?.finished ??
+          (earlyProgress && advancesBuildProgress(earlyProgress, initial) ? earlyProgress : initial);
         setBuilds((old) => ({
           ...old,
           [target]: latest,
@@ -1454,32 +1491,8 @@ export function useWorkspace(
           void api
             .getBuild(w.workspaceId, result.buildId)
             .then((snapshot) => {
-              if (
-                sessionEpoch.current === epoch &&
-                activeBuildIds.current[target] === result.buildId &&
-                activeBuildRevisions.current[target] ===
-                  snapshot.workspaceRevision
-              ) {
-                if (terminalBuild(snapshot.state)) {
-                  handleFinished.current(snapshot);
-                } else if (!processedBuildIds.current.has(result.buildId)) {
-                  setBuilds((old) => {
-                    const current = old[target];
-                    return current?.buildId === result.buildId &&
-                      buildProgressRank(current.state) >=
-                        buildProgressRank(snapshot.state)
-                      ? old
-                      : { ...old, [target]: snapshot };
-                  });
-                  applyLogSnapshot(
-                    target,
-                    result.buildId,
-                    request.workspaceRevision,
-                    snapshot.log,
-                    snapshot.logSequence,
-                  );
-                }
-              }
+              if (sessionEpoch.current === epoch)
+                applyBuildSnapshot(target, result.buildId, request.workspaceRevision, snapshot);
             })
             .catch(() => {});
         }
@@ -1513,7 +1526,7 @@ export function useWorkspace(
         if (!automatic && sessionEpoch.current === epoch) setBusy(false);
       }
     },
-    [applyLogSnapshot, automaticCurrent, refreshConfig, report, saveDocument, setAutoPreviewState, settings.language],
+    [applyBuildSnapshot, automaticCurrent, refreshConfig, report, saveDocument, setAutoPreviewState, settings.language],
   );
   const grantTrustAndBuild = useCallback(async () => {
     const pending = trustRequest;
@@ -2218,21 +2231,8 @@ export function useWorkspace(
       void api
         .getBuild(workspace.workspaceId, buildId)
         .then((snapshot) => {
-          if (
-            sessionEpoch.current !== epoch ||
-            activeBuildIds.current[target] !== buildId ||
-            activeBuildRevisions.current[target] !== revision
-          )
-            return;
-          if (terminalBuild(snapshot.state)) handleFinished.current(snapshot);
-          else
-            applyLogSnapshot(
-              target,
-              buildId,
-              revision,
-              snapshot.log,
-              snapshot.logSequence,
-            );
+          if (sessionEpoch.current === epoch)
+            applyBuildSnapshot(target, buildId, revision, snapshot);
         })
         .catch(() => {})
         .finally(() => logRefreshes.current.delete(buildId));
@@ -2400,23 +2400,12 @@ export function useWorkspace(
               event.workspaceRevision,
               event.target,
             );
-            if (
-              !activity.progress ||
-              buildProgressRank(event.state) >=
-                buildProgressRank(activity.progress.state)
-            )
-              activity.progress = event;
+            if (advancesBuildProgress(event, activity.progress)) activity.progress = event;
           }
           return;
         }
         if (processedBuildIds.current.has(event.buildId)) return;
-        setBuilds((old) => {
-          const current = old[event.target];
-          return current?.buildId === event.buildId &&
-            buildProgressRank(current.state) >= buildProgressRank(event.state)
-            ? old
-            : { ...old, [event.target]: event };
-        });
+        applyBuildProgress(event);
       }),
       onNative<BuildEvent>("buildFinished", (event) => {
         if (event.workspaceId !== workspaceRef.current?.workspaceId) return;
@@ -2483,7 +2472,8 @@ export function useWorkspace(
     refreshArtifact,
     markArtifactStale,
     report,
-    applyLogSnapshot,
+    applyBuildProgress,
+    applyBuildSnapshot,
   ]);
   useEffect(() => {
     const epoch = autoConfiguration.epoch;

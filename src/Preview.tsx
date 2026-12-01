@@ -4,8 +4,8 @@ import { ListTree } from "lucide-react";
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "./pdfTextLayer.css";
-import { Button, IconButton, Select, TextField } from "./ui";
-import { api, asAppError, type Artifact, type BuildTarget } from "./bridge";
+import { Button, IconButton, Select, Splitter, TextField } from "./ui";
+import { api, asAppError, type Artifact, type BuildEvent, type BuildStage, type BuildTarget } from "./bridge";
 import type { AutoPreviewState } from "./livePreview";
 import type { PdfJump, PdfPoint } from "./outlineNavigation";
 import { chooseOutlinePdfPoint } from "./outlinePdfMatch";
@@ -25,6 +25,11 @@ const previewStatus: Record<Exclude<AutoPreviewState, "stale">, Key> = {
   trustRequired: "previewTrustRequired",
   packagesRequired: "previewPackagesRequired",
   failed: "previewBuildFailed",
+};
+const pdfBuildStage: Record<BuildStage["phase"], Key> = {
+  typesetting: "previewPdfTypesetting",
+  bibliography: "previewPdfBibliography",
+  indexing: "previewPdfIndexing",
 };
 
 function releasePdfTask(task: pdfjs.PDFDocumentLoadingTask) {
@@ -95,12 +100,15 @@ export function Preview({
   target,
   artifact,
   autoPreview,
+  build,
   workspaceId,
   language,
   jump,
   projectAsset = false,
   outlineOpen: controlledOutlineOpen,
   onOutlineOpenChange,
+  outlineDivider: controlledOutlineDivider,
+  onOutlineDividerChange,
   onError,
   beginInverse,
   onInverse,
@@ -108,12 +116,15 @@ export function Preview({
   target: BuildTarget;
   artifact?: Artifact;
   autoPreview?: AutoPreviewState;
+  build?: BuildEvent;
   workspaceId: string;
   language: Language;
   jump?: PdfJump | null;
   projectAsset?: boolean;
   outlineOpen?: boolean;
   onOutlineOpenChange?: (open: boolean) => void;
+  outlineDivider?: number;
+  onOutlineDividerChange?: (divider: number) => void;
   onError: (text: string) => void;
   beginInverse?: () => () => boolean;
   onInverse: (path: string, line: number, column: number, isCurrent: () => boolean) => void;
@@ -143,8 +154,11 @@ export function Preview({
   const pdf = displayed?.document ?? null;
   const pages = pdf?.numPages ?? 0;
   const outlineId = useId();
+  const progressStatusId = useId();
   const [localOutlineOpen, setLocalOutlineOpen] = useState(false);
   const outlineOpen = controlledOutlineOpen ?? localOutlineOpen;
+  const [localOutlineDivider, setLocalOutlineDivider] = useState(68);
+  const outlineDivider = controlledOutlineDivider ?? localOutlineDivider;
   const [bookmarkResult, setBookmarkResult] = useState<{ document: pdfjs.PDFDocumentProxy; result: PdfBookmarkResult | null } | null>(null);
   const [selectedBookmark, setSelectedBookmark] = useState<{ document: pdfjs.PDFDocumentProxy; id: string } | null>(null);
   const displayedBookmarks = bookmarkResult?.document === pdf ? bookmarkResult : null;
@@ -363,17 +377,34 @@ export function Preview({
   const loadingPdf = !blockPdfReplacement && target === "pdf" && !!artifact && artifact.artifactId !== displayed?.artifactId;
   const failedPdf = loadingPdf && unreadablePdf?.workspaceId === workspaceId && unreadablePdf.artifactId === artifact.artifactId;
   const stalePdf = loadingPdf && !!displayed;
-  const activity = autoPreview && autoPreview !== "stale" ? previewStatus[autoPreview]
-    : failedPdf ? "previewPdfLoadFailed" : loadingPdf ? "previewLoadingPdf" : undefined;
+  const generatedPdf = target === "pdf" && !projectAsset;
+  const pdfBuild = generatedPdf && build?.target === "pdf" && build.workspaceId === workspaceId ? build : undefined;
+  const running = pdfBuild?.state === "running";
+  const queued = pdfBuild?.state === "queued";
+  const stage = running ? pdfBuild.stage : undefined;
+  const phase = stage && pdfBuildStage[stage.phase];
+  const pass = phase && stage?.pass !== undefined
+    ? ` · ${t(language, "previewPdfBuildPass").replace("{pass}", String(stage.pass))}` : "";
+  const progressText = running ? t(language, phase || "previewBuilding") + pass
+    : generatedPdf && !queued && loadingPdf && !failedPdf ? t(language, "previewLoadingPdf") : undefined;
+  const activity: Key | undefined = queued ? "previewPdfQueued"
+    : failedPdf ? "previewPdfLoadFailed"
+    : autoPreview && autoPreview !== "stale" ? previewStatus[autoPreview]
+    : pdfBuild?.state === "failed" ? "previewBuildFailed"
+    : pdfBuild?.state === "canceled" ? "buildCanceled"
+    : loadingPdf ? "previewLoadingPdf" : undefined;
   const stale = artifact && (artifact.stale || stalePdf || autoPreview === "stale");
-  const status = [activity, stale ? "statusStale" : undefined]
-    .filter((key): key is Key => key !== undefined)
-    .map((key) => t(language, key))
-    .join(" · ");
+  const status = [progressText ?? (activity && t(language, activity)), stale && t(language, "statusStale")]
+    .filter(Boolean).join(" · ");
+  const progress = progressText && <div className="preview-build-progress" role="progressbar"
+    aria-label={t(language, "previewPdfProgress")} aria-describedby={progressStatusId} />;
 
   if (!artifact) return (
-    <div className="empty-preview" role={status ? "status" : undefined}>
-      {status || t(language, "previewEmpty")}
+    <div className="empty-preview">
+      <div className="empty-preview-activity">
+        <div id={progressStatusId} role={status ? "status" : undefined}>{status || t(language, "previewEmpty")}</div>
+        {progress}
+      </div>
     </div>
   );
   const statusLine = status || (!projectAsset ? t(language, "previewCurrent") : undefined);
@@ -586,19 +617,14 @@ export function Preview({
           ))}
         </div>
       )}
-      {statusLine && <div className="preview-status" role="status" title={statusLine}>{statusLine}</div>}
+      {statusLine && <div id={progressStatusId} className="preview-status" role="status" title={statusLine}>{statusLine}</div>}
+      {progress}
       {target === "pdf" ? (
-        <div className="pdf-preview-body" key={workspaceId + (projectAsset ? ":asset" : ":generated")}>
-          <PdfOutlinePanel
-            id={outlineId}
-            language={language}
-            hidden={!outlineOpen}
-            nodes={displayedBookmarks?.result?.nodes ?? []}
-            partial={displayedBookmarks?.result?.partial ?? false}
-            state={outlineState}
-            selectedId={selectedBookmark?.document === pdf ? selectedBookmark.id : undefined}
-            onSelect={(bookmark) => void selectBookmark(bookmark)}
-          />
+        <div
+          className="pdf-preview-body"
+          key={workspaceId + (projectAsset ? ":asset" : ":generated")}
+          style={outlineOpen ? { gridTemplateColumns: `minmax(0, ${outlineDivider}%) auto minmax(0, 1fr)` } : undefined}
+        >
           <PdfPageStack
             document={pdf}
             artifactId={displayed?.artifactId}
@@ -613,6 +639,26 @@ export function Preview({
             onVisiblePage={visiblePage}
             onError={reportPdfError}
             onInverse={inverseArtifactId ? inverse : undefined}
+          />
+          {outlineOpen && (
+            <Splitter
+              orientation="vertical"
+              label={t(language, "resizePdfOutline")}
+              value={outlineDivider}
+              min={55}
+              max={80}
+              onChange={onOutlineDividerChange ?? setLocalOutlineDivider}
+            />
+          )}
+          <PdfOutlinePanel
+            id={outlineId}
+            language={language}
+            hidden={!outlineOpen}
+            nodes={displayedBookmarks?.result?.nodes ?? []}
+            partial={displayedBookmarks?.result?.partial ?? false}
+            state={outlineState}
+            selectedId={selectedBookmark?.document === pdf ? selectedBookmark.id : undefined}
+            onSelect={(bookmark) => void selectBookmark(bookmark)}
           />
         </div>
       ) : (

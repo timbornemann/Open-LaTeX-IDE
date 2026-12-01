@@ -31,6 +31,7 @@ const basename = (path: string) => path.split("/").pop() ?? path;
 const tabDragType = "application/x-open-latex-tab";
 const outlineTabId = (workspaceId: string, groupId: string, tab: GroupTab) =>
   JSON.stringify([workspaceId, groupId, tabKey(tab)]);
+type PdfOutlineLayout = { open?: boolean; divider?: number };
 
 function previewIcon(kind: BuildTarget) {
   return kind === "pdf" ? <FileText size={16} /> : <FileCode2 size={16} />;
@@ -171,16 +172,29 @@ export function WorkspaceGroups(props: Props) {
   const { groups, activeGroup, groupSizes, onLayout } = props;
   const [context, setContext] = useState<{ workspaceId: string; groupId: string; key: string; anchor: MenuAnchor } | null>(null);
   const [toolbarMenu, setToolbarMenu] = useState<{ workspaceId: string; groupId: string; anchor: MenuAnchor } | null>(null);
-  const [openPdfOutlines, setOpenPdfOutlines] = useState<ReadonlySet<string>>(() => new Set());
+  const [pdfOutlineLayouts, setPdfOutlineLayouts] = useState<ReadonlyMap<string, PdfOutlineLayout>>(() => new Map());
   useEffect(() => {
-    setOpenPdfOutlines((previous) => {
+    setPdfOutlineLayouts((previous) => {
       if (!previous.size) return previous;
-      const retained = new Set(groups.flatMap((group) => group.tabs
-        .map((tab) => outlineTabId(props.workspaceId, group.id, tab))
-        .filter((id) => previous.has(id))));
+      const retained = new Map<string, PdfOutlineLayout>();
+      for (const group of groups) {
+        for (const tab of group.tabs) {
+          const id = outlineTabId(props.workspaceId, group.id, tab);
+          const layout = previous.get(id);
+          if (layout) retained.set(id, layout);
+        }
+      }
       return retained.size === previous.size ? previous : retained;
     });
   }, [groups, props.workspaceId]);
+  function updatePdfOutline(id: string, patch: PdfOutlineLayout) {
+    setPdfOutlineLayouts((previous) => {
+      const current = previous.get(id);
+      const layout = { ...current, ...patch };
+      if (current?.open === layout.open && current?.divider === layout.divider) return previous;
+      return new Map(previous).set(id, layout);
+    });
+  }
   const menuGroup = context?.workspaceId === props.workspaceId
     ? groups.find((group) => group.id === context.groupId)
     : undefined;
@@ -327,14 +341,12 @@ export function WorkspaceGroups(props: Props) {
           const outlineId = active && (target === "pdf" || asset?.mimeType === "application/pdf")
             ? outlineTabId(props.workspaceId, group.id, active)
             : null;
+          const outlineLayout = outlineId ? pdfOutlineLayouts.get(outlineId) : undefined;
           const outlineProps = outlineId ? {
-            outlineOpen: openPdfOutlines.has(outlineId),
-            onOutlineOpenChange: (open: boolean) => setOpenPdfOutlines((previous) => {
-              const next = new Set(previous);
-              if (open) next.add(outlineId);
-              else next.delete(outlineId);
-              return next;
-            }),
+            outlineOpen: outlineLayout?.open ?? false,
+            outlineDivider: outlineLayout?.divider,
+            onOutlineOpenChange: (open: boolean) => updatePdfOutline(outlineId, { open }),
+            onOutlineDividerChange: (divider: number) => updatePdfOutline(outlineId, { divider }),
           } : {};
           const build = target ? props.builds[target] : undefined;
           const toolbarActions: MenuAction[] = [];
@@ -557,6 +569,7 @@ export function WorkspaceGroups(props: Props) {
                     target={target}
                     artifact={props.artifacts[target]}
                     autoPreview={props.autoPreview?.[target]}
+                    build={build}
                     workspaceId={props.workspaceId}
                     language={props.language}
                     jump={props.jump}

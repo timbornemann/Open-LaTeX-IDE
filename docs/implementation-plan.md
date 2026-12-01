@@ -30,7 +30,7 @@ Project opening in this stage also includes the guarded File menu flow and perso
 
 Resolve the main document from an explicit project choice or the bounded saved-source scan. A missing main document opens the chooser before a manual build. Use the effective main document's saved PDF engine hint for automatic profiles. Show distinct and complete build findings in Problems with position, source, filters, sorting, and copy actions. Present PDF.js pages as a continuous vertical stack, render page content near the viewport, and keep the current page and SyncTeX navigation in step with scrolling. An inverse jump highlights the source line beside the retained PDF.
 
-Expose embedded PDF bookmarks in a collapsible panel in each PDF tab. Exercise nested destinations, a PDF without bookmarks, and a live-build replacement while a bookmark is resolving.
+Expose embedded PDF bookmarks in a collapsible, resizable right-hand panel in each PDF tab. Exercise nested destinations, a PDF without bookmarks, and a live-build replacement while a bookmark is resolving. Show indeterminate build progress with observed `latexmk` passes and preserve the last successful PDF during a new build.
 
 In the default live mode, build the visible empty PDF when a main document is available. Start later updates after the writing pause and the associated saves. Coalesce background requests by target and saved revision. Keep the prior preview and editor focus when a background build fails or needs user action.
 

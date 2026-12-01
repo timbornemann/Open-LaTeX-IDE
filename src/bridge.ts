@@ -245,6 +245,10 @@ export type Diagnostic = {
   message: string;
   lspCode?: string | number;
 };
+export type BuildStage = {
+  phase: "typesetting" | "bibliography" | "indexing";
+  pass?: number;
+};
 export type BuildEvent = {
   workspaceId: string;
   buildId: string;
@@ -260,6 +264,7 @@ export type BuildEvent = {
     | "canceled"
     | "superseded";
   artifactId?: string;
+  stage?: BuildStage;
   logSequence?: number;
   errorCode?: string;
   message?: string;

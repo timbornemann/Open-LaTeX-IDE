@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { closeCompletion, completionStatus, currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { Editor } from "../Editor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TreeEntry, TreePage, Workspace } from "../bridge";
+import type { BuildEvent, BuildStage, TreeEntry, TreePage, Workspace } from "../bridge";
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -1443,9 +1443,62 @@ describe("workspace document state", () => {
     expect(result.current.logs.html).toBe("ABC");
   });
 
-  it("repairs a missing live-log sequence from a bounded build snapshot", async () => {
+  it("keeps build stages in log order across early events, snapshots, and completion", async () => {
+    let resolveStart!: (value: { buildId: string; state: "queued" }) => void;
+    mocks.api.startBuild.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveStart = resolve;
+    }));
+    const build = {
+      workspaceId: "one",
+      buildId: "stages",
+      target: "pdf",
+      workspaceRevision: 1,
+      profileId: "latexmk:pdflatex",
+    } as const;
+    const phase = (logSequence: number, stage?: BuildStage): BuildEvent => ({
+      ...build, state: "running", logSequence, stage,
+    });
+    const finished = { ...build, state: "canceled" } as const;
+    mocks.api.getBuild
+      .mockResolvedValue({ ...finished, log: "", diagnostics: [] })
+      .mockResolvedValueOnce({
+        ...phase(1, { phase: "typesetting", pass: 1 }),
+        log: "first pass", diagnostics: [],
+      });
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    let starting!: Promise<void>;
+    act(() => { starting = result.current.startBuild("pdf", "manual"); });
+    await waitFor(() => expect(mocks.api.startBuild).toHaveBeenCalledOnce());
+    const sendPhase = (event: BuildEvent) => mocks.handlers.get("buildProgress")?.(event);
+    act(() => {
+      sendPhase(phase(3, { phase: "bibliography", pass: 1 }));
+      sendPhase(phase(2, { phase: "typesetting", pass: 1 }));
+    });
+    await act(async () => {
+      resolveStart({ buildId: build.buildId, state: "queued" });
+      await starting;
+    });
+    expect(result.current.builds.pdf?.stage).toEqual({ phase: "bibliography", pass: 1 });
+    act(() => {
+      sendPhase(phase(5, { phase: "typesetting", pass: 2 }));
+      sendPhase(phase(4, { phase: "indexing", pass: 1 }));
+      sendPhase(phase(6));
+    });
+    expect(result.current.builds.pdf).toMatchObject({
+      state: "running", logSequence: 5, stage: { phase: "typesetting", pass: 2 },
+    });
+    await act(async () => {
+      mocks.handlers.get("buildFinished")?.(finished);
+      sendPhase(phase(7, { phase: "typesetting", pass: 3 }));
+    });
+    expect(result.current.builds.pdf?.state).toBe("canceled");
+    expect(result.current.builds.pdf?.stage).toBeUndefined();
+  });
+
+  it("repairs a missing live-log sequence and build stage from a bounded snapshot", async () => {
     mocks.api.startBuild.mockResolvedValue({ buildId: "gap", state: "queued" });
-    const snapshot = (log: string, logSequence: number) => ({
+    const snapshot = (log: string, logSequence: number, stage: BuildStage) => ({
       workspaceId: "one",
       buildId: "gap",
       target: "pdf",
@@ -1454,15 +1507,17 @@ describe("workspace document state", () => {
       state: "running",
       log,
       logSequence,
+      stage,
       diagnostics: [],
     });
     mocks.api.getBuild
-      .mockResolvedValueOnce(snapshot("A", 1))
-      .mockResolvedValueOnce(snapshot("ABC", 3));
+      .mockResolvedValueOnce(snapshot("A", 1, { phase: "typesetting", pass: 1 }))
+      .mockResolvedValueOnce(snapshot("ABC", 3, { phase: "bibliography", pass: 1 }));
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
     await act(async () => result.current.loadWorkspace(workspace("one")));
     await act(async () => result.current.startBuild("pdf", "manual"));
     await waitFor(() => expect(result.current.logs.pdf).toBe("A"));
+    expect(result.current.builds.pdf?.stage).toEqual({ phase: "typesetting", pass: 1 });
     act(() =>
       mocks.handlers.get("buildLog")?.({
         workspaceId: "one",
@@ -1475,6 +1530,7 @@ describe("workspace document state", () => {
       }),
     );
     await waitFor(() => expect(result.current.logs.pdf).toBe("ABC"));
+    expect(result.current.builds.pdf?.stage).toEqual({ phase: "bibliography", pass: 1 });
     act(() =>
       mocks.handlers.get("buildLog")?.({
         workspaceId: "one",
