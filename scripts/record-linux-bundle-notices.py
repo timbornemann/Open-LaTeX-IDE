@@ -61,6 +61,7 @@ def record_packages(root, destination):
             "usr/bin/open-latex-ide",
             "usr/share/applications/Open LaTeX IDE.desktop",
             "usr/share/icons/hicolor/256x256/apps/open-latex-ide.png",
+            "usr/share/icons/hicolor/512x512/apps/open-latex-ide.png",
         }:
             continue
         if path.name in GENERATED_CACHES:
