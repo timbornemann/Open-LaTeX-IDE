@@ -1,4 +1,5 @@
 use crate::error::{AppError, AppResult};
+use crate::figure_image::{self, FigureImage, FigureImageSource};
 use crate::main_document::MainDocumentDiscovery;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -82,6 +83,27 @@ impl Workspace {
     }
     pub fn external_changed(&self) -> u64 {
         self.changed()
+    }
+
+    pub(crate) fn prepare_figure_image(&self, source: FigureImageSource) -> AppResult<FigureImage> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| AppError::new("INTERNAL", "write lock"))?;
+        if self.revision.lock().unwrap().retired {
+            return Err(AppError::new("WORKSPACE_NOT_OPEN", &self.id));
+        }
+        let (path, imported) = figure_image::prepare(&self.root, source)?;
+        let workspace_revision = if imported {
+            self.changed()
+        } else {
+            self.revision()
+        };
+        Ok(FigureImage {
+            path,
+            workspace_revision,
+            imported,
+        })
     }
 
     pub(crate) fn main_documents(&self, output: Option<&str>) -> Arc<MainDocumentDiscovery> {
@@ -691,9 +713,9 @@ pub(crate) fn regular_entry(metadata: &fs::Metadata) -> bool {
     metadata.is_file() || metadata.is_dir()
 }
 
-fn copy_regular_file(source: &Path, target: &Path) -> AppResult<()> {
+pub(crate) fn open_regular_file(source: &Path) -> AppResult<(fs::File, fs::Metadata)> {
     #[cfg(windows)]
-    let mut input = {
+    let input = {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         fs::OpenOptions::new()
@@ -702,7 +724,7 @@ fn copy_regular_file(source: &Path, target: &Path) -> AppResult<()> {
             .open(source)?
     };
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    let mut input = {
+    let input = {
         use rustix::fs::{open, Mode, OFlags};
         fs::File::from(
             open(
@@ -714,7 +736,7 @@ fn copy_regular_file(source: &Path, target: &Path) -> AppResult<()> {
         )
     };
     #[cfg(not(any(windows, target_os = "linux", target_vendor = "apple")))]
-    let mut input = fs::File::open(source)?;
+    let input = fs::File::open(source)?;
 
     let metadata = input.metadata()?;
     if !metadata.is_file() || !regular_entry(&metadata) {
@@ -723,13 +745,18 @@ fn copy_regular_file(source: &Path, target: &Path) -> AppResult<()> {
             source.display().to_string(),
         ));
     }
+    Ok((input, metadata))
+}
+
+fn copy_regular_file(source: &Path, target: &Path) -> AppResult<()> {
+    let (mut input, _metadata) = open_regular_file(source)?;
     let mut output = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(target)?;
     io::copy(&mut input, &mut output)?;
     #[cfg(unix)]
-    output.set_permissions(metadata.permissions())?;
+    output.set_permissions(_metadata.permissions())?;
     Ok(())
 }
 

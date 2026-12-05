@@ -145,6 +145,8 @@ Explorer rows use file and open/closed folder icons, branch guides, and the shar
 
 When dragging an Explorer row, identify the source and highlight the destination folder or project root. Keep the keyboard move workflow through Cut and Paste available. Reuse the reference review when a drop changes document paths.
 
+On a LaTeX editor, show a copy cursor for a supported Explorer image or a file-manager drop. Insert the figure beside the targeted source line and select its width field. Use the existing snippet selection styles and Tab navigation for width, caption, and label. Report rejected files through the workspace notice.
+
 Mark pinned files with a small pin icon and a localized accessible description. Keep the file icon, row height, and focus treatment. Offer pin and unpin through the file context menu.
 
 ## Themes

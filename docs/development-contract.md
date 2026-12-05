@@ -17,6 +17,7 @@ This document records the Tauri 2 JSON wire contract used during implementation.
 | `read_document` | `{workspaceId,path}` | `{path,content,revision,workspaceRevision}`; `revision` is a disk content fingerprint; 4 MiB maximum. A missing file returns `FILE_NOT_FOUND`; other read failures retain `IO_ERROR`. |
 | `read_workspace_asset` | `{workspaceId,path}` | `{mimeType,dataBase64,byteLength,revision}`; selected PDF/common image only; Base64 empty above 8 MiB |
 | `read_workspace_asset_chunk` | `{workspaceId,path,revision,offset,length}` | `{offset,dataBase64,done}`; max 1 MiB and 512 MiB asset cap |
+| `prepare_figure_image` | `{workspaceId,source:{kind:"project",path}\|{kind:"dropped",name,dataBase64}}` | `{path,workspaceRevision,imported}`; validates project ownership and PNG/JPEG/PDF data. System file drops are capped at 32 MiB. Imports use `figures/` and emit `treeChanged` only when a file is created. |
 | `start_search` | `{workspaceId,query,caseSensitive?:boolean,limit?:number}` | `{requestId,caseSensitive}`; starts a bounded iterative scan and streams `searchProgress` |
 | `cancel_search` | `{workspaceId,requestId}` | `{cancelled:boolean}` |
 | `save_document` | `{workspaceId,path,content,expectedRevision:string}` | `{path,revision,workspaceRevision}`; `EXTERNAL_CHANGE` detail is JSON `{diskContent,diskRevision}` |

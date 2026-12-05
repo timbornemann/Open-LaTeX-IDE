@@ -2,6 +2,7 @@ mod build_progress;
 mod config;
 mod error;
 mod export;
+mod figure_image;
 mod main_document;
 mod pdf_restore;
 mod workspace;
@@ -10,6 +11,7 @@ mod zotero_import;
 use crate::{
     build_progress::{LatexmkProgress, LatexmkStage},
     error::{AppError, AppResult},
+    figure_image::{FigureImage, FigureImageSource},
     workspace::{Document, EntryKind, ReviewedChange, TreePage, Workspace, Workspaces},
 };
 use base64::Engine as _;
@@ -4445,6 +4447,44 @@ async fn copy_entry(
     Ok(json!({"workspaceRevision":revision}))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrepareFigureImageRequest {
+    workspace_id: String,
+    source: FigureImageSource,
+}
+
+#[tauri::command]
+async fn prepare_figure_image(
+    request: PrepareFigureImageRequest,
+    window: WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<FigureImage> {
+    let ws = owned(&state, &window, &request.workspace_id)?;
+    let workspace = ws.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        workspace.prepare_figure_image(request.source)
+    })
+    .await
+    .map_err(|error| AppError::new("INTERNAL", error.to_string()))??;
+    if result.imported {
+        state
+            .build_coordinator
+            .invalidate(&ws.root, result.workspace_revision);
+        let directory = result.path.split('/').next().unwrap_or_default();
+        let _ = window.emit_to(
+            tauri::EventTarget::webview_window(window.label()),
+            "treeChanged",
+            json!({
+                "workspaceId": ws.id,
+                "workspaceRevision": result.workspace_revision,
+                "paths": [directory, &result.path]
+            }),
+        );
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 async fn reveal_entry(
     request: PathRequest,
@@ -5744,6 +5784,7 @@ pub fn run() {
             cancel_search,
             create_entry,
             copy_entry,
+            prepare_figure_image,
             reveal_entry,
             delete_entry,
             preview_move,
@@ -5851,6 +5892,7 @@ mod host_tests {
             "project_completion_symbols",
             "project_outline",
             "copy_entry",
+            "prepare_figure_image",
             "reveal_entry",
             "zotero_search",
             "zotero_collections",

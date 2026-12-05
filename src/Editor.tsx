@@ -35,6 +35,7 @@ import { editorCompletions } from "./editorCompletion";
 import { editorCompletionDetailsTheme } from "./editorCompletionDetails";
 import { editorArgumentHints } from "./editorArgumentHints";
 import { editorDefinitions, editorDefinitionTheme } from "./editorDefinition";
+import { editorFigureDrop, type FigureDrop } from "./editorFigureDrop";
 import type { LspRange } from "./lspActions";
 import { t, type Language } from "./i18n";
 import { mapEditorDiagnostics } from "./editorDiagnostics";
@@ -160,6 +161,7 @@ export function Editor({
   onSearchRequestHandled,
   completionSnapshot,
   completionContextKey,
+  figureDrop,
   language = "en",
   lineWrapping = true,
 }: {
@@ -167,6 +169,7 @@ export function Editor({
   path: string;
   completionSnapshot?: (path: string, includeBuffers?: boolean) => ProjectCompletionSnapshot | null;
   completionContextKey?: string;
+  figureDrop?: FigureDrop;
   language?: Language;
   lineWrapping?: boolean;
   value: string;
@@ -217,6 +220,8 @@ export function Editor({
   errorRef.current = onError;
   const completionRef = useRef(completionSnapshot);
   completionRef.current = completionSnapshot;
+  const figureDropRef = useRef(figureDrop);
+  figureDropRef.current = figureDrop;
   const languageRef = useRef(language);
   languageRef.current = language;
   const languageMode = useRef(new Compartment());
@@ -280,6 +285,7 @@ export function Editor({
       report: (message) => errorRef.current(message),
     });
     definitions.current = definition;
+    const acceptsFigures = /\.(?:tex|ltx)$/i.test(path);
     let composing = false;
     let notifyComposition = compositionRef.current;
     function setComposing(next: boolean) {
@@ -310,6 +316,7 @@ export function Editor({
           }),
           lintGutter(),
           editorCompletionDetailsTheme,
+          editorFigureDrop(() => acceptsFigures ? figureDropRef.current : undefined),
           argumentHints.current.of(isLatex ? editorArgumentHints(language) : []),
           autocompletion({
             override: isLatex || isBib

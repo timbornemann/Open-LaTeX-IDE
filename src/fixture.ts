@@ -1,8 +1,9 @@
 /* Development-only browser fixture. Never used by a packaged Tauri build. */
-import type { CompletionBufferSnapshot, MainDocumentResolution, ProjectConfig, ProjectOutlineNode, ProjectOutlineResult, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
+import type { CompletionBufferSnapshot, FigureImageSource, MainDocumentResolution, ProjectConfig, ProjectOutlineNode, ProjectOutlineResult, ReviewedChange, UserSettings, Workspace, ZoteroItem, ZoteroPreviewInput } from "./bridge";
 import { graphite, type Theme } from "./theme";
 import { usesAutomaticPdfEngine } from "./pdfEngine";
 import { containsEntry, parentDirectory } from "./explorerPaths";
+import { isFigureImageName } from "./figureImages";
 
 export const fixtureEnabled =
   import.meta.env.DEV &&
@@ -284,6 +285,36 @@ export async function fixtureCall<T>(
       if (r.kind === "directory") directories.add(path);
       else files[path] = String(r.content ?? "");
       result = { workspaceRevision: ++revision };
+      break;
+    }
+    case "prepare_figure_image": {
+      const source = r.source as FigureImageSource;
+      if (source.kind === "project") {
+        if (!isFigureImageName(source.path)) fail("FIGURE_IMAGE_UNSUPPORTED", source.path);
+        if (!Object.hasOwn(files, source.path)) fail("NOT_FOUND", source.path);
+        result = { path: source.path, workspaceRevision: revision, imported: false };
+        break;
+      }
+
+      if (!isFigureImageName(source.name)) fail("FIGURE_IMAGE_UNSUPPORTED", source.name);
+      const existing = Object.keys(files).find((path) =>
+        path.split("/").at(-1) === source.name && files[path] === source.dataBase64,
+      );
+      if (existing) {
+        result = { path: existing, workspaceRevision: revision, imported: false };
+        break;
+      }
+      const safeName = source.name.replace(/[\\/{}%#$&^~:*?"<>|\u0000-\u001f]/g, "-");
+      const extension = safeName.slice(safeName.lastIndexOf("."));
+      const stem = safeName.slice(0, -extension.length) || "image";
+      if (Object.hasOwn(files, "figures")) fail("ALREADY_EXISTS", "figures");
+      let path = `figures/${stem}${extension}`;
+      for (let suffix = 2; Object.hasOwn(files, path) || directories.has(path); suffix++) {
+        path = `figures/${stem}-${suffix}${extension}`;
+      }
+      directories.add("figures");
+      files[path] = source.dataBase64;
+      result = { path, workspaceRevision: ++revision, imported: true };
       break;
     }
     case "preview_move":

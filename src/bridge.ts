@@ -22,6 +22,9 @@ export type TreePage = {
   nextCursor: number | null;
   workspaceRevision: number;
 };
+export type FigureImageSource =
+  | { kind: "project"; path: string }
+  | { kind: "dropped"; name: string; dataBase64: string };
 export type ReviewedChange = {
   path: string;
   before: string;
@@ -453,6 +456,11 @@ export const api = {
       from,
       to,
     }),
+  prepareFigureImage: (workspaceId: string, source: FigureImageSource) =>
+    call<{ path: string; workspaceRevision: number; imported: boolean }>(
+      "prepare_figure_image",
+      { workspaceId, source },
+    ),
   revealEntry: (workspaceId: string, path: string) =>
     call<{ revealed: boolean }>("reveal_entry", { workspaceId, path }),
   deleteEntry: (workspaceId: string, path: string, expectedRevision?: string) =>

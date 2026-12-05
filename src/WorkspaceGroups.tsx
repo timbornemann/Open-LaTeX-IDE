@@ -14,6 +14,7 @@ import type { AutoPreviewState } from "./livePreview";
 import type { Language } from "./i18n";
 import { t } from "./i18n";
 import { Editor, type EditorSearchRequest } from "./Editor";
+import type { FigureDrop } from "./editorFigureDrop";
 import { Button, IconButton, Notice, Splitter, Tabs, type TabDropTarget } from "./ui";
 import type { PdfJump } from "./outlineNavigation";
 import { addTab, mergeEditorTabs, moveTab, setTabPinned, tabKey, type TabDropTarget as TabPosition } from "./editorTabs";
@@ -127,6 +128,7 @@ type Props = {
   language: Language;
   keybindings?: Record<string, string>;
   editorLineWrapping?: boolean;
+  figureDrop?: FigureDrop;
   groups: EditorGroup[];
   activeGroup: string;
   groupSizes: number[];
@@ -498,6 +500,7 @@ export function WorkspaceGroups(props: Props) {
                   completionContextKey={props.completionContextKey?.(active.path)}
                   language={props.language}
                   lineWrapping={props.editorLineWrapping}
+                  figureDrop={props.figureDrop}
                   onCursor={(line, column) => props.onCursor(line, column, active.path!, group.id)}
                   onSelection={props.onSelection}
                   diagnostics={props.diagnostics}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import type { TreeEntry } from "./bridge";
 import { containsEntry, parentDirectory } from "./explorerPaths";
+import { isFigureImageName } from "./figureImages";
 
 export const explorerDragType = "application/x-open-latex-ide-explorer-entry";
 
@@ -46,24 +47,29 @@ export function useExplorerDrag({
     };
   }, [source, end]);
 
-  function localDrag(event: SurfaceEvent) {
+  function localDrag(data: DataTransfer | null) {
     const active = session.current;
     return enabled && active && active.workspaceId === workspaceId &&
-      Array.from(event.dataTransfer?.types ?? []).includes(explorerDragType) ? active : null;
+      Array.from(data?.types ?? []).includes(explorerDragType) ? active : null;
+  }
+
+  function figureSource(data: DataTransfer) {
+    const active = localDrag(data);
+    return active?.entry.kind === "file" && isFigureImageName(active.entry.name) ? active : null;
   }
 
   function start(event: SurfaceEvent, entry: TreeEntry) {
     if (!enabled || !workspaceId || !event.dataTransfer) return;
     const token = String(++nextToken);
     event.dataTransfer.setData(explorerDragType, token);
-    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.effectAllowed = entry.kind === "file" && isFigureImageName(entry.name) ? "copyMove" : "move";
     session.current = { workspaceId, entry, token };
     setSource(entry);
     clearTarget();
   }
 
   function over(event: SurfaceEvent, directory: string | undefined) {
-    const active = localDrag(event);
+    const active = localDrag(event.dataTransfer);
     if (!active) return false;
     event.preventDefault();
     event.stopPropagation();
@@ -80,7 +86,7 @@ export function useExplorerDrag({
   }
 
   function drop(event: SurfaceEvent, directory: string | undefined) {
-    const active = localDrag(event);
+    const active = localDrag(event.dataTransfer);
     if (!active) return;
     event.preventDefault();
     event.stopPropagation();
@@ -97,6 +103,13 @@ export function useExplorerDrag({
     over,
     leave,
     drop,
+    acceptsFigure: (data: DataTransfer) => !!figureSource(data),
+    takeFigure: (data: DataTransfer) => {
+      const active = figureSource(data);
+      if (!active || data.getData(explorerDragType) !== active.token) return null;
+      end();
+      return active.entry;
+    },
     end,
     clearTarget,
     rootProps: {

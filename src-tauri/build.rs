@@ -33,6 +33,7 @@ fn main() {
         "cancel_search",
         "create_entry",
         "copy_entry",
+        "prepare_figure_image",
         "reveal_entry",
         "delete_entry",
         "preview_move",

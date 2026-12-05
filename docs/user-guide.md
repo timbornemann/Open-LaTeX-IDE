@@ -34,6 +34,10 @@ Scroll the editor tab strip with the mouse wheel or trackpad. Drag a tab to reor
 
 Drag a file or folder onto another folder in the Explorer to move it. Drop it on the **Explorer** heading to move it to the project root. The destination is highlighted while you drag. You can also use **Cut** and **Paste** on the destination. Moves or renames that affect document references show the proposed edits before applying them, and open tabs follow a successful move.
 
+Drag a PNG, JPEG, or PDF onto a LaTeX source editor to insert a `figure` block at the drop line. It uses the image already in the project, or imports a graphic from the system file manager into the project's `figures/` folder. You can drop one file at a time, up to 32 MiB for drops from the system file manager. The graphics path is relative to the main document's folder, including when you edit a chapter in a different folder.
+
+Use Tab to step through the width, caption, and label. Shift+Tab goes back and Escape exits the snippet. Include `\usepackage{graphicx}` in your preamble to use `\includegraphics`. Undo in the editor removes the inserted source. Imported graphics remain available in the Explorer.
+
 Right-click an Explorer row or focus it and press Shift+F10 for its actions. Create files and folders inside a folder from its menu, or at the project root from the Explorer toolbar. **Copy** and **Paste** leave the original in place, and **Duplicate** creates a copy in the current folder. The menu also includes path copying, system file manager access, and setting a TeX file as the main document. Rename opens beside the row.
 
 Choose **Pin file** on a frequently used file to put it above other files in its folder. Subfolders stay above the files. A small pin marks the row, and **Unpin file** returns it to its alphabetical position. The app remembers the pins when you reopen the project.

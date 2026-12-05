@@ -29,6 +29,7 @@ import {
   type Artifact,
   type BuildEvent,
   type BuildTarget,
+  type FigureImageSource,
   type ReviewedChange,
   type SearchProgress,
   type TreeEntry,
@@ -54,6 +55,8 @@ import type { EditorGroup } from "./bridge";
 import { removeGroupTabs } from "./editorTabs";
 import { FileTree, type ExplorerContextAnchor } from "./FileTree";
 import { useExplorerDrag } from "./explorerDrag";
+import type { FigureDrop } from "./editorFigureDrop";
+import { figureGraphicsPath, figureImageBase64, isFigureImageName, maxFigureImageBytes } from "./figureImages";
 import { ExplorerMenu, ExplorerNameEditor, type ExplorerCommand, type ExplorerNameRequest } from "./ExplorerOverlay";
 import { containsEntry, copiedEntryName, displayEntryPath, entryPath, flattenExplorerTree, parentDirectory } from "./explorerPaths";
 import { writeClipboardText } from "./clipboard";
@@ -2148,6 +2151,53 @@ export function App() {
     enabled: !!w && sidebar === "explorer" && !sidebarCollapsed && !busyActions && !modal && !model.review && !explorerName,
     onMove: (entry, directory) => void dropExplorerEntry(entry, directory),
   });
+  const figureDrop: FigureDrop | undefined = w && sessionReady && !busyActions && !modal && !model.review
+    ? {
+        accepts: explorerDrag.acceptsFigure,
+        async resolve(data, isEditorCurrent) {
+          const current = () => isEditorCurrent() && !transitionInFlight.current &&
+            modelRef.current.getWorkspaceEpoch() === workspaceEpoch &&
+            modelRef.current.getWorkspace()?.workspaceId === w.workspaceId;
+          if (!current()) return null;
+
+          const entry = explorerDrag.takeFigure(data);
+          let source: FigureImageSource;
+          if (entry) {
+            source = { kind: "project", path: entry.path };
+          } else {
+            const files = Array.from(data.files ?? []);
+            if (!files.length) return null;
+            if (files.length > 1) throw { code: "FIGURE_DROP_MULTIPLE" };
+            const [file] = files;
+            if (!isFigureImageName(file.name)) throw { code: "FIGURE_IMAGE_UNSUPPORTED" };
+            if (file.size > maxFigureImageBytes) throw { code: "FILE_TOO_LARGE" };
+            const buffer = await file.arrayBuffer();
+            if (!current()) return null;
+            if (!buffer.byteLength) throw { code: "FIGURE_IMAGE_UNSUPPORTED" };
+            if (buffer.byteLength > maxFigureImageBytes) throw { code: "FILE_TOO_LARGE" };
+            source = { kind: "dropped", name: file.name, dataBase64: figureImageBase64(buffer) };
+          }
+
+          const image = await api.prepareFigureImage(w.workspaceId, source);
+          if (!current()) return null;
+          if (fixtureEnabled && image.imported) void modelRef.current.refreshTree();
+          return figureGraphicsPath(image.path, effectiveMainDocument(modelRef.current.getWorkspace()));
+        },
+        report(error) {
+          const language = settingsRef.current.language;
+          const code = error && typeof error === "object" && "code" in error ? error.code : "";
+          switch (code) {
+            case "FIGURE_DROP_MULTIPLE": report(t(language, "figureDropOneImage")); break;
+            case "FIGURE_IMAGE_INVALID":
+            case "FIGURE_IMAGE_UNSUPPORTED": report(t(language, "figureDropUnsupported")); break;
+            case "FILE_TOO_LARGE": report(t(language, "figureDropTooLarge")); break;
+            case "FIGURE_PATH_UNSUPPORTED":
+            case "FIGURE_IMAGE_NAME_UNSUPPORTED": report(t(language, "figureDropPathUnsupported")); break;
+            default: report(displayAppError(error, language));
+          }
+        },
+      }
+    : undefined;
   const availableUpdateVersion = updateInfo?.available ? updateInfo.version : undefined;
   const activeEditorGroup = groups.find((group) => group.id === activeGroup);
   const activeTab = activeEditorGroup?.tabs.find((tab) => tabKey(tab) === activeEditorGroup.active);
@@ -2630,6 +2680,7 @@ export function App() {
                     language={language}
                     keybindings={settings.keybindings}
                     editorLineWrapping={settings.editorLineWrapping}
+                    figureDrop={figureDrop}
                     groups={groups}
                     activeGroup={activeGroup}
                     groupSizes={groupSizes}
