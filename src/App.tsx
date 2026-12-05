@@ -2629,6 +2629,7 @@ export function App() {
                     workspaceId={w.workspaceId}
                     language={language}
                     keybindings={settings.keybindings}
+                    editorLineWrapping={settings.editorLineWrapping}
                     groups={groups}
                     activeGroup={activeGroup}
                     groupSizes={groupSizes}

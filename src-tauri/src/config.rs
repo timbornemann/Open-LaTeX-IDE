@@ -380,6 +380,8 @@ pub struct UserSettings {
     pub selected_theme: Option<String>,
     #[serde(default = "default_editor_font_size")]
     pub editor_font_size: u8,
+    #[serde(default = "default_editor_line_wrapping")]
+    pub editor_line_wrapping: bool,
     #[serde(default = "default_density")]
     pub density: String,
     #[serde(default)]
@@ -409,6 +411,9 @@ pub struct LayoutSettings {
 }
 fn default_editor_font_size() -> u8 {
     14
+}
+fn default_editor_line_wrapping() -> bool {
+    true
 }
 fn default_density() -> String {
     "comfortable".into()
@@ -485,6 +490,7 @@ impl Default for UserSettings {
             tex_bin_path: None,
             selected_theme: None,
             editor_font_size: default_editor_font_size(),
+            editor_line_wrapping: default_editor_line_wrapping(),
             density: default_density(),
             layout: LayoutSettings::default(),
             keybindings: HashMap::new(),
@@ -1267,6 +1273,23 @@ mod tests {
                 .restore_last_workspace
         );
     }
+    #[test]
+    fn editor_line_wrapping_defaults_on_and_persists_off() {
+        let mut value = serde_json::to_value(UserSettings::default()).unwrap();
+        assert_eq!(value["editorLineWrapping"], Value::Bool(true));
+        value.as_object_mut().unwrap().remove("editorLineWrapping");
+        let mut settings: UserSettings = serde_json::from_value(value).unwrap();
+        assert!(settings.editor_line_wrapping);
+        settings.editor_line_wrapping = false;
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["editorLineWrapping"], Value::Bool(false));
+        assert!(
+            !serde_json::from_value::<UserSettings>(saved)
+                .unwrap()
+                .editor_line_wrapping
+        );
+    }
+
     #[test]
     fn startup_resume_handles_disabled_explicit_missing_and_corrupt_targets() {
         let temp = tempfile::tempdir().unwrap();

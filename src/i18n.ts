@@ -1013,6 +1013,7 @@ const workflowEn = {
   saveBeforeUpdate:
     "Save or resolve all open files before installing an update.",
   editorFontSize: "Editor font size",
+  editorLineWrapping: "Wrap long lines",
   density: "Display density",
   comfortable: "Comfortable",
   compact: "Compact",
@@ -1225,6 +1226,7 @@ const workflowDe: Record<keyof typeof workflowEn, string> = {
   saveBeforeUpdate:
     "Speichere oder kläre alle geöffneten Dateien vor der Update-Installation.",
   editorFontSize: "Schriftgröße im Editor",
+  editorLineWrapping: "Lange Zeilen umbrechen",
   density: "Anzeigedichte",
   comfortable: "Bequem",
   compact: "Kompakt",

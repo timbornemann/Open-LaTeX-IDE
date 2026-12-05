@@ -162,6 +162,23 @@ describe("App settings navigation", () => {
       .toHaveValue("dark");
   });
 
+  it("persists the line wrapping preference from Editor settings", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Open a folder to start writing" });
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    const wrapping = selectSettingsPage(dialog, "Editor").getByRole("checkbox", { name: "Wrap long lines" });
+    expect(wrapping).toBeChecked();
+    fireEvent.click(wrapping);
+    await waitFor(() => expect(settings.editorLineWrapping).toBe(false));
+
+    selectSettingsPage(dialog, "General");
+    const reopened = selectSettingsPage(dialog, "Editor").getByRole("checkbox", { name: "Wrap long lines" });
+    expect(reopened).not.toBeChecked();
+    fireEvent.click(reopened);
+    await waitFor(() => expect(settings.editorLineWrapping).toBe(true));
+  });
+
   it("keeps build preferences available with no project open", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Open a folder to start writing" });

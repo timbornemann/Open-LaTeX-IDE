@@ -44,6 +44,8 @@ Select a row to open its source file and highlight the matching line. With a bui
 
 ## Edit, build, and preview
 
+Long source lines wrap to the width of each editor pane. Wrapped rows share the original line number and leave the file text intact. Turn off **Wrap long lines** under **Settings → Editor** to scroll horizontally.
+
 Drag over text or hold Shift while moving the caret to select it. Other occurrences are outlined so you can distinguish them from the selection. Right-click in the text or press Shift+F10 for editing actions. At an underlined spelling or grammar diagnostic, the menu shows the available LTeX+ suggestions. Ctrl+. opens the menu at the caret. Choosing a correction edits the current buffer and can be undone with Ctrl+Z.
 
 Use **Undo** and **Redo** from the editor context menu or press **Ctrl+Z** and **Ctrl+Y**. Each file keeps its history as long as it has an open tab, including after saving or switching tabs. If the file is open in two editor groups, both views share the same history. Closing its last tab, taking a different disk version, or reopening the project starts a fresh history.

@@ -133,6 +133,8 @@ The editor caret uses the text token. Focused and unfocused selections keep read
 
 Undo and Redo act on the file in the focused editor group. Their context menu uses the same history as the keyboard shortcuts. Returning to an open tab retains the available actions regardless of which group was last active.
 
+Wrap source lines within the editor pane by default. The gutter labels each logical source line once. The Editor settings page offers horizontal scrolling for long lines.
+
 Source jumps center the destination and mark the line with a selection tint and an accent edge. A valid definition range adds an outline around the target text. The marker is separate from the editable selection and clears on a cursor move or text edit. A command preview stays near the token, shows bounded source excerpts and file positions, and offers keyboard-operable jump actions. Escape dismisses the preview.
 
 The missing-package dialog composes Dialog, Button, and Notice. It first reports that the main document is being checked, then lists each exact resolved package ID from the bounded scan in one review with one **Install all** action. During installation it shows the current package number and count, the current ID, bounded output, and Cancel. A failed or canceled batch returns to a review before retry. Unresolved files and unchecked dependencies receive separate explanations; manual instructions appear when installation is unavailable, disallowed, or failed. The dialog keeps focus and state while a backend command is pending.

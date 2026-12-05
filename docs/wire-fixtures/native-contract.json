@@ -62,6 +62,7 @@
     "texBinPath": null,
     "selectedTheme": null,
     "editorFontSize": 14,
+    "editorLineWrapping": true,
     "density": "comfortable",
     "layout": { "sidebarWidth": 19.0, "sidebarCollapsed": false, "workSplit": 55.0, "panelHeight": 72.0, "bottomOpen": false, "sidebar": "explorer", "bottom": "problems", "rightTab": "pdf" },
     "keybindings": {},

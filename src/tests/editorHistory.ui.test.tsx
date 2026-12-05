@@ -144,6 +144,45 @@ async function assertText(view: EditorView, text: string) {
 }
 
 describe("editor undo and redo across open source tabs", () => {
+  it("reflows open editors without rewriting source or resetting undo and selection", async () => {
+    restored(first, [
+      { id: "source", tabs: [main], active: "source:main.tex" },
+      { id: "split", tabs: [references], active: "source:references.bib" },
+    ], [main.path, references.path]);
+    const { container } = render(<App />);
+    const left = await groupEditor(container, main.path);
+    const right = await groupEditor(container, references.path, 1);
+    const longLine = "A single logical LaTeX source line. ".repeat(20);
+    change(left, longLine);
+    act(() => left.dispatch({ selection: { anchor: 5, head: 11 } }));
+    expect(left.contentDOM).toHaveClass("cm-lineWrapping");
+    expect(right.contentDOM).toHaveClass("cm-lineWrapping");
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const settingsPanel = within(await screen.findByRole("dialog", { name: "Settings" }));
+    fireEvent.click(settingsPanel.getByRole("tab", { name: "Editor" }));
+    const wrap = settingsPanel.getByRole("checkbox", { name: "Wrap long lines" });
+    fireEvent.click(wrap);
+    await waitFor(() => {
+      expect(left.contentDOM).not.toHaveClass("cm-lineWrapping");
+      expect(right.contentDOM).not.toHaveClass("cm-lineWrapping");
+    });
+    fireEvent.click(wrap);
+    await waitFor(() => {
+      expect(left.contentDOM).toHaveClass("cm-lineWrapping");
+      expect(right.contentDOM).toHaveClass("cm-lineWrapping");
+    });
+    fireEvent.click(settingsPanel.getByRole("button", { name: "Close" }));
+
+    expect(await groupEditor(container, main.path)).toBe(left);
+    expect(left.state.doc.toString()).toBe(longLine);
+    expect(left.state.doc.lines).toBe(1);
+    expect(left.state.selection.main).toMatchObject({ anchor: 5, head: 11 });
+    expect(api.saveDocument).not.toHaveBeenCalled();
+    command(left, undo);
+    await assertText(left, originalMain);
+  });
+
   it("keeps each file's history through autosave and restores pending redo after a tab switch", async () => {
     settings.autoSave = true;
     settings.previewIdleMs = 500;

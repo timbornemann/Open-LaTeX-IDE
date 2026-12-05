@@ -256,6 +256,11 @@ export function SettingsView({
           options={Array.from({ length: 14 }, (_, index) => ({ value: String(index + 11), label: (index + 11) + " px" }))}
           onChange={(value) => changeSetting("editorFontSize", Number(value))}
         />
+        <Toggle
+          label={text("editorLineWrapping")}
+          checked={settings.editorLineWrapping}
+          onChange={(value) => changeSetting("editorLineWrapping", value)}
+        />
         <Toggle label={text("autoSave")} checked={settings.autoSave} onChange={(value) => changeSetting("autoSave", value)} />
         <Toggle label={text("formatOnSave")} checked={settings.formatOnSave} onChange={(value) => changeSetting("formatOnSave", value)} />
       </div>

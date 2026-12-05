@@ -141,6 +141,7 @@ export type UserSettings = {
   texBinPath: string | null;
   selectedTheme: string | null;
   editorFontSize: number;
+  editorLineWrapping: boolean;
   density: "comfortable" | "compact";
   personalDictionary: Partial<Record<DictionaryLanguage, string[]>>;
   layout: LayoutSettings;
@@ -162,6 +163,7 @@ export const defaultSettings: UserSettings = {
   texBinPath: null,
   selectedTheme: null,
   editorFontSize: 14,
+  editorLineWrapping: true,
   density: "comfortable",
   personalDictionary: {},
   layout: {

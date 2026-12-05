@@ -101,6 +101,7 @@ let settings: UserSettings = {
   texBinPath: null,
   selectedTheme: null,
   editorFontSize: 14,
+  editorLineWrapping: true,
   density: "comfortable",
   personalDictionary: {},
   layout: {

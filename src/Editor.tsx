@@ -161,12 +161,14 @@ export function Editor({
   completionSnapshot,
   completionContextKey,
   language = "en",
+  lineWrapping = true,
 }: {
   workspaceId: string;
   path: string;
   completionSnapshot?: (path: string, includeBuffers?: boolean) => ProjectCompletionSnapshot | null;
   completionContextKey?: string;
   language?: Language;
+  lineWrapping?: boolean;
   value: string;
   documentHistory?: EditorDocumentHistory;
   formattedSaveVersion?: number;
@@ -221,6 +223,7 @@ export function Editor({
   const argumentHints = useRef(new Compartment());
   const keyboard = useRef(new Compartment());
   const accessibility = useRef(new Compartment());
+  const wrapping = useRef(new Compartment());
   const editorLabel = t(language, "editorSource").replace("{path}", path);
   const search = useEditorSearch(language);
   const quickFix = useEditorQuickFixes({
@@ -290,6 +293,7 @@ export function Editor({
       state: history.createState(valueRef.current, [
           EditorState.allowMultipleSelections.of(true),
           lineNumbers(),
+          wrapping.current.of(lineWrapping ? EditorView.lineWrapping : []),
           sourceNavigationExtension,
           editorAppearance,
           bracketMatching(),
@@ -373,6 +377,11 @@ export function Editor({
       effects: accessibility.current.reconfigure(EditorView.contentAttributes.of({ "aria-label": editorLabel })),
     });
   }, [editorLabel]);
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: wrapping.current.reconfigure(lineWrapping ? EditorView.lineWrapping : []),
+    });
+  }, [lineWrapping]);
   useEffect(() => {
     view.current?.dispatch({
       effects: argumentHints.current.reconfigure(isLatex ? editorArgumentHints(language) : []),

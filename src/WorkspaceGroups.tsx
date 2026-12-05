@@ -126,6 +126,7 @@ type Props = {
   workspaceId: string;
   language: Language;
   keybindings?: Record<string, string>;
+  editorLineWrapping?: boolean;
   groups: EditorGroup[];
   activeGroup: string;
   groupSizes: number[];
@@ -496,6 +497,7 @@ export function WorkspaceGroups(props: Props) {
                   completionSnapshot={props.completionSnapshot}
                   completionContextKey={props.completionContextKey?.(active.path)}
                   language={props.language}
+                  lineWrapping={props.editorLineWrapping}
                   onCursor={(line, column) => props.onCursor(line, column, active.path!, group.id)}
                   onSelection={props.onSelection}
                   diagnostics={props.diagnostics}

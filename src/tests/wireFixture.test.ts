@@ -13,7 +13,7 @@ describe('shared native wire fixture', () => {
   });
 
   it('includes the persisted settings and normalized definition fields used by the UI', () => {
-    expect(contract.userSettings).toMatchObject({ editorFontSize: 14, density: 'comfortable', settingsRevision: '', personalDictionary: {}, workspaceSessions: {} });
+    expect(contract.userSettings).toMatchObject({ editorFontSize: 14, editorLineWrapping: true, density: 'comfortable', settingsRevision: '', personalDictionary: {}, workspaceSessions: {} });
     expect(contract.lspResponse.result).toMatchObject({ path: 'chapters/introduction.tex', range: { start: { line: 2, character: 0 } } });
   });
 });
