@@ -73,6 +73,8 @@ pub struct Artifact {
     pub target: BuildTarget,
     pub revision: u64,
     pub path: PathBuf,
+    #[serde(default)]
+    pub restored_from_disk: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Diagnostic {
@@ -207,6 +209,23 @@ impl BuildCoordinator {
         let path = workspace.canonicalize().ok()?;
         self.last_good.lock().unwrap().get(&(path, target)).cloned()
     }
+
+    pub fn register_restored_artifact(
+        &self,
+        workspace: &Path,
+        artifact: Artifact,
+    ) -> Option<Artifact> {
+        let path = workspace.canonicalize().ok()?;
+        Some(
+            self.last_good
+                .lock()
+                .unwrap()
+                .entry((path, artifact.target))
+                .or_insert(artifact)
+                .clone(),
+        )
+    }
+
     pub fn build(
         &self,
         request: BuildRequest,
@@ -628,6 +647,7 @@ impl BuildCoordinator {
                         target: request.target,
                         revision: request.revision,
                         path: snapshot,
+                        restored_from_disk: false,
                     })
                 })
         } else {
@@ -1640,6 +1660,42 @@ fn parse_file_line_error(line: &str) -> Option<(&str, u32, &str)> {
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    #[test]
+    fn restored_pdf_does_not_replace_a_current_build() {
+        let directory = tempfile::tempdir().unwrap();
+        let workspace = directory.path().canonicalize().unwrap();
+        let coordinator = BuildCoordinator::new();
+        let target = BuildTarget::Pdf;
+        coordinator.last_good.lock().unwrap().insert(
+            (workspace.clone(), target),
+            Artifact {
+                id: "current".into(),
+                target,
+                revision: 3,
+                path: workspace.join("current.pdf"),
+                restored_from_disk: false,
+            },
+        );
+
+        let selected = coordinator
+            .register_restored_artifact(
+                &workspace,
+                Artifact {
+                    id: "restored".into(),
+                    target,
+                    revision: 0,
+                    path: workspace.join("older.pdf"),
+                    restored_from_disk: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(selected.id, "current");
+        assert_eq!(
+            coordinator.last_good(&workspace, target).unwrap().revision,
+            3
+        );
+    }
 
     #[test]
     fn missing_perl_code_is_specific_to_failed_miktex_latexmk() {

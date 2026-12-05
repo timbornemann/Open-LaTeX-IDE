@@ -136,6 +136,27 @@ describe("live preview scheduling", () => {
     expect(mocks.api.startBuild).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a historical PDF on startup and rebuilds after a later edit is saved", async () => {
+    const previous = { ...artifact("previous-run", 0), stale: true };
+    mocks.api.getArtifact.mockResolvedValue(previous);
+    const { result } = await openLiveProject();
+    await tick(5_000);
+    expect(result.current.artifacts.pdf).toEqual(previous);
+    expect(mocks.api.getBuildTrustFingerprint).not.toHaveBeenCalled();
+    expect(mocks.api.startBuild).not.toHaveBeenCalled();
+
+    await act(async () => { await result.current.openDocument("main.tex"); });
+    act(() => result.current.changeDocument("main.tex", "saved after restart"));
+    await tick(1_200);
+    expect(mocks.api.startBuild).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      target: "pdf", reason: "idle", workspaceRevision: 2,
+    }));
+    expect(result.current.artifacts.pdf).toEqual(previous);
+    mocks.api.getArtifact.mockResolvedValueOnce(artifact("build-2", 2));
+    await act(async () => mocks.events.get("buildFinished")?.(buildEvent("build-2", 2, "succeeded")));
+    expect(result.current.artifacts.pdf).toEqual(artifact("build-2", 2));
+  });
+
   it("shares one writing pause across files and builds only after both saves finish", async () => {
     const main = deferred<{ path: string; revision: string; workspaceRevision: number }>();
     const chapter = deferred<{ path: string; revision: string; workspaceRevision: number }>();

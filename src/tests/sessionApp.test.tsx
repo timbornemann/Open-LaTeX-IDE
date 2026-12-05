@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, defaultSettings, type UserSettings, type Workspace } from "../bridge";
+import { api, defaultSettings, type Artifact, type UserSettings, type Workspace } from "../bridge";
 
 vi.mock("../fixture", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../fixture")>()),
@@ -10,7 +10,10 @@ vi.mock("../Editor", () => ({
   Editor: ({ path, value, onChange }: { path: string; value: string; onChange: (value: string) => void }) =>
     <textarea aria-label={`Editor ${path}`} value={value} onChange={(event) => onChange(event.target.value)} />,
 }));
-vi.mock("../Preview", () => ({ Preview: () => <div>Preview</div> }));
+vi.mock("../Preview", () => ({
+  Preview: ({ artifact }: { artifact?: Artifact }) =>
+    <div>{artifact ? `Preview ${artifact.artifactId}` : "Preview"}</div>,
+}));
 import { App } from "../App";
 
 const first: Workspace = {
@@ -22,6 +25,10 @@ const first: Workspace = {
   }, candidates: ["main.tex"],
 };
 const second: Workspace = { ...first, workspaceId: "second", rootName: "Second", rootPath: "C:\\Second" };
+const restoredPdf: Artifact = {
+  artifactId: "previous-pdf", target: "pdf", mimeType: "application/pdf",
+  dataBase64: "cGRm", stale: true, buildId: "previous-build", workspaceRevision: 0,
+};
 let settings: UserSettings;
 
 beforeEach(() => {
@@ -52,13 +59,13 @@ function selectSettingsPage(dialog: HTMLElement, name: string) {
   fireEvent.click(modal.getByRole("tab", { name }));
   return within(modal.getByRole("tabpanel", { name }));
 }
-function restoredEditorSession() {
+function restoredEditorSession(withPdf = true) {
   settings.workspaceSessions[first.workspaceId] = {
     tabs: ["main.tex"], active: "main.tex", splitTabs: [], splitActive: null,
     groups: [
       { id: "source", tabs: [{ kind: "source", path: "main.tex" }], active: "source:main.tex" },
-      { id: "preview", tabs: [{ kind: "pdf" }], active: "pdf" },
-    ], activeGroup: "source", groupSizes: [60, 40],
+      ...(withPdf ? [{ id: "preview", tabs: [{ kind: "pdf" as const }], active: "pdf" }] : []),
+    ], activeGroup: "source", groupSizes: withPdf ? [60, 40] : [100],
   };
 }
 function prepared(replacesCurrent = true) {
@@ -201,11 +208,25 @@ describe("App settings navigation", () => {
 });
 
 describe("App project session flow", () => {
+  it("reopens the previous PDF beside the restored source even when the preview tab was closed", async () => {
+    restoredEditorSession(false);
+    vi.mocked(api.restoreLastWorkspace).mockResolvedValue(first);
+    const getArtifact = vi.spyOn(api, "getArtifact").mockResolvedValue(restoredPdf);
+    const trust = vi.spyOn(api, "getBuildTrustFingerprint").mockResolvedValue({ recipeFingerprint: null, trusted: false });
+    const startBuild = vi.spyOn(api, "startBuild").mockResolvedValue({ buildId: "unused-build", state: "running" });
+    render(<App />);
+
+    const editor = await screen.findByRole("textbox", { name: "Editor main.tex" });
+    expect(await screen.findByText("Preview previous-pdf")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "PDF" })).toHaveAttribute("aria-selected", "true");
+    expect(editor.closest(".focused-group")).not.toBeNull();
+    expect(getArtifact).toHaveBeenCalledExactlyOnceWith(first.workspaceId, "pdf");
+    expect(trust).not.toHaveBeenCalled();
+    expect(startBuild).not.toHaveBeenCalled();
+  });
+
   it("starts the first idle build when the generated PDF preview becomes visible", async () => {
-    restoredEditorSession();
-    const editorSession = settings.workspaceSessions[first.workspaceId];
-    editorSession.groups = [editorSession.groups![0]];
-    editorSession.groupSizes = [100];
+    restoredEditorSession(false);
     vi.mocked(api.currentWorkspace).mockResolvedValue(first);
     const getArtifact = vi.spyOn(api, "getArtifact").mockResolvedValue(null);
     vi.spyOn(api, "getBuildTrustFingerprint").mockResolvedValue({ recipeFingerprint: null, trusted: false });
@@ -213,7 +234,8 @@ describe("App project session flow", () => {
     render(<App />);
 
     await screen.findByRole("textbox", { name: "Editor main.tex" });
-    expect(getArtifact).not.toHaveBeenCalled();
+    await waitFor(() => expect(getArtifact).toHaveBeenCalledWith(first.workspaceId, "pdf"));
+    expect(screen.queryByRole("tab", { name: "PDF" })).not.toBeInTheDocument();
     expect(startBuild).not.toHaveBeenCalled();
 
     await choosePaletteCommand("Open PDF preview");
@@ -221,8 +243,33 @@ describe("App project session flow", () => {
       workspaceId: first.workspaceId, mainDocument: "main.tex", target: "pdf",
       profileId: "latexmk:pdflatex", reason: "idle", workspaceRevision: first.workspaceRevision,
     }));
-    expect(getArtifact).toHaveBeenCalledWith(first.workspaceId, "pdf");
+    expect(getArtifact).toHaveBeenCalledExactlyOnceWith(first.workspaceId, "pdf");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("discards a PDF restored for a project that has already been replaced", async () => {
+    restoredEditorSession(false);
+    settings.workspaceSessions[second.workspaceId] = structuredClone(settings.workspaceSessions[first.workspaceId]);
+    vi.mocked(api.currentWorkspace).mockResolvedValue(first);
+    let finishRestore!: (value: Artifact) => void;
+    const pending = new Promise<Artifact>((resolve) => { finishRestore = resolve; });
+    const getArtifact = vi.spyOn(api, "getArtifact").mockImplementation((id) =>
+      id === first.workspaceId ? pending : Promise.resolve(null));
+    vi.spyOn(api, "prepareWorkspaceOpen").mockResolvedValue(prepared());
+    vi.spyOn(api, "completeWorkspaceOpen").mockResolvedValue(second);
+    const startBuild = vi.spyOn(api, "startBuild").mockResolvedValue({ buildId: "unused-build", state: "running" });
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: "Editor main.tex" });
+    await waitFor(() => expect(getArtifact).toHaveBeenCalledWith(first.workspaceId, "pdf"));
+    await choosePaletteCommand("Open folder");
+    await waitFor(() => expect(getArtifact).toHaveBeenCalledWith(second.workspaceId, "pdf"));
+    await act(async () => finishRestore(restoredPdf));
+
+    expect(screen.getAllByText(second.rootName).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("tab", { name: "PDF" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Preview previous-pdf")).not.toBeInTheDocument();
+    expect(startBuild).not.toHaveBeenCalled();
   });
 
   it("shows the detected PDF engine and keeps an explicit pdfLaTeX override", async () => {

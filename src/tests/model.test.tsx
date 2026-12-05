@@ -1144,7 +1144,7 @@ describe("workspace document state", () => {
     );
     const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
     await act(async () => result.current.loadWorkspace(workspace("one")));
-    let loading!: Promise<void>, configuring!: Promise<void>;
+    let loading!: Promise<boolean>, configuring!: Promise<void>;
     act(() => {
       loading = result.current.refreshArtifact("pdf");
       configuring = result.current.updateConfig({

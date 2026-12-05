@@ -294,7 +294,7 @@ export function useWorkspace(
   const autoConfigurationRef = useRef(autoConfiguration);
   const [autoPreview, setAutoPreview] = useState<Partial<Record<BuildTarget, AutoPreviewState>>>({});
   const [checkedArtifacts, setCheckedArtifacts] = useState<Partial<Record<BuildTarget, boolean>>>({});
-  const artifactRestores = useRef(new Set<BuildTarget>());
+  const artifactRestores = useRef(new Map<BuildTarget, { revision: number; found: Promise<boolean> }>());
   const [scheduleTick, setScheduleTick] = useState(0);
   const wakeBuildSchedule = useCallback(() => setScheduleTick((tick) => tick + 1), []);
   const autoAttempts = useRef<Partial<Record<BuildTarget, AutomaticAttempt>>>({});
@@ -1793,7 +1793,7 @@ export function useWorkspace(
   const refreshArtifact = useCallback(
     async (target: BuildTarget, quiet = false, acceptsResult: () => boolean = () => true) => {
       const w = workspaceRef.current;
-      if (!w) return;
+      if (!w) return false;
       const epoch = sessionEpoch.current;
       const request = ++artifactRequests.current[target];
       try {
@@ -1803,7 +1803,7 @@ export function useWorkspace(
           workspaceRef.current?.workspaceId !== w.workspaceId ||
           artifactRequests.current[target] !== request || !acceptsResult()
         )
-          return;
+          return false;
         if (artifact) {
           const unsaved = hasUnsavedDocuments(documentsRef.current);
           const revisionChanged = artifact.workspaceRevision < (workspaceRef.current?.workspaceRevision ?? 0);
@@ -1817,6 +1817,7 @@ export function useWorkspace(
             return { ...old, [target]: { ...artifact, stale } };
           });
         }
+        return !!artifact;
       } catch (error) {
         if (
           sessionEpoch.current === epoch &&
@@ -1827,6 +1828,7 @@ export function useWorkspace(
             setLogs((old) => ({ ...old, [target]: displayAppError(error, settings.language) }));
           } else report(displayAppError(error, settings.language));
         }
+        return false;
       } finally {
         if (sessionEpoch.current === epoch && artifactRequests.current[target] === request) {
           setCheckedArtifacts((old) => old[target] ? old : { ...old, [target]: true });
@@ -1835,6 +1837,15 @@ export function useWorkspace(
     },
     [report, setAutoPreviewState, settings.language],
   );
+  const restoreArtifact = useCallback((target: BuildTarget): Promise<boolean> => {
+    const w = workspaceRef.current;
+    if (!w) return Promise.resolve(false);
+    const previous = artifactRestores.current.get(target);
+    if (previous) return previous.found;
+    const found = refreshArtifact(target, true);
+    artifactRestores.current.set(target, { revision: w.workspaceRevision, found });
+    return found;
+  }, [refreshArtifact]);
   const cancelBuild = useCallback(
     async (target: BuildTarget) => {
       const w = workspaceRef.current,
@@ -2497,12 +2508,8 @@ export function useWorkspace(
 
   useEffect(() => {
     if (!workspace || !autoConfiguration.enabled) return;
-    for (const target of autoConfiguration.targets) {
-      if (artifactRestores.current.has(target)) continue;
-      artifactRestores.current.add(target);
-      void refreshArtifact(target, true);
-    }
-  }, [workspace?.workspaceId, autoConfiguration, refreshArtifact]);
+    for (const target of autoConfiguration.targets) void restoreArtifact(target);
+  }, [workspace?.workspaceId, autoConfiguration, restoreArtifact]);
 
   useEffect(() => {
     intervalRevision.current = null;
@@ -2537,9 +2544,10 @@ export function useWorkspace(
       }
       if (!checkedArtifacts[target] || automaticPreparation.current || installInFlight.current ||
         autoAttempts.current[target]?.key === key || manualAttempts.current[target] === key) continue;
-      const initialPdf = reason === "idle" && target === "pdf";
+      const idlePdf = reason === "idle" && target === "pdf" &&
+        (!artifacts.pdf || artifactRestores.current.get("pdf")?.revision !== revision);
       const eligible = reason === "interval" ? intervalRevision.current === revision :
-        lastEditorSave.current !== null || initialPdf;
+        lastEditorSave.current !== null || idlePdf;
       if (!eligible || (artifacts[target] && artifacts[target]!.workspaceRevision === revision && !artifacts[target]!.stale)) {
         if (artifacts[target] && !artifacts[target]!.stale) setAutoPreviewState(target);
         continue;
@@ -2634,6 +2642,7 @@ export function useWorkspace(
     startBuild,
     cancelBuild,
     refreshArtifact,
+    restoreArtifact,
     updateConfig,
     saveProjectConfig,
     refreshConfig,

@@ -40,6 +40,8 @@ Expose embedded PDF bookmarks in a collapsible, resizable right-hand panel in ea
 
 In the default live mode, build the visible empty PDF when a main document is available. Start later updates after the writing pause and the associated saves. Coalesce background requests by target and saved revision. Keep the prior preview and editor focus when a background build fails or needs user action.
 
+Verify that reopening an existing project recovers its generated PDF and leaves the idle build waiting for a later change. Verify a missing or invalid PDF still allows the first visible build.
+
 **Deliver:** MiKTeX and TeX Live/TinyTeX detection and override, built-in latexmk profiles, custom-profile trust, package policy adapters, serialized/cancelable builds, logs and diagnostics, PDF.js viewer, SyncTeX forward/inverse navigation, make4ht HTML output, and isolated HTML preview. Add artifact retention and PDF export/print.
 
 **Exit gate:** Test real installations of both distributions with pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and make4ht. Verify all three automatic preview modes and manual build. Exercise the first visible PDF, a burst of multi-file edits, typing during a build, a project reopened in the same window, and correction after a broken live build. A project with several known missing packages presents one exact, deduplicated confirmation when requested, installs sequentially with indexed progress, and rebuilds once. Changed sources, cancellation, manager failure, and unresolved dynamic dependencies are handled without expanding that approval. Missing package/tool, canceled build, broken TeX, and stale result preserve the last good artifact. Untrusted recipes and shell escape do not run.

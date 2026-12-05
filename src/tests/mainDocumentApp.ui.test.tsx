@@ -162,7 +162,9 @@ describe("main document", () => {
     const dialog = await mainDialog();
     expect(api.getBuildTrustFingerprint).not.toHaveBeenCalled();
     expect(api.startBuild).not.toHaveBeenCalled();
-    fireEvent.keyDown(dialog, { key: "Escape" });
+    const picker = within(dialog).getByRole("combobox", { name: "Main document" });
+    await waitFor(() => expect(picker).toHaveFocus());
+    fireEvent.keyDown(picker, { key: "Escape" });
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(api.setProjectConfig).not.toHaveBeenCalled();
     expect(api.startBuild).not.toHaveBeenCalled();

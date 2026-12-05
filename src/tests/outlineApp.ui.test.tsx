@@ -182,6 +182,7 @@ describe('outline source and PDF navigation', () => {
   });
 
   it('navigates the source without invoking SyncTeX when no PDF is loaded', async () => {
+    vi.mocked(bridge.api.getArtifact).mockResolvedValue(null);
     await openOutline();
     fireEvent.click(screen.getByRole('treeitem', { name: 'Second' }));
     await waitFor(() => expect(screen.getByTestId('source-editor')).toHaveAttribute('data-line', '4'));

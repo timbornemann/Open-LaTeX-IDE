@@ -111,6 +111,8 @@ Shared states are `default`, `hover`, `pressed`, `focusVisible`, `selected`, `di
 
 Live preview keeps the editor focused and uses localized status text for waiting, building, and a stale result. During a PDF build or PDF load, add an indeterminate progress bar to the status. Show a static indicator with reduced motion. When the preview has no artifact yet, show the status and progress in its empty view. Keep diagnostics in Problems and the build log. Missing main documents and required approvals use a quiet preview status during background builds. An explicit manual build opens the applicable chooser or confirmation.
 
+Use the existing stale marker for a PDF recovered from a previous app session. Loading that PDF uses the normal preview loading state.
+
 Feature views compose primitives. For example, Zotero import and file-rename review both use the same DiffReview, Dialog, Button, and conflict treatment; only their content differs. A component change must be checked in light/dark, compact/comfortable, DE/EN, high zoom, and keyboard mode.
 
 The Zotero browser places searchable, keyboard-navigable results beside source metadata and import settings. At narrow widths the sections stack in reading order. Result rows stay readable with long titles and creator lists. The import workflow keeps the selected source and target when showing the citation, BibTeX, and suggested file changes. Use distinct status text for an empty search, a disabled local API, and an unavailable connection.

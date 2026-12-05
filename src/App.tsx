@@ -343,6 +343,24 @@ export function App() {
     modelRef.current.configureAutoPreview(targets, previewReady);
   });
   useEffect(() => {
+    if (!w?.workspaceId || !sessionReady) return;
+    const restoredGroups = groupsRef.current;
+    const restoredSizes = groupSizesRef.current;
+    const restoredFocus = activeGroupRef.current;
+    let active = true;
+    void modelRef.current.restoreArtifact("pdf").then((found) => {
+      if (!active || !found || modelRef.current.getWorkspaceEpoch() !== workspaceEpoch ||
+        groupsRef.current !== restoredGroups || groupSizesRef.current !== restoredSizes ||
+        activeGroupRef.current !== restoredFocus ||
+        restoredGroups.some((group) => group.active === "pdf")) return;
+      const focused = restoredGroups.find((group) => group.id === restoredFocus) ?? restoredGroups[0];
+      if (!focused) return;
+      const next = revealPdfBesideSource(restoredGroups, restoredSizes, focused.id, `group-${crypto.randomUUID()}`);
+      if (next) updateWorkspaceLayout(next.groups, focused.id, next.sizes);
+    });
+    return () => { active = false; };
+  }, [w?.workspaceId, workspaceEpoch, sessionReady]);
+  useEffect(() => {
     if (mainDocumentRequest && mainDocumentRequest.epoch !== workspaceEpoch) {
       setMainDocumentRequest(null);
       setModal((current) => current === "mainDocument" ? null : current);

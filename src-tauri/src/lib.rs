@@ -3,6 +3,7 @@ mod config;
 mod error;
 mod export;
 mod main_document;
+mod pdf_restore;
 mod workspace;
 mod zotero_import;
 
@@ -1933,6 +1934,13 @@ async fn start_build(
                 }
             },
         );
+        let successful_pdf = result
+            .as_ref()
+            .ok()
+            .filter(|result| result.state == latex_services::BuildState::Succeeded)
+            .and_then(|result| result.artifact.as_ref())
+            .filter(|artifact| artifact.target == latex_services::BuildTarget::Pdf)
+            .cloned();
         let finished = match result {
             Ok(result) => finished_build_payload(
                 result,
@@ -1960,6 +1968,14 @@ async fn start_build(
             finished["log"] = json!(bounded);
         }
         if let Ok(mut map) = results.lock() {
+            if let Some(pdf) = successful_pdf.filter(|artifact| {
+                ws.accepts_revision(artifact.revision)
+                    && coordinator
+                        .last_good(&ws.root, artifact.target)
+                        .is_some_and(|latest| latest.id == artifact.id)
+            }) {
+                let _ = pdf_restore::remember(&ws, &main_document, &pdf);
+            }
             finished["logSequence"] = map
                 .get(&id_for_task)
                 .and_then(|previous| previous.get("logSequence"))
@@ -2074,13 +2090,28 @@ fn host_build_id_for_artifact(
     })
 }
 #[tauri::command]
-fn get_artifact(
+async fn get_artifact(
     request: ArtifactRequest,
     window: WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> AppResult<Option<Value>> {
     let ws = owned(&state, &window, &request.workspace_id)?;
-    let Some(artifact) = last_artifact(&state, &window, &request)? else {
+    let artifact = match last_artifact(&state, &window, &request)? {
+        None if request.target == "pdf" => {
+            let ws = ws.clone();
+            let coordinator = state.build_coordinator.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let restored = pdf_restore::restore(&ws)?;
+                Ok::<_, AppError>(restored.and_then(|artifact| {
+                    coordinator.register_restored_artifact(&ws.root, artifact)
+                }))
+            })
+            .await
+            .map_err(|error| AppError::new("INTERNAL", error.to_string()))??
+        }
+        artifact => artifact,
+    };
+    let Some(artifact) = artifact else {
         return Ok(None);
     };
     let host_build_id = {
@@ -2127,8 +2158,9 @@ fn get_artifact(
             assets.insert(name, json!({"mimeType":mime_for(&asset_path),"dataBase64":base64::engine::general_purpose::STANDARD.encode(data)}));
         }
     }
+    let stale = artifact.restored_from_disk || artifact.revision < ws.revision();
     Ok(Some(
-        json!({"artifactId":artifact.id,"target":request.target,"mimeType":mime_for(&path),"dataBase64":if inline { base64::engine::general_purpose::STANDARD.encode(&bytes) } else { String::new() },"byteLength":byte_length,"assets":assets,"stale":artifact.revision < ws.revision(),"buildId":host_build_id,"workspaceRevision":artifact.revision}),
+        json!({"artifactId":artifact.id,"target":request.target,"mimeType":mime_for(&path),"dataBase64":if inline { base64::engine::general_purpose::STANDARD.encode(&bytes) } else { String::new() },"byteLength":byte_length,"assets":assets,"stale":stale,"buildId":host_build_id,"workspaceRevision":artifact.revision}),
     ))
 }
 
