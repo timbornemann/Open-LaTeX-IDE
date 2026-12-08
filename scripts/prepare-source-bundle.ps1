@@ -26,6 +26,10 @@ Copy-Item -LiteralPath $patch -Destination (Join-Path $output $patchName)
 if (-not (Test-Path -LiteralPath (Join-Path $texlab 'Cargo.lock'))) { throw 'TexLab Cargo.lock missing' }
 Push-Location $texlab
 try {
+  git init --quiet
+  if ($LASTEXITCODE -ne 0) { throw 'TexLab source staging initialization failed' }
+  git apply $patch
+  if ($LASTEXITCODE -ne 0) { throw 'TexLab source patch could not be applied' }
   cargo vendor --locked vendor 2>$null | Set-Content -LiteralPath '.cargo-vendor-config.toml' -Encoding utf8
   if ($LASTEXITCODE -ne 0) { throw 'TexLab Cargo vendor failed' }
   tar -czf (Join-Path $output $vendorArchive) vendor .cargo-vendor-config.toml
@@ -37,7 +41,7 @@ $record = [ordered]@{
   texlabCargoVendor = [ordered]@{
     file = $vendorArchive
     sha256 = (Get-FileHash -LiteralPath (Join-Path $output $vendorArchive) -Algorithm SHA256).Hash
-    generatedFrom = "TexLab v$($texlabSpec.version) Cargo.lock via cargo vendor --locked"
+    generatedFrom = "Patched TexLab v$($texlabSpec.version) Cargo.lock via cargo vendor --locked"
   }
 }
 $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output 'source-bundle-record.json') -Encoding utf8

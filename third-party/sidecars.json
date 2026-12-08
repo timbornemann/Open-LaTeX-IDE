@@ -6,7 +6,7 @@
     "license": "GPL-3.0-or-later",
     "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
     "sourceArchive": "texlab-v5.26.0.tar.gz",
-    "patch": "patches/texlab-5.26.0-label-macros.patch"
+    "patch": "patches/texlab-5.26.0-open-latex-ide.patch"
   },
   "windowsX64": [
     {

@@ -2837,12 +2837,12 @@
     },
     {
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "license": "Apache-2.0 OR MIT",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "notices": [
-        "third-party/notices/cargo/pin-project-lite-0.2.17/LICENSE-APACHE",
-        "third-party/notices/cargo/pin-project-lite-0.2.17/LICENSE-MIT"
+        "third-party/notices/cargo/pin-project-lite-0.2.19/LICENSE-APACHE",
+        "third-party/notices/cargo/pin-project-lite-0.2.19/LICENSE-MIT"
       ]
     },
     {
@@ -3400,12 +3400,12 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.151",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "notices": [
-        "third-party/notices/cargo/serde_json-1.0.151/LICENSE-APACHE",
-        "third-party/notices/cargo/serde_json-1.0.151/LICENSE-MIT"
+        "third-party/notices/cargo/serde_json-1.0.157/LICENSE-APACHE",
+        "third-party/notices/cargo/serde_json-1.0.157/LICENSE-MIT"
       ]
     },
     {
@@ -5462,8 +5462,8 @@
       "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
       "sourceArchive": "texlab-v5.26.0.tar.gz",
       "archiveSha256": "47AF7E71247FE186DDBAA62373CE5FBEBC802AB8DF9924958AC62788A644F84E",
-      "patch": "third-party/patches/texlab-5.26.0-label-macros.patch",
-      "patchSha256": "0BA6B5B75293DC63F440FE5FEC2BEFDF16C57DDFF1F19F5A2CB8CAC5B8CC5EA6"
+      "patch": "third-party/patches/texlab-5.26.0-open-latex-ide.patch",
+      "patchSha256": "8C191A2AD272E6FDCD2E82A1140DEF5D586709CAD1614391DCD5FAEF3FD247F8"
     },
     {
       "name": "LTeX+ LS",
@@ -5481,8 +5481,8 @@
       "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
       "sourceArchive": "texlab-v5.26.0.tar.gz",
       "archiveSha256": "47AF7E71247FE186DDBAA62373CE5FBEBC802AB8DF9924958AC62788A644F84E",
-      "patch": "third-party/patches/texlab-5.26.0-label-macros.patch",
-      "patchSha256": "0BA6B5B75293DC63F440FE5FEC2BEFDF16C57DDFF1F19F5A2CB8CAC5B8CC5EA6"
+      "patch": "third-party/patches/texlab-5.26.0-open-latex-ide.patch",
+      "patchSha256": "8C191A2AD272E6FDCD2E82A1140DEF5D586709CAD1614391DCD5FAEF3FD247F8"
     },
     {
       "name": "LTeX+ LS",
