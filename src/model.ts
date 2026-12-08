@@ -16,6 +16,7 @@ import {
   type Diagnostic,
   type DocumentData,
   type ProjectCompletionSnapshot,
+  type ProjectConfigUpdate,
   type ProjectOutlineSnapshot,
   type ReviewedChange,
   type TreeEntry,
@@ -424,6 +425,7 @@ export function useWorkspace(
       .map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion]),
   ]);
   const pendingSaves = useRef<Partial<Record<string, Promise<void>>>>({});
+  const pendingProjectConfig = useRef<{ epoch: number; write: Promise<Workspace | null> } | null>(null);
   const buildRequests = useRef<Record<BuildTarget, number>>({
     pdf: 0,
     html: 0,
@@ -1854,23 +1856,35 @@ export function useWorkspace(
     },
     [builds, report, settings.language],
   );
-  const saveProjectConfig = useCallback(async (next: Workspace["projectConfig"]): Promise<Workspace | null> => {
+  const saveProjectConfig = useCallback((update: ProjectConfigUpdate): Promise<Workspace | null> => {
     const w = workspaceRef.current;
-    if (!w) return null;
+    if (!w) return Promise.resolve(null);
     const epoch = sessionEpoch.current;
-    const result = await api.setProjectConfig(w.workspaceId, next);
-    const current = workspaceRef.current;
-    if (sessionEpoch.current !== epoch || current?.workspaceId !== w.workspaceId) return null;
-    const saved = workspaceWithProjectConfig(current, result);
-    workspaceRef.current = saved;
-    setWorkspace((old) => old?.workspaceId === w.workspaceId
-      ? workspaceWithProjectConfig(old, result) : old);
-    return saved;
+    const save = async () => {
+      const base = workspaceRef.current;
+      if (sessionEpoch.current !== epoch || base?.workspaceId !== w.workspaceId) return null;
+      const result = await api.setProjectConfig(w.workspaceId, update(base.projectConfig));
+      const current = workspaceRef.current;
+      if (sessionEpoch.current !== epoch || current?.workspaceId !== w.workspaceId) return null;
+      const saved = workspaceWithProjectConfig(current, result);
+      workspaceRef.current = saved;
+      setWorkspace((old) => sessionEpoch.current === epoch && old?.workspaceId === w.workspaceId
+        ? workspaceWithProjectConfig(old, result) : old);
+      return saved;
+    };
+    const previous = pendingProjectConfig.current;
+    const write = previous?.epoch === epoch ? previous.write.catch(() => null).then(save) : save();
+    pendingProjectConfig.current = { epoch, write };
+    const clear = () => {
+      if (pendingProjectConfig.current?.write === write) pendingProjectConfig.current = null;
+    };
+    void write.then(clear, clear);
+    return write;
   }, []);
-  const updateConfig = useCallback(async (next: Workspace["projectConfig"]) => {
+  const updateConfig = useCallback(async (update: ProjectConfigUpdate) => {
     const epoch = sessionEpoch.current;
     try {
-      await saveProjectConfig(next);
+      await saveProjectConfig(update);
     } catch (error) {
       if (sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
     }
@@ -1988,6 +2002,8 @@ export function useWorkspace(
       const current = () => sessionEpoch.current === epoch &&
         workspaceRef.current?.workspaceId === w.workspaceId;
       for (let attempt = 0; attempt < 4; attempt += 1) {
+        const config = pendingProjectConfig.current;
+        if (config?.epoch === epoch) await config.write.catch(() => null);
         await Promise.all(Object.values(pendingSaves.current));
         if (!current()) return false;
         const dirty = Object.entries(documentsRef.current).filter(

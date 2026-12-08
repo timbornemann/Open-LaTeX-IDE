@@ -80,6 +80,7 @@ export type ProjectConfig = {
   }[];
   outputDirectory: string | null;
 };
+export type ProjectConfigUpdate = (config: ProjectConfig) => ProjectConfig;
 export type MainDocumentResolution = {
   path: string;
   source: "project" | "detected";

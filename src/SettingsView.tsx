@@ -1,6 +1,6 @@
 import { BookOpen, Download, FolderCog, Keyboard, Monitor, PenLine, Settings2, Terminal } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { api, type DictionaryLanguage, type PdfEngine, type PdfEngineResolution, type ProjectConfig, type UserSettings } from "./bridge";
+import { api, type DictionaryLanguage, type PdfEngine, type PdfEngineResolution, type ProjectConfig, type ProjectConfigUpdate, type UserSettings } from "./bridge";
 import { displayAppError } from "./errorMessages";
 import { t, type Key } from "./i18n";
 import { defaultKeybindings, shortcutFromEvent, type KeybindingAction } from "./keybindings";
@@ -75,7 +75,7 @@ export function SettingsView({
   onInstallUpdate: (version: string) => Promise<void>;
   onClose: () => void;
   onSettings: (next: UserSettings) => Promise<void>;
-  onProjectConfig: (next: ProjectConfig) => Promise<void>;
+  onProjectConfig: (update: ProjectConfigUpdate) => Promise<void>;
   onMainDocumentChange?: (path: string | null) => Promise<void>;
   onPageChange?: (page: SettingsPage) => void;
   onTheme: (theme: Theme) => void;
@@ -175,7 +175,7 @@ export function SettingsView({
     setSavingMainDocument(true);
     try {
       if (onMainDocumentChange) await onMainDocumentChange(mainDocument);
-      else await onProjectConfig({ ...projectConfig, mainDocument });
+      else await onProjectConfig((config) => ({ ...config, mainDocument }));
     } catch (error) {
       showFeedback("project", displayAppError(error, language));
     } finally {
@@ -361,18 +361,18 @@ export function SettingsView({
                   : []),
               ]}
               onChange={(value) => {
-                if (value !== "custom") void onProjectConfig({
-                  ...projectConfig,
+                if (value !== "custom") void onProjectConfig((config) => ({
+                  ...config,
                   pdfEngineMode: value === "auto" ? "auto" : "manual",
                   pdfProfile: { kind: "latexmk", engine: value === "auto" ? "pdflatex" : value },
-                });
+                }));
               }}
             />
             <Select
               label={text("documentLanguage")}
               value={projectConfig.documentLanguage}
               options={[{ value: "auto", label: text("autoDetectLanguage") }, ...documentLanguages]}
-              onChange={(value) => void onProjectConfig({ ...projectConfig, documentLanguage: value })}
+              onChange={(value) => void onProjectConfig((config) => ({ ...config, documentLanguage: value }))}
             />
             <TextField
               label={text("bibliography")}
@@ -381,7 +381,7 @@ export function SettingsView({
               onBlur={() => {
                 const bibliographyFile = bibliography || null;
                 if (bibliographyFile !== projectConfig.bibliographyFile)
-                  void onProjectConfig({ ...projectConfig, bibliographyFile });
+                  void onProjectConfig((config) => ({ ...config, bibliographyFile }));
               }}
               onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
             />

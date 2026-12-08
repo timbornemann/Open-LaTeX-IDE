@@ -1206,10 +1206,10 @@ describe("workspace document state", () => {
     let loading!: Promise<boolean>, configuring!: Promise<void>;
     act(() => {
       loading = result.current.refreshArtifact("pdf");
-      configuring = result.current.updateConfig({
-        ...projectConfig,
+      configuring = result.current.updateConfig((current) => ({
+        ...current,
         mainDocument: "other.tex",
-      });
+      }));
     });
     await act(async () => result.current.loadWorkspace(workspace("two")));
     await act(async () => {
@@ -1233,6 +1233,41 @@ describe("workspace document state", () => {
       "main.tex",
     );
     expect(result.current.artifacts.pdf).toBeUndefined();
+  });
+
+  it("keeps quick edits to different project settings when a write is pending", async () => {
+    let finishBibliography!: () => void;
+    mocks.api.setProjectConfig
+      .mockImplementationOnce((_workspaceId, config) =>
+        new Promise((resolve) => {
+          finishBibliography = () => resolve({ projectConfig: config, workspaceRevision: 2 });
+        }),
+      )
+      .mockImplementationOnce(async (_workspaceId, config) => ({
+        projectConfig: config,
+        workspaceRevision: 3,
+      }));
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+
+    await act(async () => {
+      const bibliography = result.current.updateConfig((config) => ({ ...config, bibliographyFile: "sources.bib" }));
+      const language = result.current.updateConfig((config) => ({ ...config, documentLanguage: "de-DE" }));
+      expect(mocks.api.setProjectConfig).toHaveBeenCalledOnce();
+      const closing = result.current.flushForClose("preserve");
+      finishBibliography();
+      await Promise.all([bibliography, language]);
+      expect(await closing).toBe(true);
+    });
+
+    expect(mocks.api.setProjectConfig.mock.calls[1][1]).toMatchObject({
+      bibliographyFile: "sources.bib",
+      documentLanguage: "de-DE",
+    });
+    expect(result.current.workspace?.projectConfig).toMatchObject({
+      bibliographyFile: "sources.bib",
+      documentLanguage: "de-DE",
+    });
   });
 
   it("clears an autosave timer when switching workspaces", async () => {

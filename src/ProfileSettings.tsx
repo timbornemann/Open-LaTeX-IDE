@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProjectConfig } from "./bridge";
+import type { ProjectConfig, ProjectConfigUpdate } from "./bridge";
 import { t, type Language } from "./i18n";
 import { Button, Select, TextAreaField, TextField } from "./ui";
 
@@ -22,7 +22,7 @@ export function ProfileSettings({
 }: {
   config: ProjectConfig;
   language: Language;
-  onSave: (config: ProjectConfig) => Promise<void>;
+  onSave: (update: ProjectConfigUpdate) => Promise<void>;
   report: (text: string) => void;
 }) {
   const [draft, setDraft] = useState<Profile>(blankProfile());
@@ -85,49 +85,50 @@ export function ProfileSettings({
       environment[line.slice(0, separator)] = line.slice(separator + 1);
     }
     const profile = { ...draft, id, args, environment };
-    const pdfProfile =
-      config.pdfProfile.kind === "custom" && config.pdfProfile.id === selected
-        ? { kind: "custom" as const, id }
-        : config.pdfProfile;
-    const htmlProfile =
-      config.htmlProfile.kind === "custom" && config.htmlProfile.id === selected
-        ? { kind: "custom" as const, id }
-        : config.htmlProfile;
-    const resetPdf = profile.target !== "pdf" && pdfProfile.kind === "custom" && pdfProfile.id === id;
-    await onSave({
-      ...config,
-      pdfEngineMode: resetPdf ? "auto" : config.pdfEngineMode,
-      pdfProfile: resetPdf ? { kind: "latexmk", engine: "pdflatex" } : pdfProfile,
-      htmlProfile:
-        profile.target === "html"
-          ? htmlProfile
-          : htmlProfile.kind === "custom" && htmlProfile.id === id
-            ? { kind: "make4ht" }
-            : htmlProfile,
-      customProfiles: [
-        ...config.customProfiles.filter((item) => item.id !== selected),
-        profile,
-      ],
+    await onSave((current) => {
+      const pdfProfile =
+        current.pdfProfile.kind === "custom" && current.pdfProfile.id === selected
+          ? { kind: "custom" as const, id }
+          : current.pdfProfile;
+      const htmlProfile =
+        current.htmlProfile.kind === "custom" && current.htmlProfile.id === selected
+          ? { kind: "custom" as const, id }
+          : current.htmlProfile;
+      const resetPdf = profile.target !== "pdf" && pdfProfile.kind === "custom" && pdfProfile.id === id;
+      return {
+        ...current,
+        pdfEngineMode: resetPdf ? "auto" : current.pdfEngineMode,
+        pdfProfile: resetPdf ? { kind: "latexmk", engine: "pdflatex" } : pdfProfile,
+        htmlProfile:
+          profile.target === "html"
+            ? htmlProfile
+            : htmlProfile.kind === "custom" && htmlProfile.id === id
+              ? { kind: "make4ht" }
+              : htmlProfile,
+        customProfiles: [
+          ...current.customProfiles.filter((item) => item.id !== selected),
+          profile,
+        ],
+      };
     });
     setSelected(id);
   }
 
   async function remove() {
     if (!selected) return;
-    const customProfiles = config.customProfiles.filter(
-      (item) => item.id !== selected,
-    );
-    const resetPdf = config.pdfProfile.kind === "custom" && config.pdfProfile.id === selected;
-    await onSave({
-      ...config,
-      customProfiles,
-      pdfEngineMode: resetPdf ? "auto" : config.pdfEngineMode,
-      pdfProfile: resetPdf ? { kind: "latexmk", engine: "pdflatex" } : config.pdfProfile,
-      htmlProfile:
-        config.htmlProfile.kind === "custom" &&
-        config.htmlProfile.id === selected
-          ? { kind: "make4ht" }
-          : config.htmlProfile,
+    await onSave((current) => {
+      const resetPdf = current.pdfProfile.kind === "custom" && current.pdfProfile.id === selected;
+      return {
+        ...current,
+        customProfiles: current.customProfiles.filter((item) => item.id !== selected),
+        pdfEngineMode: resetPdf ? "auto" : current.pdfEngineMode,
+        pdfProfile: resetPdf ? { kind: "latexmk", engine: "pdflatex" } : current.pdfProfile,
+        htmlProfile:
+          current.htmlProfile.kind === "custom" &&
+          current.htmlProfile.id === selected
+            ? { kind: "make4ht" }
+            : current.htmlProfile,
+      };
     });
     select("");
   }
@@ -148,13 +149,13 @@ export function ProfileSettings({
               .map((item) => ({ value: item.id, label: item.id })),
           ]}
           onChange={(value) =>
-            void onSave({
-              ...config,
-              pdfEngineMode: value ? config.pdfEngineMode : "auto",
+            void onSave((current) => ({
+              ...current,
+              pdfEngineMode: value ? current.pdfEngineMode : "auto",
               pdfProfile: value
                 ? { kind: "custom", id: value }
                 : { kind: "latexmk", engine: "pdflatex" },
-            })
+            }))
           }
         />
         <Select
@@ -169,12 +170,12 @@ export function ProfileSettings({
               .map((item) => ({ value: item.id, label: item.id })),
           ]}
           onChange={(value) =>
-            void onSave({
-              ...config,
+            void onSave((current) => ({
+              ...current,
               htmlProfile: value
                 ? { kind: "custom", id: value }
                 : { kind: "make4ht" },
-            })
+            }))
           }
         />
       </div>

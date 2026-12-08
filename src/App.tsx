@@ -1511,7 +1511,7 @@ export function App() {
           report(t(language, "problemCopied"));
           break;
         case "setMain":
-          if (entry) await modelRef.current.updateConfig({ ...w.projectConfig, mainDocument: entry.path });
+          if (entry) await modelRef.current.updateConfig((config) => ({ ...config, mainDocument: entry.path }));
           break;
         case "delete":
           if (entry) {
@@ -2245,7 +2245,7 @@ export function App() {
     const workspace = model.getWorkspace();
     if (workspace?.workspaceId !== workspaceId) return null;
     if (workspace.projectConfig.mainDocument === path) return workspace;
-    return model.saveProjectConfig({ ...workspace.projectConfig, mainDocument: path });
+    return model.saveProjectConfig((config) => ({ ...config, mainDocument: path }));
   }
 
   async function chooseMainDocument(request: MainDocumentRequest, path: string | null) {
