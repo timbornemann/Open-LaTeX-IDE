@@ -2000,8 +2000,11 @@ export function useWorkspace(
       const w = workspaceRef.current;
       if (!w) return true;
       const epoch = sessionEpoch.current;
+      const current = () => sessionEpoch.current === epoch &&
+        workspaceRef.current?.workspaceId === w.workspaceId;
       for (let attempt = 0; attempt < 4; attempt += 1) {
         await Promise.all(Object.values(pendingSaves.current));
+        if (!current()) return false;
         const dirty = Object.entries(documentsRef.current).filter(
           ([, doc]) => doc.dirty,
         );
@@ -2018,20 +2021,15 @@ export function useWorkspace(
           await Promise.all(dirty.map(([path]) => flushRecovery(path)));
         }
         await Promise.all(Object.values(recoveryWrites.current));
-        if (
-          sessionEpoch.current !== epoch ||
-          workspaceRef.current?.workspaceId !== w.workspaceId
-        )
-          return false;
-        if (
-          mode === "save"
-            ? !Object.values(documentsRef.current).some((doc) => doc.dirty)
-            : dirty.every(
-                ([path, doc]) =>
-                  documentsRef.current[path]?.content === doc.content,
-              )
-        )
-          return true;
+        if (!current()) return false;
+        const remaining = Object.entries(documentsRef.current).filter(([, doc]) => doc.dirty);
+        if (mode === "save") {
+          if (!remaining.length) return true;
+        } else {
+          const preserved = new Map(dirty);
+          if (remaining.every(([path, doc]) => preserved.get(path)?.content === doc.content))
+            return true;
+        }
       }
       return false;
     },

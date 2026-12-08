@@ -1890,6 +1890,40 @@ describe("workspace document state", () => {
     );
   });
 
+  it("preserves a second file that becomes dirty while a recovery write is pending", async () => {
+    let finishRecovery!: () => void;
+    mocks.api.storeRecovery.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { finishRecovery = resolve; }),
+    );
+    mocks.api.readDocument.mockImplementation(async (_workspaceId, path) => ({
+      path, content: "disk", revision: "r1", workspaceRevision: 1,
+    }));
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => {
+      await result.current.openDocument("main.tex");
+      await result.current.openDocument("chapter.tex");
+    });
+    act(() => result.current.changeDocument("main.tex", "first draft"));
+
+    let closing!: Promise<boolean>;
+    await act(async () => {
+      closing = result.current.flushForClose("preserve");
+      await vi.waitFor(() => expect(mocks.api.storeRecovery).toHaveBeenCalledOnce());
+    });
+    act(() => result.current.changeDocument("chapter.tex", "new chapter edit"));
+    await act(async () => {
+      finishRecovery();
+      expect(await closing).toBe(true);
+    });
+
+    expect(mocks.api.storeRecovery).toHaveBeenCalledWith(
+      "one",
+      "chapter.tex",
+      "new chapter edit",
+    );
+  });
+
   it("keeps recovered text dirty when saved session tabs reopen against changed disk", async () => {
     mocks.api.listRecovery.mockResolvedValue({
       buffers: [
