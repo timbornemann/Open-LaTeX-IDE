@@ -50,14 +50,15 @@ export function isolatedHtml(artifact: Artifact, pagePath?: string): string {
     decodeBase64(asset?.dataBase64 ?? artifact.dataBase64),
   );
   return sanitizeHtmlPage(
-    pagePath ?? "index.html",
+    asset && pagePath ? pagePath : "index.html",
     html,
     artifact.assets ?? {},
   );
 }
 
 function highlightHtml(html: string, query: string): string {
-  if (!query.trim()) return html;
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle || needle.length > 256) return html;
   const document = new DOMParser().parseFromString(html, "text/html");
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -72,8 +73,6 @@ function highlightHtml(html: string, query: string): string {
     if (!remaining) break;
     const source = node.textContent ?? "";
     const lower = source.toLocaleLowerCase();
-    const needle = query.toLocaleLowerCase();
-    if (!needle) break;
     let cursor = 0;
     const fragment = document.createDocumentFragment();
     let found = false;
@@ -182,19 +181,20 @@ export function Preview({
     scanned: number;
     total: number;
   } | null>(null);
-  const [htmlPage, setHtmlPage] = useState<string | undefined>(undefined);
-  const [htmlMatchIndex, setHtmlMatchIndex] = useState(0);
+  const [requestedHtmlPage, setHtmlPage] = useState<string | undefined>();
+  const [htmlMatchIndex, setHtmlMatchIndex] = useState(-1);
   const htmlPages = useMemo(
     () =>
       Object.keys(artifact?.assets ?? {}).filter(
-        (path) => path.endsWith(".html") || path.endsWith(".htm"),
+        (path) => /\.html?$/i.test(path),
       ),
     [artifact?.artifactId],
   );
+  const htmlPage = requestedHtmlPage && htmlPages.includes(requestedHtmlPage) ? requestedHtmlPage : undefined;
   const htmlMatches = useMemo(() => {
     if (target !== "html" || !artifact || !query.trim()) return [];
     const pages: Record<string, string> = {
-      "index.html": new TextDecoder().decode(decodeBase64(artifact.dataBase64)),
+      "": new TextDecoder().decode(decodeBase64(artifact.dataBase64)),
     };
     for (const path of htmlPages)
       pages[path] = new TextDecoder().decode(
@@ -209,6 +209,10 @@ export function Preview({
         : "",
     [target, artifact?.artifactId, htmlPage, query],
   );
+  function selectHtmlMatch(index: number) {
+    setHtmlMatchIndex(index);
+    setHtmlPage(htmlMatches[index].path || undefined);
+  }
   const currentJump = displayed && !projectAsset && artifact?.artifactId === displayed.artifactId &&
     (!jump?.artifactId || jump.artifactId === artifact?.artifactId) &&
     (!jump?.workspaceId || jump.workspaceId === workspaceId) ? jump : null;
@@ -527,18 +531,11 @@ export function Preview({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                setHtmlMatchIndex(0);
+                setHtmlMatchIndex(-1);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && htmlMatches.length) {
-                  const next = (htmlMatchIndex + 1) % htmlMatches.length;
-                  setHtmlMatchIndex(next);
-                  setHtmlPage(
-                    htmlMatches[next].path === "index.html"
-                      ? undefined
-                      : htmlMatches[next].path,
-                  );
-                }
+                if (event.key === "Enter" && htmlMatches.length)
+                  selectHtmlMatch((htmlMatchIndex + 1) % htmlMatches.length);
               }}
             />
             <span>{htmlMatches.length}</span>
@@ -605,14 +602,9 @@ export function Preview({
             <Button
               key={`${match.path}:${match.index}`}
               kind={htmlMatchIndex === index ? "primary" : "quiet"}
-              onClick={() => {
-                setHtmlMatchIndex(index);
-                setHtmlPage(
-                  match.path === "index.html" ? undefined : match.path,
-                );
-              }}
+              onClick={() => selectHtmlMatch(index)}
             >
-              {match.path}: {match.excerpt}
+              {match.path || t(language, "html")}: {match.excerpt}
             </Button>
           ))}
         </div>
