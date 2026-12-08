@@ -201,6 +201,8 @@ mod tests {
             r"\documentclassExtra{article}",
             r"\verb|\documentclass{article}|",
             "\\begin{verbatim}\n\\documentclass{article}\n\\end{verbatim}",
+            "\\begin {verbatim}\n\\documentclass{article}\n\\end{verbatim}",
+            "\\begin% example\n{verbatim}\n\\documentclass{article}\n\\end{verbatim}",
             r"\documentclass[not-a-declaration]",
         ] {
             assert!(!has_literal_document_class(input), "{input}");

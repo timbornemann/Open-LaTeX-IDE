@@ -38,6 +38,7 @@ pub struct DependencyScan {
 
 struct Scanner {
     workspace: PathBuf,
+    build_directory: PathBuf,
     visited: HashSet<PathBuf>,
     dependencies_seen: HashSet<(String, PathBuf)>,
     scan: DependencyScan,
@@ -57,6 +58,7 @@ pub fn discover_literal_dependencies(
     let workspace = workspace.canonicalize().map_err(ServiceError::from)?;
     let mut scanner = Scanner {
         workspace: workspace.clone(),
+        build_directory: workspace.clone(),
         visited: HashSet::new(),
         dependencies_seen: HashSet::new(),
         scan: DependencyScan {
@@ -69,6 +71,7 @@ pub fn discover_literal_dependencies(
     let main = scanner
         .local_file(&workspace, main)?
         .ok_or_else(|| ServiceError::new("PACKAGE_SCAN_FAILED", "Main document is missing"))?;
+    scanner.build_directory = main.parent().unwrap_or(&workspace).to_path_buf();
     if let Err(error) = scanner.walk(main, 0) {
         if error.code != "PACKAGE_SCAN_LIMIT" {
             return Err(error);
@@ -105,11 +108,21 @@ impl Scanner {
         source: &Path,
         relative: &Path,
     ) -> Result<Option<PathBuf>, ServiceError> {
-        let parent = source.parent().unwrap_or(&self.workspace);
-        if let Some(path) = self.local_file(parent, relative)? {
-            return Ok(Some(path));
+        // The built-in TeX process reads plain relative names from the main document's directory.
+        let directories = [
+            self.build_directory.as_path(),
+            source.parent().unwrap_or(&self.workspace),
+            &self.workspace,
+        ];
+        for (index, directory) in directories.iter().enumerate() {
+            if directories[..index].contains(directory) {
+                continue;
+            }
+            if let Some(path) = self.local_file(directory, relative)? {
+                return Ok(Some(path));
+            }
         }
-        self.local_file(&self.workspace, relative)
+        Ok(None)
     }
 
     fn add_dependency(&mut self, file: String, source: &Path) -> Result<(), ServiceError> {
@@ -395,27 +408,7 @@ fn mask_tex_regions(text: &str, mask_comments: bool) -> String {
                     })
             }
         } else {
-            [
-                "verbatim",
-                "verbatim*",
-                "Verbatim",
-                "Verbatim*",
-                "lstlisting",
-                "minted",
-                "comment",
-            ]
-            .iter()
-            .find_map(|name| {
-                let begin = format!("\\begin{{{name}}}");
-                if !bytes[start..].starts_with(begin.as_bytes()) {
-                    return None;
-                }
-                let finish = format!("\\end{{{name}}}");
-                text[start + begin.len()..]
-                    .find(&finish)
-                    .map(|offset| start + begin.len() + offset + finish.len())
-                    .or(Some(bytes.len()))
-            })
+            literal_environment_end(text, start)
         };
         if let Some(end) = end {
             for byte in &mut output[start..end] {
@@ -429,6 +422,28 @@ fn mask_tex_regions(text: &str, mask_comments: bool) -> String {
         }
     }
     String::from_utf8(output).expect("masked UTF-8")
+}
+
+fn literal_environment_end(text: &str, start: usize) -> Option<usize> {
+    let mut rest = text[start..].strip_prefix("\\begin")?;
+    loop {
+        rest = rest.trim_start_matches(|character: char| character.is_ascii_whitespace());
+        if !rest.starts_with('%') {
+            break;
+        }
+        rest = rest.split_once('\n')?.1;
+    }
+    let (name, body) = rest.strip_prefix('{')?.split_once('}')?;
+    if !matches!(
+        name,
+        "verbatim" | "verbatim*" | "Verbatim" | "Verbatim*" | "lstlisting" | "minted" | "comment"
+    ) {
+        return None;
+    }
+    let finish = format!("\\end{{{name}}}");
+    Some(body.find(&finish).map_or(text.len(), |offset| {
+        text.len() - body.len() + offset + finish.len()
+    }))
 }
 
 fn next_literal_command<'a>(
@@ -637,6 +652,30 @@ mod tests {
     }
 
     #[test]
+    fn nested_dependency_paths_prefer_the_main_document_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("book/chapters")).unwrap();
+        for (file, content) in [
+            ("book/main.tex", r"\input{chapters/intro}"),
+            ("book/chapters/intro.tex", r"\input{shared}"),
+            ("book/shared.tex", r"\usepackage{selectedpackage}"),
+            ("book/chapters/shared.tex", r"\usepackage{siblingpackage}"),
+            ("shared.tex", r"\usepackage{rootpackage}"),
+        ] {
+            fs::write(temp.path().join(file), content).unwrap();
+        }
+
+        let scan = discover_literal_dependencies(temp.path(), Path::new("book/main.tex")).unwrap();
+        assert_eq!(
+            scan.dependencies,
+            [LiteralDependency {
+                file: "selectedpackage.sty".into(),
+                source: PathBuf::from("book").join("shared.tex"),
+            }]
+        );
+    }
+
+    #[test]
     fn literal_examples_do_not_become_package_proposals() {
         let temp = tempfile::tempdir().unwrap();
         fs::write(
@@ -647,6 +686,13 @@ mod tests {
 % \begin{verbatim}
 \begin{verbatim}
 \usepackage{fakeblock}
+\end{verbatim}
+\begin {verbatim}
+\usepackage{fakeblockwithspace}
+\end{verbatim}
+\begin% comment before the environment argument
+ {verbatim}
+\usepackage{fakeblockwithcomment}
 \end{verbatim}
 \usepackage{realpackage}
 ",
