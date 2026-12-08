@@ -61,7 +61,7 @@ fn allowed_html_asset(path: &Path) -> bool {
     )
 }
 
-fn checked_relative(root: &Path, path: &Path) -> AppResult<String> {
+pub(crate) fn checked_relative(root: &Path, path: &Path) -> AppResult<String> {
     let canonical = path.canonicalize()?;
     let relative = canonical
         .strip_prefix(root)

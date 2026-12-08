@@ -3,6 +3,7 @@ mod config;
 mod error;
 mod export;
 mod figure_image;
+mod html_preview_assets;
 mod main_document;
 mod pdf_restore;
 mod workspace;
@@ -2141,25 +2142,16 @@ async fn get_artifact(
     } else {
         Vec::new()
     };
-    let mut assets = serde_json::Map::new();
-    if request.target == "html" {
-        let parent = path.parent().unwrap();
-        let mut asset_budget = 16 * 1024 * 1024usize;
-        for entry in fs::read_dir(parent)?.flatten().take(200) {
-            let asset_path = entry.path();
-            if asset_path == path || !asset_path.is_file() || asset_path.is_symlink() {
-                continue;
-            }
-            let size = fs::metadata(&asset_path)?.len() as usize;
-            if size > 4 * 1024 * 1024 || size > asset_budget {
-                continue;
-            }
-            let data = workspace::read_bounded(&asset_path, size)?;
-            asset_budget -= data.len();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            assets.insert(name, json!({"mimeType":mime_for(&asset_path),"dataBase64":base64::engine::general_purpose::STANDARD.encode(data)}));
-        }
-    }
+    let assets = if request.target == "html" {
+        let html = path.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            html_preview_assets::read_html_preview_assets(&html)
+        })
+        .await
+        .map_err(|error| AppError::new("INTERNAL", error.to_string()))??
+    } else {
+        serde_json::Map::new()
+    };
     let stale = artifact.restored_from_disk || artifact.revision < ws.revision();
     Ok(Some(
         json!({"artifactId":artifact.id,"target":request.target,"mimeType":mime_for(&path),"dataBase64":if inline { base64::engine::general_purpose::STANDARD.encode(&bytes) } else { String::new() },"byteLength":byte_length,"assets":assets,"stale":stale,"buildId":host_build_id,"workspaceRevision":artifact.revision}),
@@ -2650,14 +2642,17 @@ fn mime_for(path: &Path) -> &'static str {
         .as_str()
     {
         "pdf" => "application/pdf",
-        "html" => "text/html",
+        "html" | "htm" => "text/html",
         "css" => "text/css",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "svg" => "image/svg+xml",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "avif" => "image/avif",
         "bmp" => "image/bmp",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
         _ => "application/octet-stream",
     }
 }

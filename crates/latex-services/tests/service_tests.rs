@@ -746,6 +746,50 @@ fn custom_html_snapshot_keeps_local_assets_immutable() {
 
 #[cfg(windows)]
 #[test]
+fn custom_html_snapshot_resolves_parent_relative_assets_inside_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path().join("site");
+    fs::create_dir_all(site.join("chapters")).unwrap();
+    fs::create_dir(site.join("figures")).unwrap();
+    fs::write(dir.path().join("main.tex"), "hello").unwrap();
+    fs::write(
+        site.join("result.html"),
+        r#"<html><body><a href="chapters/part.html">Part</a></body></html>"#,
+    )
+    .unwrap();
+    fs::write(
+        site.join("chapters/part.html"),
+        r#"<html><body><img src="../figures/plot.png"><img src="../../outside.png"></body></html>"#,
+    )
+    .unwrap();
+    fs::write(site.join("figures/plot.png"), b"image").unwrap();
+    fs::write(dir.path().join("outside.png"), b"outside output").unwrap();
+    let mut request = custom_request(
+        dir.path(),
+        "powershell.exe".into(),
+        vec!["-NoProfile".into(), "-Command".into(), "exit 0".into()],
+    );
+    request.target = BuildTarget::Html;
+    if let BuildProfile::Custom { output_path, .. } = &mut request.profile {
+        *output_path = "site/result.html".into();
+    }
+    request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
+    let result = BuildCoordinator::new()
+        .build(request, &fake_distribution())
+        .unwrap();
+    assert_eq!(result.state, BuildState::Succeeded, "{}", result.log);
+    let artifact = result.artifact.unwrap();
+    let snapshot = artifact.path.parent().unwrap();
+    assert!(snapshot.join("chapters/part.html").is_file());
+    assert_eq!(
+        fs::read(snapshot.join("figures/plot.png")).unwrap(),
+        b"image"
+    );
+    assert!(!snapshot.join("outside.png").exists());
+}
+
+#[cfg(windows)]
+#[test]
 fn successful_html_process_cannot_promote_missing_image() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();

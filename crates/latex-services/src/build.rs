@@ -1404,15 +1404,10 @@ fn snapshot_html_assets(html: &Path, destination: &Path) -> Result<(), ServiceEr
                 ServiceError::new("BUILD_FAILED", format!("HTML must be UTF-8: {e}"))
             })?;
             for (reference, required) in local_asset_references(&text) {
-                let path = Path::new(&reference);
-                if path.is_absolute()
-                    || path
-                        .components()
-                        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
-                {
+                let Some(candidate) = html_snapshot_path(&source_root, &canonical, &reference)
+                else {
                     continue;
-                }
-                let candidate = canonical.parent().unwrap().join(path);
+                };
                 if candidate.extension().and_then(|e| e.to_str()) == Some("js") {
                     continue;
                 }
@@ -1429,6 +1424,22 @@ fn snapshot_html_assets(html: &Path, destination: &Path) -> Result<(), ServiceEr
     }
     Ok(())
 }
+
+fn html_snapshot_path(root: &Path, document: &Path, reference: &str) -> Option<PathBuf> {
+    let mut candidate = document.parent()?.to_owned();
+    for component in Path::new(reference).components() {
+        match component {
+            Component::Normal(name) => candidate.push(name),
+            Component::CurDir => {}
+            Component::ParentDir if candidate != root => {
+                candidate.pop();
+            }
+            _ => return None,
+        }
+    }
+    Some(candidate)
+}
+
 fn local_asset_references(text: &str) -> Vec<(String, bool)> {
     let mut found = Vec::new();
     for (marker, required) in [
