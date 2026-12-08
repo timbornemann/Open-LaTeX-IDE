@@ -246,9 +246,10 @@ describe("editor undo and redo across open source tabs", () => {
     fireEvent.click((await tabs()).getByRole("button", { name: "Close main.tex" }));
     const confirmation = within(await screen.findByRole("dialog", { name: /unsaved changes/i }));
     fireEvent.click(confirmation.getByRole("button", { name: "Save and close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: /unsaved changes/i })).not.toBeInTheDocument());
+    const mainFile = await screen.findByRole("treeitem", { name: "main.tex" });
+    expect(screen.queryByRole("dialog", { name: /unsaved changes/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Source editor for main.tex" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("treeitem", { name: "main.tex" }));
+    fireEvent.click(mainFile);
     const reopened = await groupEditor(container, main.path);
     await assertText(reopened, "Shared edit");
     command(reopened, undo, false);
