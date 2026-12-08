@@ -1,15 +1,14 @@
 {
   "schemaVersion": 1,
+  "texlab": {
+    "name": "TexLab",
+    "version": "5.26.0",
+    "license": "GPL-3.0-or-later",
+    "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
+    "sourceArchive": "texlab-v5.26.0.tar.gz",
+    "patch": "patches/texlab-5.26.0-label-macros.patch"
+  },
   "windowsX64": [
-    {
-      "name": "TexLab",
-      "version": "5.26.0",
-      "url": "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-x86_64-windows.zip",
-      "archive": "texlab-x86_64-windows-v5.26.0.zip",
-      "sha256": "CB028D44C3D2B85D36A2ED52D41A0FF43A341B1F04C500C56C4524C4EB72B316",
-      "license": "GPL-3.0-or-later",
-      "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0"
-    },
     {
       "name": "LTeX+ LS",
       "version": "18.7.0",
@@ -21,15 +20,6 @@
     }
   ],
   "linuxX64": [
-    {
-      "name": "TexLab",
-      "version": "5.26.0",
-      "url": "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-x86_64-linux.tar.gz",
-      "archive": "texlab-x86_64-linux-v5.26.0.tar.gz",
-      "sha256": "8697BD5E479D4584B14B7EED5C320C80EC4E1D91EBEFBB6801E6BF38E9971300",
-      "license": "GPL-3.0-or-later",
-      "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0"
-    },
     {
       "name": "LTeX+ LS",
       "version": "18.7.0",

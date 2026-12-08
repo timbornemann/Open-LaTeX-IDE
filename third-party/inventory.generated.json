@@ -3,7 +3,8 @@
     "pnpm-lock.yaml",
     "src-tauri/Cargo.lock",
     "crates/latex-services/Cargo.lock",
-    "third-party/sidecars.json"
+    "third-party/sidecars.json",
+    "third-party/source-bundle.json"
   ],
   "javascript": [
     {
@@ -5459,7 +5460,10 @@
       "platform": "windowsX64",
       "license": "GPL-3.0-or-later",
       "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
-      "archiveSha256": "CB028D44C3D2B85D36A2ED52D41A0FF43A341B1F04C500C56C4524C4EB72B316"
+      "sourceArchive": "texlab-v5.26.0.tar.gz",
+      "archiveSha256": "47AF7E71247FE186DDBAA62373CE5FBEBC802AB8DF9924958AC62788A644F84E",
+      "patch": "third-party/patches/texlab-5.26.0-label-macros.patch",
+      "patchSha256": "0BA6B5B75293DC63F440FE5FEC2BEFDF16C57DDFF1F19F5A2CB8CAC5B8CC5EA6"
     },
     {
       "name": "LTeX+ LS",
@@ -5475,7 +5479,10 @@
       "platform": "linuxX64",
       "license": "GPL-3.0-or-later",
       "source": "https://github.com/latex-lsp/texlab/tree/v5.26.0",
-      "archiveSha256": "8697BD5E479D4584B14B7EED5C320C80EC4E1D91EBEFBB6801E6BF38E9971300"
+      "sourceArchive": "texlab-v5.26.0.tar.gz",
+      "archiveSha256": "47AF7E71247FE186DDBAA62373CE5FBEBC802AB8DF9924958AC62788A644F84E",
+      "patch": "third-party/patches/texlab-5.26.0-label-macros.patch",
+      "patchSha256": "0BA6B5B75293DC63F440FE5FEC2BEFDF16C57DDFF1F19F5A2CB8CAC5B8CC5EA6"
     },
     {
       "name": "LTeX+ LS",

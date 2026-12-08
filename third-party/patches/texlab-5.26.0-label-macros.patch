@@ -1,0 +1,57 @@
+diff --git a/crates/parser/src/latex.rs b/crates/parser/src/latex.rs
+--- a/crates/parser/src/latex.rs
++++ b/crates/parser/src/latex.rs
+@@ -879,6 +879,17 @@
+
+             if let Some(Token::CommandName(_)) = self.peek() {
+                 self.content(ParserContext::default());
++                // A dynamic label can contain more macros and literal suffixes.
++                while let Some(kind) = self.peek() {
++                    match kind {
++                        Token::CommandName(CommandName::Generic) => self.generic_command(),
++                        Token::Word | Token::Pipe => {
++                            self.eat();
++                            self.trivia();
++                        }
++                        _ => break,
++                    }
++                }
+             }
+
+             self.expect(Token::RCurly);
+diff --git a/crates/diagnostics/src/tests.rs b/crates/diagnostics/src/tests.rs
+--- a/crates/diagnostics/src/tests.rs
++++ b/crates/diagnostics/src/tests.rs
+@@ -186,6 +186,32 @@
+ }
+
+ #[test]
++fn test_tex_label_macros() {
++    use crate::types::{Diagnostic, TexError};
++
++    for (text, missing_brace) in [
++        (r"\label{n:\teilA}", false),
++        (r"\label{n:\teilA\teilB}", false),
++        (r"\label{offen:\seq_count:N \g__thesis_notizen_seq}", false),
++        (r"\label{n:offen", true),
++        ("\\label{n:\\teilA\\teilB\n\\section{Next}", true),
++    ] {
++        let fixture = test_utils::fixture::Fixture::parse(&format!("%! main.tex\n{text}"));
++        let document = fixture.workspace.iter().next().unwrap();
++        let mut results = multimap::MultiMap::new();
++        crate::grammar::tex::update(document, fixture.workspace.config(), &mut results).unwrap();
++        let diagnostics = results.get_vec(&document.uri).unwrap().as_slice();
++        assert!(
++            matches!(
++                (missing_brace, diagnostics),
++                (false, []) | (true, [Diagnostic::Tex(_, TexError::ExpectingRCurly)])
++            ),
++            "{text}: {diagnostics:?}"
++        );
++    }
++}
++
++#[test]
+ fn test_tex_environment_mismatched() {
+     check(
+         r#"

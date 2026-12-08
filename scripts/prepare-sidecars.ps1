@@ -27,6 +27,10 @@ function Assert-ArchiveEntries([string]$ArchivePath, [string]$Destination) {
     }
   } finally { $zip.Dispose() }
 }
+$texlab = Join-Path $prepared 'TexLab/texlab.exe'
+Assert-ContainedPath $texlab $cache
+python (Join-Path $PSScriptRoot 'prepare_texlab.py') windows $texlab
+if ($LASTEXITCODE -ne 0) { throw 'TexLab preparation failed.' }
 foreach ($item in $manifest.windowsX64) {
   $archive = Join-Path $cache $item.archive
   if (-not (Test-Path -LiteralPath $archive)) {
@@ -74,7 +78,6 @@ foreach ($item in $manifest.windowsX64) {
     Move-Item -LiteralPath $stage -Destination $destination
   }
   Assert-ArchiveContents $archive $destination
-  if ($item.name -eq 'TexLab' -and -not (Test-Path -LiteralPath (Join-Path $destination 'texlab.exe') -PathType Leaf)) { throw 'TexLab entrypoint missing' }
   if ($item.name -eq 'LTeX+ LS') {
     $base = Join-Path $destination "ltex-ls-plus-$($item.version)"
     foreach ($file in @('bin/ltex-ls-plus.bat', 'LICENSE.md', 'ACKNOWLEDGMENTS.md')) {

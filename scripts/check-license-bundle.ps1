@@ -9,6 +9,12 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "Could not resolve Cargo dependencies for $Target" }
   $reachable = @{}; foreach ($node in $metadata.resolve.nodes) { $reachable[$node.id] = $true }
   $errors = New-Object 'System.Collections.Generic.List[string]'
+  $platform = if ($Target -eq 'x86_64-unknown-linux-gnu') { 'linuxX64' } else { 'windowsX64' }
+  $texlab = $inventory.sidecars | Where-Object { $_.platform -eq $platform -and $_.name -eq 'TexLab' }
+  if (-not $texlab.patch -or -not (Test-Path -LiteralPath $texlab.patch -PathType Leaf) -or
+      (Get-FileHash -LiteralPath $texlab.patch -Algorithm SHA256).Hash -ne $texlab.patchSha256) {
+    $errors.Add("Missing or changed TexLab source patch for $Target")
+  }
   foreach ($item in $inventory.javascript) {
     if (-not $item.license -or -not $item.notices.Count) { $errors.Add("Missing JavaScript license/notice: $($item.name)@$($item.version)"); continue }
     foreach ($notice in $item.notices) { if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { $errors.Add("Missing notice file: $notice") } }

@@ -2,15 +2,10 @@ import { useMemo, useRef, useState } from "react";
 import { CircleAlert, Copy, Info, TriangleAlert } from "lucide-react";
 import type { Diagnostic } from "./bridge";
 import { writeClipboardText } from "./clipboard";
+import { diagnosticSourceLabels as sourceLabels } from "./diagnostics";
 import { diagnosticSeverityLabel, t, type Language } from "./i18n";
 import { Button, IconButton, Notice, Select, TextField } from "./ui";
 
-const sourceLabels: Record<Diagnostic["source"], string> = {
-  latexmk: "latexmk",
-  make4ht: "make4ht",
-  texlab: "TexLab",
-  ltex: "LTeX+",
-};
 const severities = ["error", "warning", "information"] as const;
 const severityIcons = {
   error: CircleAlert,

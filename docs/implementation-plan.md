@@ -58,6 +58,10 @@ Current completion merges version-guarded TexLab suggestions with built-ins and 
 
 Verify insertion of required braces, keyboard navigation between arguments, and contextual hints for typed and completed commands. Verify file suggestions inside path arguments with a nested main document, a partial directory name, and a stopped language service. Keep existing arguments, bibliography and label completion, and the active undo history intact.
 
+Run the real TexLab sidecar against labels with one macro, adjacent macros, and an expl3 sequence expression. These complete labels should produce no brace diagnostics. An unclosed label must still produce a missing-brace diagnostic.
+
+Run the local LTeX+ sidecar in German on expl3 declarations and a key definition alongside a misspelling in prose and a caption. Verify that only the prose and caption receive spelling results. Repeat after an unsaved edit and verify that the correction still targets the matching source text.
+
 **Exit gate:** Included files and large bibliographies produce useful completion without blocking typing. Grammar starts lazily, remains offline, and survives server restart. Formatting is manual by default; format-on-save requires an explicit setting. The editor/build continue when either language server is unavailable.
 
 ## Stage 5 — research and guided project changes

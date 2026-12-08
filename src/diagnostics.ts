@@ -1,7 +1,13 @@
 import type { Diagnostic } from './bridge';
 
 type Result = { diagnostics: Diagnostic[]; rejected: number };
-const sourceNames = new Set(['texlab', 'ltex', 'latexmk', 'make4ht']);
+export const diagnosticSourceLabels: Record<Diagnostic['source'], string> = {
+  latexmk: 'latexmk',
+  make4ht: 'make4ht',
+  texlab: 'TexLab',
+  ltex: 'LTeX+',
+};
+const sourceNames = new Set(Object.keys(diagnosticSourceLabels));
 const validPath = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && !value.startsWith('/') && !value.includes('\\') && !value.split('/').includes('..') && !value.includes(':');
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

@@ -1,6 +1,7 @@
 //! Local TeX and research services. The host validates window ownership and persists trust.
 pub mod build;
 pub mod dependency_scan;
+mod grammar_latex;
 pub mod lsp;
 pub mod project_completion;
 pub mod project_outline;

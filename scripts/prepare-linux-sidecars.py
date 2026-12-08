@@ -7,6 +7,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
+from prepare_texlab import prepare_texlab
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,7 +112,7 @@ def main():
         stage = Path(temporary)
         prepared = stage / "prepared"
         prepared.mkdir()
-        extract_archive(archive_for(sidecars["TexLab"]), prepared)
+        prepare_texlab("linux", prepared / "texlab")
         extract_archive(archive_for(ltex), stage)
         runtime = stage / curated["root"]
         curate_ltex(runtime, curated)
@@ -121,9 +122,16 @@ def main():
             if not executable.is_file() or not os.access(executable, os.X_OK):
                 raise ValueError(f"Non-executable sidecar entry point: {executable}")
         destination = CACHE / "prepared"
+        if destination.is_symlink():
+            raise ValueError(f"Unexpected link in prepared sidecars: {destination}")
         if destination.exists():
-            if file_records(destination) != file_records(prepared):
+            texlab = Path("texlab")
+            installed, expected = file_records(destination), file_records(prepared)
+            old_texlab, new_texlab = installed.pop(texlab, None), expected.pop(texlab)
+            if installed != expected:
                 raise ValueError(f"Prepared sidecars changed. Remove {destination} and rerun.")
+            if old_texlab != new_texlab:
+                (prepared / texlab).replace(destination / texlab)
         else:
             prepared.rename(destination)
     print(f"Verified Linux x64 TexLab and curated LTeX+ at {destination}")

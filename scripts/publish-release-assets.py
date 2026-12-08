@@ -124,8 +124,13 @@ def attach(staging, release_path, release, version):
         platforms[platform] = {"asset": name, "signature": signature}
 
     source = staging / "source"
-    if not (source / "source-bundle-record.json").is_file():
+    source_record = source / "source-bundle-record.json"
+    if not source_record.is_file():
         raise ValueError("Corresponding source bundle record is missing.")
+    texlab_patch = json.loads(source_record.read_text(encoding="utf-8"))["texlabPatch"]
+    patch_path = source / texlab_patch["file"]
+    if patch_path.parent != source or sha256(patch_path) != f"sha256:{texlab_patch['sha256'].lower()}":
+        raise ValueError("The corresponding TexLab patch is missing or changed.")
     if not (source / "linux-system" / "linux-bundle-notices.json").is_file():
         raise ValueError("The AppImage system-library notice record is missing.")
     source_archive = staging / source_name

@@ -1,4 +1,5 @@
 use latex_services::*;
+#[cfg(any(windows, target_os = "linux"))]
 use serde_json::json;
 use std::io::{Read, Write};
 use std::{
@@ -864,6 +865,76 @@ fn pinned_texlab_responds_to_initialize() {
     assert!(response.is_some(), "TexLab did not initialize");
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn pinned_texlab_accepts_macro_labels_and_reports_an_unclosed_label() {
+    let prepared = if cfg!(windows) {
+        "../../sidecars-cache/prepared/TexLab/texlab.exe"
+    } else {
+        "../../sidecars-cache/linux-x64/prepared/texlab"
+    };
+    let executable = match std::env::var_os("OPEN_LATEX_TEST_TEXLAB") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            assert!(path.is_file(), "TexLab test binary missing: {path:?}");
+            path
+        }
+        None if Path::new(prepared).is_file() => PathBuf::from(prepared),
+        None => {
+            eprintln!("SKIPPED TexLab macro labels; prepare the pinned sidecar first");
+            return;
+        }
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let document = Path::new("main.tex");
+    let source = r"\newcommand{\teilA}{a}
+\newcommand{\teilB}{b}
+\label{einzeln:\teilA}
+\label{mehrfach:\teilA\teilB}
+\ExplSyntaxOn
+\label{offen:\seq_count:N \g__thesis_notizen_seq}
+\ExplSyntaxOff
+\label{n:offen";
+    let unclosed_line = source.lines().count() - 1;
+    fs::write(dir.path().join(document), source).unwrap();
+    let mut session = LspSession::new(LanguageServer::Texlab, executable, dir.path()).unwrap();
+    session.start().unwrap();
+    session.did_open(document, "latex", source, 1).unwrap();
+    let document_uri = session.document_uri(document).unwrap().to_owned();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        for event in session.poll().unwrap() {
+            if let LspEvent::Diagnostics { uri, diagnostics } = event {
+                if uri != document_uri {
+                    continue;
+                }
+                let syntax_errors: Vec<_> = diagnostics
+                    .iter()
+                    .filter(|item| matches!(item["code"].as_u64(), Some(1 | 2)))
+                    .collect();
+                if syntax_errors.is_empty() {
+                    continue;
+                }
+                assert_eq!(
+                    syntax_errors.len(),
+                    1,
+                    "TexLab should report only the genuinely unclosed label: {syntax_errors:?}"
+                );
+                let missing_brace = syntax_errors[0];
+                assert_eq!(missing_brace["source"], "texlab");
+                assert_eq!(missing_brace["code"], 2);
+                assert_eq!(missing_brace["severity"], 1);
+                assert_eq!(missing_brace["range"]["start"]["line"], unclosed_line);
+                return;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("TexLab did not diagnose the genuinely unclosed label");
+}
+
 #[cfg(windows)]
 #[test]
 fn pinned_texlab_returns_hierarchy_for_the_synchronized_unsaved_revision() {
@@ -1173,6 +1244,156 @@ fn lsp_stalled_reader_never_blocks_send_and_is_terminated() {
     assert!(
         !lsp.is_alive(),
         "Stalled language server was not terminated"
+    );
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn pinned_ltex_spells_prose_without_flagging_latex3_code() {
+    let prepared = if cfg!(windows) {
+        "../../sidecars-cache/curated/LTeX--LS/ltex-ls-plus-18.7.0/bin/ltex-ls-plus.bat"
+    } else {
+        "../../sidecars-cache/linux-x64/prepared/ltex/bin/ltex-ls-plus"
+    };
+    let executable = match std::env::var_os("OPEN_LATEX_TEST_LTEX_BIN") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            assert!(path.is_file(), "LTeX+ test binary missing: {path:?}");
+            path
+        }
+        None if Path::new(prepared).is_file() => PathBuf::from(prepared),
+        None => {
+            eprintln!("SKIPPED LTeX+ LaTeX3 spelling; prepare the pinned sidecar first");
+            return;
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let document = Path::new("main.tex");
+    let source = r"\documentclass{article}
+\begin{document}
+\ExplSyntaxOn
+\tl_new:N \l__thesis_bild_position_tl
+\dim_new:N \l__thesis_bild_breite_dim
+\keys_define:nn {thesis/bild} {
+    position .choices:nn = {gleitend,hier,links,rechts}
+        { \tl_set_eq:NN \l__thesis_bild_position_tl \l_keys_choice_tl },
+    breite .tl_set:N = \l__thesis_bild_breite_tl,
+    datei  .tl_set:N = \l__thesis_bild_datei_tl,
+    alt    .tl_set:N = \l__thesis_bild_alt_tl,
+    grafik .tl_set:N = \l__thesis_bild_optionen_tl,
+    symbol .initial:n = {🦀}, } \ExplSyntaxOff Das ist ein Beispil.
+\begin{figure}
+\caption{Das ist eine Beschriftunng.}
+\end{figure}
+\end{document}"
+        .replace('\n', "\r\n");
+    fs::write(dir.path().join(document), &source).unwrap();
+    let mut session = LspSession::new(LanguageServer::LtexPlus, &executable, dir.path()).unwrap();
+    session.set_language("de-DE").unwrap();
+    session.start().unwrap();
+    session.did_open(document, "latex", &source, 1).unwrap();
+    let uri = session.document_uri(document).unwrap().to_owned();
+
+    let check_spelling = |session: &mut LspSession, source: &str, word: &str| {
+        let word_range = |word: &str| {
+            let (line, text) = source
+                .lines()
+                .enumerate()
+                .find(|(_, text)| text.contains(word))
+                .unwrap();
+            let column = text.split_once(word).unwrap().0.encode_utf16().count();
+            json!({"start":{"line":line,"character":column},"end":{"line":line,"character":column + word.encode_utf16().count()}})
+        };
+        let prose = word_range(word);
+        let caption = word_range("Beschriftunng");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
+            for event in session
+                .poll()
+                .unwrap_or_else(|error| panic!("{error}; {}", session.stderr_tail()))
+            {
+                if let LspEvent::Diagnostics {
+                    uri: from,
+                    diagnostics,
+                } = event
+                {
+                    if from != uri {
+                        continue;
+                    }
+                    let spelling: Vec<_> = diagnostics
+                        .iter()
+                        .filter(|item| item["code"] == "GERMAN_SPELLER_RULE")
+                        .collect();
+                    if let Some(typo) = spelling.iter().find(|item| item["range"] == prose) {
+                        assert_eq!(
+                            spelling.len(),
+                            2,
+                            "Unexpected spelling diagnostics: {spelling:?}"
+                        );
+                        assert!(
+                            spelling.iter().any(|item| item["range"] == caption),
+                            "Caption was not checked: {spelling:?}"
+                        );
+                        return (*typo).clone();
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!(
+            "LTeX+ did not identify {word} at {prose}: {}",
+            session.stderr_tail()
+        );
+    };
+    check_spelling(&mut session, &source, "Beispil");
+    let changed = source.replace("ein Beispil", "ein Dokumment");
+    session.did_change(document, &changed, 2).unwrap();
+    let mut diagnostic = check_spelling(&mut session, &changed, "Dokumment");
+    let range = diagnostic["range"].clone();
+    diagnostic["source"] = json!("LTeX");
+    let request_id = session
+        .request(
+            "textDocument/codeAction",
+            json!({"textDocument":{"uri":uri},"range":range,"context":{"diagnostics":[diagnostic]}}),
+        )
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        for event in session.poll().unwrap() {
+            if let LspEvent::Response {
+                id, result, error, ..
+            } = event
+            {
+                if id != request_id {
+                    continue;
+                }
+                assert!(error.is_none(), "LTeX+ codeAction failed: {error:?}");
+                let result = result.unwrap();
+                assert!(
+                    result
+                        .as_array()
+                        .is_some_and(|actions| actions.iter().any(|action| {
+                            action.pointer("/edit/documentChanges/0/textDocument/version")
+                                == Some(&json!(2))
+                                && action.pointer("/edit/documentChanges/0/edits/0/range")
+                                    == Some(&range)
+                                && action.pointer("/edit/documentChanges/0/edits/0/newText")
+                                    == Some(&json!("Dokument"))
+                        })),
+                    "Expected a spelling fix at {range}: {result}"
+                );
+                assert_eq!(
+                    fs::read_to_string(dir.path().join(document)).unwrap(),
+                    source
+                );
+                return;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!(
+        "LTeX+ did not return a spelling fix: {}",
+        session.stderr_tail()
     );
 }
 

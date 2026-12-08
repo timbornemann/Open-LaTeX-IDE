@@ -66,6 +66,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: python3 scripts/prepare-linux-sidecars.py
       - run: cargo test --locked --manifest-path crates/latex-services/Cargo.toml
+        env:
+          OPEN_LATEX_TEST_TEXLAB: ${{ github.workspace }}/sidecars-cache/linux-x64/prepared/texlab
+          OPEN_LATEX_TEST_LTEX_BIN: ${{ github.workspace }}/sidecars-cache/linux-x64/prepared/ltex/bin/ltex-ls-plus
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
       - name: Verify Linux dependency notices
         shell: pwsh

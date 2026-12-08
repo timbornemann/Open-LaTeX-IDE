@@ -58,12 +58,28 @@ try {
   $rust = @($rust | Group-Object -Property { "$($_['name'])@$($_['version'])" } | ForEach-Object { $_.Group[0] })
   $javascript = @($javascript | Group-Object -Property { "$($_['name'])@$($_['version'])" } | ForEach-Object { $_.Group[0] })
   $manifest = Get-Content -LiteralPath 'third-party/sidecars.json' -Raw | ConvertFrom-Json
+  $sourceBundle = Get-Content -LiteralPath 'third-party/source-bundle.json' -Raw | ConvertFrom-Json
+  $texlab = $manifest.texlab
+  $texlabSource = $sourceBundle.sources | Where-Object file -eq $texlab.sourceArchive
+  $texlabPatch = 'third-party/' + $texlab.patch
+  $texlabPatchHash = (Get-FileHash -LiteralPath $texlabPatch -Algorithm SHA256).Hash
   $sidecars = @(foreach ($platform in @('windowsX64', 'linuxX64')) {
+    [ordered]@{
+      name = $texlab.name
+      version = $texlab.version
+      platform = $platform
+      license = $texlab.license
+      source = $texlab.source
+      sourceArchive = $texlab.sourceArchive
+      archiveSha256 = $texlabSource.sha256
+      patch = $texlabPatch
+      patchSha256 = $texlabPatchHash
+    }
     foreach ($item in $manifest.$platform) {
       [ordered]@{ name = $item.name; version = $item.version; platform = $platform; license = $item.license; source = $item.source; archiveSha256 = $item.sha256 }
     }
   })
-  $record = [ordered]@{ generatedFrom = @('pnpm-lock.yaml', 'src-tauri/Cargo.lock', 'crates/latex-services/Cargo.lock', 'third-party/sidecars.json'); javascript = $javascript; rust = $rust; sidecars = $sidecars }
+  $record = [ordered]@{ generatedFrom = @('pnpm-lock.yaml', 'src-tauri/Cargo.lock', 'crates/latex-services/Cargo.lock', 'third-party/sidecars.json', 'third-party/source-bundle.json'); javascript = $javascript; rust = $rust; sidecars = $sidecars }
   $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
   Write-Output "Recorded $($javascript.Count) JS packages, $($rust.Count) Rust crates, $($sidecars.Count) sidecars in $Output"
 } finally { Pop-Location }

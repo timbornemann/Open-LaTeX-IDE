@@ -36,10 +36,11 @@ $isMiktex = Test-Path -LiteralPath (Join-Path $bin 'miktex.exe') -PathType Leaf
 if (-not $isMiktex) { $null = & $program 'dvipng' }
 $env:OPEN_LATEX_REQUIRE_INTEGRATION = '1'
 $env:OPEN_LATEX_TEST_TEX_BIN = $bin
+$env:OPEN_LATEX_TEST_TEXLAB = $texlab
 $env:OPEN_LATEX_TEST_LTEX_BIN = $ltex
 Push-Location $repo
 try {
-  foreach ($test in @('required_external_tool_matrix', 'required_lsp_session_workflow')) {
+  foreach ($test in @('required_external_tool_matrix', 'required_lsp_session_workflow', 'pinned_texlab_accepts_macro_labels_and_reports_an_unclosed_label', 'pinned_ltex_spells_prose_without_flagging_latex3_code')) {
     & cargo test --manifest-path crates/latex-services/Cargo.toml --locked --test service_tests $test -- --nocapture --test-threads=1
     if ($LASTEXITCODE -ne 0) { throw "Required service integration failed: $test" }
   }

@@ -1,6 +1,9 @@
 #[cfg(windows)]
 use crate::tools::WindowsToolJob;
-use crate::ServiceError;
+use crate::{
+    grammar_latex::{ltex_latex_text, MaskedSpan},
+    ServiceError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -419,11 +422,11 @@ pub enum LspEvent {
         params: Value,
     },
 }
-#[derive(Clone)]
 struct OpenDocument {
     uri: String,
     language_id: String,
     text: String,
+    masked_ranges: Vec<MaskedSpan>,
     version: i64,
 }
 
@@ -506,10 +509,13 @@ impl LspSession {
             return Err(ServiceError::new("LSP_LANGUAGE_INVALID", language_id));
         }
         let absolute = self.resolve(relative_path)?;
+        let (text, masked_ranges) =
+            language_service_text(self.supervisor.kind(), language_id, text);
         let document = OpenDocument {
             uri: path_uri(&absolute),
             language_id: language_id.into(),
-            text: text.into(),
+            text,
+            masked_ranges,
             version,
         };
         self.documents.insert(relative_path.to_owned(), document);
@@ -539,7 +545,8 @@ impl LspSession {
             ));
         }
         doc.version = version;
-        doc.text = text.into();
+        (doc.text, doc.masked_ranges) =
+            language_service_text(self.supervisor.kind(), &doc.language_id, text);
         if self.ready && !self.supervisor.is_alive() {
             self.ready = false;
         }
@@ -724,10 +731,18 @@ impl LspSession {
                     self.replay_pending.extend(paths);
                     events.push(LspEvent::Ready);
                 } else if let Some(method) = self.pending.remove(&id) {
+                    let mut result = message.get("result").cloned();
+                    if self.supervisor.kind() == LanguageServer::LtexPlus
+                        && method == "textDocument/codeAction"
+                    {
+                        if let Some(actions) = result.as_mut().and_then(Value::as_array_mut) {
+                            actions.retain(|action| !self.ltex_action_touches_code(action));
+                        }
+                    }
                     events.push(LspEvent::Response {
                         id,
                         method,
-                        result: message.get("result").cloned(),
+                        result,
                         error: message.get("error").cloned(),
                     });
                 }
@@ -833,6 +848,54 @@ impl LspSession {
     pub fn stderr_tail(&self) -> String {
         self.supervisor.stderr_tail()
     }
+    fn ltex_action_touches_code(&self, action: &Value) -> bool {
+        let unversioned = action
+            .pointer("/edit/changes")
+            .and_then(Value::as_object)
+            .is_some_and(|changes| {
+                changes
+                    .iter()
+                    .any(|(uri, edits)| self.ltex_edits_touch_code(uri, edits))
+            });
+        unversioned
+            || action
+                .pointer("/edit/documentChanges")
+                .and_then(Value::as_array)
+                .is_some_and(|changes| {
+                    changes.iter().any(|change| {
+                        change
+                            .pointer("/textDocument/uri")
+                            .and_then(Value::as_str)
+                            .is_some_and(|uri| self.ltex_edits_touch_code(uri, &change["edits"]))
+                    })
+                })
+    }
+
+    fn ltex_edits_touch_code(&self, uri: &str, edits: &Value) -> bool {
+        let Some(document) = self.documents.values().find(|doc| doc.uri == uri) else {
+            return false;
+        };
+        let Some(edits) = edits.as_array() else {
+            return false;
+        };
+        edits.iter().any(|edit| {
+            let Some(start) = lsp_coordinates(&edit["range"]["start"]) else {
+                return false;
+            };
+            let Some(end) = lsp_coordinates(&edit["range"]["end"]) else {
+                return false;
+            };
+            // A grammar correction may join words separated by masked LaTeX.
+            let index = document
+                .masked_ranges
+                .partition_point(|range| range.end <= start);
+            document
+                .masked_ranges
+                .get(index)
+                .is_some_and(|range| range.start < end)
+        })
+    }
+
     fn queue_document(&mut self, relative_path: &Path) {
         if !self.replay_pending.iter().any(|path| path == relative_path) {
             self.replay_pending.push_back(relative_path.to_owned());
@@ -860,7 +923,7 @@ impl LspSession {
             }
         }
         while let Some(path) = self.replay_pending.front().cloned() {
-            let Some(doc) = self.documents.get(&path).cloned() else {
+            let Some(doc) = self.documents.get(&path) else {
                 self.replay_pending.pop_front();
                 continue;
             };
@@ -918,6 +981,25 @@ impl LspSession {
         Ok(resolved)
     }
 }
+fn language_service_text(
+    server: LanguageServer,
+    language_id: &str,
+    text: &str,
+) -> (String, Vec<MaskedSpan>) {
+    if server == LanguageServer::LtexPlus && matches!(language_id, "latex" | "tex") {
+        let (text, ranges) = ltex_latex_text(text);
+        return (text.into_owned(), ranges);
+    }
+    (text.to_owned(), Vec::new())
+}
+
+fn lsp_coordinates(position: &Value) -> Option<(u32, u32)> {
+    Some((
+        position["line"].as_u64()?.try_into().ok()?,
+        position["character"].as_u64()?.try_into().ok()?,
+    ))
+}
+
 fn validate_document_size(text: &str) -> Result<(), ServiceError> {
     if text.len() > 8 * 1024 * 1024 {
         Err(ServiceError::new(
@@ -952,6 +1034,38 @@ fn path_uri(path: &Path) -> String {
         })
         .collect();
     format!("{prefix}{encoded}")
+}
+
+#[cfg(test)]
+mod grammar_code_action_tests {
+    use super::*;
+
+    #[test]
+    fn refuses_grammar_edits_across_masked_code_and_keeps_prose_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = Path::new("main.tex");
+        let text = r"Das \tl_new:N Beispil.";
+        std::fs::write(directory.path().join(path), text).unwrap();
+        let mut session =
+            LspSession::new(LanguageServer::LtexPlus, "unused", directory.path()).unwrap();
+        session.did_open(path, "latex", text, 1).unwrap();
+        let uri = session.document_uri(path).unwrap();
+        let edit = |start, end| json!({"range":{"start":{"line":0,"character":start},"end":{"line":0,"character":end}},"newText":"Beispiel"});
+        let prose = edit(14, 21);
+        let crossing = edit(0, 18);
+        let inside = edit(10, 10);
+        for unsafe_edit in [crossing, inside] {
+            assert!(
+                session.ltex_action_touches_code(&json!({"edit":{"changes":{uri:[unsafe_edit]}}}))
+            );
+        }
+        assert!(session.ltex_action_touches_code(&json!({
+            "edit":{"documentChanges":[{"textDocument":{"uri":uri,"version":1},"edits":[prose, edit(5, 6)]}]}
+        })));
+        assert!(!session.ltex_action_touches_code(&json!({
+            "edit":{"documentChanges":[{"textDocument":{"uri":uri,"version":1},"edits":[prose]}]}
+        })));
+    }
 }
 
 #[cfg(all(test, unix))]

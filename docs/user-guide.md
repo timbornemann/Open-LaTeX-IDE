@@ -52,6 +52,8 @@ Long source lines wrap to the width of each editor pane. Wrapped rows share the 
 
 Drag over text or hold Shift while moving the caret to select it. Other occurrences are outlined so you can distinguish them from the selection. Right-click in the text or press Shift+F10 for editing actions. At an underlined spelling or grammar diagnostic, the menu shows the available LTeX+ suggestions. Ctrl+. opens the menu at the caret. Choosing a correction edits the current buffer and can be undone with Ctrl+Z.
 
+The language checker skips recognized LaTeX3 command names, variables, and complete `\keys_define:nn` definitions. It still checks prose, including captions and text arguments outside those definitions.
+
 Use **Undo** and **Redo** from the editor context menu or press **Ctrl+Z** and **Ctrl+Y**. Each file keeps its history as long as it has an open tab, including after saving or switching tabs. If the file is open in two editor groups, both views share the same history. Closing its last tab, taking a different disk version, or reopening the project starts a fresh history.
 
 Use Ctrl+F to find text in the current file and Ctrl+H to show replacement controls. Enter and Shift+Enter move between matches, and Escape returns focus to the editor. Select text before opening Find to use it as the initial query. Use the search sidebar for searches across the project.

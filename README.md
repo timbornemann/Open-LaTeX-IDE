@@ -6,7 +6,7 @@ Open-LaTeX-IDE is a local-first desktop workspace for writing, building, and pre
 
 ## Development
 
-Prerequisites: Windows 10/11 x64, PowerShell 7 (`pwsh`), Node.js 22 or newer, pnpm 11, Rust stable, the [Tauri 2 Windows prerequisites](https://v2.tauri.app/start/prerequisites/), and an installed TeX distribution for build integration testing. TeX is not bundled. The checked-in manifests pin the TexLab and LTeX+ sidecars and the curated offline grammar runtime, but their downloaded binaries are ignored by Git. Prepare both the upstream sidecars and curated runtime before compiling the native app from a clean clone.
+Prerequisites: Windows 10/11 x64, PowerShell 7 (`pwsh`), Python 3, Git, Node.js 22 or newer, pnpm 11, Rust stable, the [Tauri 2 Windows prerequisites](https://v2.tauri.app/start/prerequisites/), and an installed TeX distribution for build integration testing. TeX is not bundled. The sidecar preparation builds TexLab from pinned source with the local parser patch and verifies the upstream LTeX+ binary. Prepare both sidecars and the curated runtime before compiling the native app from a clean clone.
 
 ```powershell
 pnpm install

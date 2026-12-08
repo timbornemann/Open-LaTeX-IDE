@@ -4,6 +4,7 @@ coverage/
 *.tsbuildinfo
 .vite/
 **/target/
+**/__pycache__/
 test-results/
 playwright-report/
 screenshots/
