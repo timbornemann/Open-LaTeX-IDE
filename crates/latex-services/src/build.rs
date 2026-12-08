@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    io::Read,
+    io::{Read, Seek, SeekFrom},
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -629,6 +629,9 @@ impl BuildCoordinator {
                         let snapshot = target_dir.join(filename);
                         fs::copy(&path, &snapshot).ok()?;
                         if request.target == BuildTarget::Pdf {
+                            if !valid_artifact(&snapshot, BuildTarget::Pdf) {
+                                return None;
+                            }
                             let sidecar = path.with_extension("synctex.gz");
                             if sidecar.is_file() {
                                 let _ = fs::copy(&sidecar, target_dir.join(sidecar.file_name()?));
@@ -1292,18 +1295,47 @@ fn make4ht_compatible_path(path: &Path) -> Result<PathBuf, ServiceError> {
     Ok(short)
 }
 
+/// Read the header and footer if the file has PDF markers and fits the preview limit.
+pub fn read_preview_pdf_boundaries(
+    file: &mut fs::File,
+    metadata: &fs::Metadata,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let length = metadata.len();
+    if !metadata.is_file() || !(10..=512 * 1024 * 1024).contains(&length) {
+        return None;
+    }
+
+    let mut header = vec![0; length.min(512) as usize];
+    file.seek(SeekFrom::Start(0)).ok()?;
+    file.read_exact(&mut header).ok()?;
+    if !header.starts_with(b"%PDF-") {
+        return None;
+    }
+
+    let mut footer = vec![0; length.min(4096) as usize];
+    file.seek(SeekFrom::End(-(footer.len() as i64))).ok()?;
+    file.read_exact(&mut footer).ok()?;
+    footer
+        .trim_ascii_end()
+        .ends_with(b"%%EOF")
+        .then_some((header, footer))
+}
+
 fn valid_artifact(path: &Path, target: BuildTarget) -> bool {
-    let Ok(data) = fs::read(path) else {
-        return false;
-    };
     match target {
-        BuildTarget::Pdf => data.starts_with(b"%PDF-") && data.len() > 8,
-        BuildTarget::Html => {
+        BuildTarget::Pdf => {
+            let Ok(mut file) = fs::File::open(path) else {
+                return false;
+            };
+            file.metadata()
+                .is_ok_and(|metadata| read_preview_pdf_boundaries(&mut file, &metadata).is_some())
+        }
+        BuildTarget::Html => fs::read(path).is_ok_and(|data| {
             data.windows(5).any(|w| w.eq_ignore_ascii_case(b"<html"))
                 || data
                     .windows(9)
                     .any(|w| w.eq_ignore_ascii_case(b"<!doctype"))
-        }
+        }),
     }
 }
 fn missing_selected_html_helper(log: &str, distribution: &Distribution) -> Option<&'static str> {

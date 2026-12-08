@@ -3,17 +3,16 @@ use crate::{
     error::{AppError, AppResult},
     workspace::{atomic_write, read_bounded, regular_entry, Workspace},
 };
-use latex_services::{Artifact, BuildTarget};
+use latex_services::{read_preview_pdf_boundaries, Artifact, BuildTarget};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::Read,
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_BUILD_DIRS: usize = 20_000;
 const MAX_LEGACY_CHECKS: usize = 128;
 const BOOKKEEPING_LIMIT: usize = 1024 * 1024;
@@ -60,22 +59,7 @@ fn disk_pdf(ws: &Workspace, path: &Path) -> Option<(Artifact, SystemTime)> {
     let mut file = fs::File::open(&path).ok()?;
     let metadata = file.metadata().ok()?;
     let len = metadata.len();
-    if !metadata.is_file() || !(10..=MAX_PDF_BYTES).contains(&len) {
-        return None;
-    }
-    let mut header = [0; 512];
-    let header = &mut header[..len.min(512) as usize];
-    file.read_exact(header).ok()?;
-    if !header.starts_with(b"%PDF-") {
-        return None;
-    }
-    let mut tail = [0; 4096];
-    let tail = &mut tail[..len.min(4096) as usize];
-    file.seek(SeekFrom::End(-(tail.len() as i64))).ok()?;
-    file.read_exact(tail).ok()?;
-    if !tail.trim_ascii_end().ends_with(b"%%EOF") {
-        return None;
-    }
+    let (header, footer) = read_preview_pdf_boundaries(&mut file, &metadata)?;
 
     let modified = metadata.modified().ok()?;
     let timestamp = modified
@@ -87,8 +71,8 @@ fn disk_pdf(ws: &Workspace, path: &Path) -> Option<(Artifact, SystemTime)> {
     hash.update(relative.replace(std::path::MAIN_SEPARATOR, "/").as_bytes());
     hash.update(&len.to_le_bytes());
     hash.update(&timestamp.to_le_bytes());
-    hash.update(header);
-    hash.update(tail);
+    hash.update(&header);
+    hash.update(&footer);
     Some((
         Artifact {
             id: format!("disk-pdf-{}", hash.finalize()),

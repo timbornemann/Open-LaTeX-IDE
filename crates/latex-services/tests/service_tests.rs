@@ -578,15 +578,37 @@ fn assistant_preserves_existing_template_text_and_skips_commented_markers() {
 }
 
 #[cfg(windows)]
+const WRITE_PDF_FIXTURE: &str = "[IO.File]::Copy('fixture.pdf','result.pdf',$true)";
+
+#[cfg(windows)]
+fn write_pdf_fixture(workspace: &Path) {
+    // A one-page PDF with byte offsets for the catalog, page tree and page.
+    let pdf = concat!(
+        "%PDF-1.4\n",
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>\nendobj\n",
+        "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n",
+        "0000000058 00000 n \n0000000115 00000 n \n",
+        "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n184\n%%EOF\n",
+    );
+    fs::write(workspace.join("fixture.pdf"), pdf).unwrap();
+}
+
+#[cfg(windows)]
 #[test]
 fn custom_build_snapshots_artifact_and_retains_last_good() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();
-    let script = "[IO.File]::WriteAllText('result.pdf','%PDF-1234567890')";
+    write_pdf_fixture(dir.path());
     let mut request = custom_request(
         dir.path(),
         PathBuf::from("powershell.exe"),
-        vec!["-NoProfile".into(), "-Command".into(), script.into()],
+        vec![
+            "-NoProfile".into(),
+            "-Command".into(),
+            WRITE_PDF_FIXTURE.into(),
+        ],
     );
     request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
     let coordinator = BuildCoordinator::new();
@@ -597,7 +619,26 @@ fn custom_build_snapshots_artifact_and_retains_last_good() {
     let retained = first.artifact.unwrap();
     fs::write(dir.path().join("result.pdf"), "bad").unwrap();
     assert!(fs::read(&retained.path).unwrap().starts_with(b"%PDF-"));
+
     request.revision = 2;
+    if let BuildProfile::Custom { args, .. } = &mut request.profile {
+        args[2] = "[IO.File]::WriteAllText('result.pdf','%PDF-1.4 incomplete')".into();
+    }
+    request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
+    let truncated = coordinator
+        .build(request.clone(), &fake_distribution())
+        .unwrap();
+    assert_eq!(truncated.state, BuildState::Failed);
+    assert!(truncated.artifact.is_none());
+    assert_eq!(
+        coordinator
+            .last_good(dir.path(), BuildTarget::Pdf)
+            .unwrap()
+            .id,
+        retained.id
+    );
+
+    request.revision = 3;
     request.profile = BuildProfile::Custom {
         executable: "powershell.exe".into(),
         args: vec!["-NoProfile".into(), "-Command".into(), "exit 1".into()],
@@ -622,11 +663,12 @@ fn custom_build_snapshots_artifact_and_retains_last_good() {
 fn build_streams_bounded_progress_before_process_completion() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();
-    let script = "[Console]::WriteLine('first line'); Start-Sleep -Milliseconds 1200; [Console]::WriteLine('last line'); [IO.File]::WriteAllText('result.pdf','%PDF-1234567890')";
+    write_pdf_fixture(dir.path());
+    let script = format!("[Console]::WriteLine('first line'); Start-Sleep -Milliseconds 1200; [Console]::WriteLine('last line'); {WRITE_PDF_FIXTURE}");
     let mut request = custom_request(
         dir.path(),
         "powershell.exe".into(),
-        vec!["-NoProfile".into(), "-Command".into(), script.into()],
+        vec!["-NoProfile".into(), "-Command".into(), script],
     );
     request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
     let start = std::time::Instant::now();
@@ -1546,12 +1588,12 @@ fn zotero_client_distinguishes_disabled_api_and_rejects_unvalidated_paths() {
 fn invalidated_build_never_promotes_stale_artifact() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();
-    let command =
-        "Start-Sleep -Milliseconds 700; [IO.File]::WriteAllText('result.pdf','%PDF-1234567890')";
+    write_pdf_fixture(dir.path());
+    let command = format!("Start-Sleep -Milliseconds 700; {WRITE_PDF_FIXTURE}");
     let mut request = custom_request(
         dir.path(),
         "powershell.exe".into(),
-        vec!["-NoProfile".into(), "-Command".into(), command.into()],
+        vec!["-NoProfile".into(), "-Command".into(), command],
     );
     request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
     let mut older = request.clone();
@@ -1581,13 +1623,14 @@ fn invalidated_build_never_promotes_stale_artifact() {
 fn retiring_a_workspace_rejects_late_tasks_and_keeps_the_preview() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();
+    write_pdf_fixture(dir.path());
     let mut request = custom_request(
         dir.path(),
         "powershell.exe".into(),
         vec![
             "-NoProfile".into(),
             "-Command".into(),
-            "[IO.File]::WriteAllText('result.pdf','%PDF-1234567890')".into(),
+            WRITE_PDF_FIXTURE.into(),
         ],
     );
     request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
@@ -1624,19 +1667,15 @@ fn retiring_a_workspace_rejects_late_tasks_and_keeps_the_preview() {
 fn queued_pdf_precedes_html_and_cancellation_stops_child() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("main.tex"), "hello").unwrap();
+    write_pdf_fixture(dir.path());
     let coordinator = std::sync::Arc::new(BuildCoordinator::new());
     let make = |name: &'static str, target: BuildTarget, delay: u64| {
-        let output = if target == BuildTarget::Pdf {
-            "result.pdf"
+        let write_output = if target == BuildTarget::Pdf {
+            WRITE_PDF_FIXTURE
         } else {
-            "result.html"
+            "[IO.File]::WriteAllText('result.html','<html>hello</html>')"
         };
-        let content = if target == BuildTarget::Pdf {
-            "%PDF-1234567890"
-        } else {
-            "<html>hello</html>"
-        };
-        let command = format!("Start-Sleep -Milliseconds {delay}; Add-Content -Path events.txt -Value '{name}'; [IO.File]::WriteAllText('{output}','{content}')");
+        let command = format!("Start-Sleep -Milliseconds {delay}; Add-Content -Path events.txt -Value '{name}'; {write_output}");
         let mut request = custom_request(
             dir.path(),
             "powershell.exe".into(),
@@ -1644,7 +1683,11 @@ fn queued_pdf_precedes_html_and_cancellation_stops_child() {
         );
         request.target = target;
         if let BuildProfile::Custom { output_path, .. } = &mut request.profile {
-            *output_path = output.into();
+            *output_path = if target == BuildTarget::Pdf {
+                "result.pdf".into()
+            } else {
+                "result.html".into()
+            };
         }
         request.trusted_fingerprint = trust_fingerprint(&request).unwrap();
         request
