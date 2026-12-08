@@ -42,6 +42,7 @@ import { mapEditorDiagnostics } from "./editorDiagnostics";
 import { wrapMathInsertion } from "./mathInsertion";
 import { codeMirrorShortcut, defaultKeybindings } from "./keybindings";
 import { revealSourceNavigation, sourceNavigationExtension, type SourceNavigation } from "./sourceNavigation";
+import { sourceLanguage } from "./sourceLanguage";
 
 const latexMode = StreamLanguage.define({
   startState: () => ({ math: false }),
@@ -234,8 +235,9 @@ export function Editor({
   const quickFix = useEditorQuickFixes({
     workspaceId, path, language, diagnostics, getVersion: getLspVersion, documentDirty, onReview, onError,
   });
-  const isBib = /\.bib$/i.test(path);
-  const isLatex = /\.(?:tex|ltx|sty|cls|tikz)$/i.test(path);
+  const documentLanguage = sourceLanguage(path);
+  const isBib = documentLanguage === "bibtex";
+  const isLatex = documentLanguage === "latex";
   function forwardAt(editor: EditorView, position: number) {
     const row = editor.state.doc.lineAt(position);
     forwardRef.current(row.number, position - row.from + 1);

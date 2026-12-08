@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     cancelPackageInstall: vi.fn(),
     lspOpenDocument: vi.fn(),
     lspChangeDocument: vi.fn(),
+    lspCloseDocument: vi.fn(),
     lspPoll: vi.fn(),
     projectCompletionSymbols: vi.fn(),
     formatDocument: vi.fn(),
@@ -115,7 +116,65 @@ beforeEach(() => {
   mocks.api.cancelPackageInstall.mockResolvedValue({ canceled: true });
   mocks.api.lspOpenDocument.mockResolvedValue({ opened: true });
   mocks.api.lspChangeDocument.mockResolvedValue({ changed: true });
+  mocks.api.lspCloseDocument.mockResolvedValue({ closed: true });
   mocks.api.lspPoll.mockResolvedValue({ ready: true, events: [] });
+});
+
+describe("language document lifecycle", () => {
+  it("keeps plain text out of the LaTeX services and sends uppercase bibliography files as BibTeX", async () => {
+    mocks.api.readDocument.mockImplementation(async (_workspaceId, path) => ({
+      path, content: "disk", revision: "r1", workspaceRevision: 1,
+    }));
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => {
+      await result.current.openDocument("README.md");
+      await result.current.openDocument("references.BIB");
+    });
+
+    expect(mocks.api.lspOpenDocument).toHaveBeenCalledExactlyOnceWith(
+      "one", "references.BIB", "bibtex", "disk", 1,
+    );
+    expect(result.current.lspVersion("README.md")).toBeUndefined();
+    expect(result.current.lspVersion("references.BIB")).toBe(1);
+
+    act(() => {
+      result.current.changeDocument("README.md", "plain edit");
+      result.current.changeDocument("references.BIB", "bibliography edit");
+    });
+    expect(result.current.documents["README.md"]).toMatchObject({ content: "plain edit", dirty: true });
+    await waitFor(() => expect(mocks.api.lspChangeDocument).toHaveBeenCalledExactlyOnceWith(
+      "one", "references.BIB", "bibliography edit", 2,
+    ));
+
+    await act(async () => {
+      await result.current.closeDocument("README.md", true);
+      await result.current.closeDocument("references.BIB", true);
+    });
+    expect(mocks.api.lspCloseDocument).toHaveBeenCalledExactlyOnceWith("one", "references.BIB");
+  });
+
+  it("switches language tracking when a project file is renamed to or from a supported extension", async () => {
+    mocks.api.readDocument.mockImplementation(async (_workspaceId, path) => ({
+      path, content: "disk", revision: "r1", workspaceRevision: 1,
+    }));
+    const { result } = renderHook(() => useWorkspace(settings, vi.fn()));
+    await act(async () => result.current.loadWorkspace(workspace("one")));
+    await act(async () => result.current.openDocument("package.STY"));
+
+    await act(async () => result.current.remapOpenPaths("package.STY", "package.txt"));
+    expect(mocks.api.lspOpenDocument).toHaveBeenCalledExactlyOnceWith(
+      "one", "package.STY", "latex", "disk", 1,
+    );
+    expect(mocks.api.lspCloseDocument).toHaveBeenCalledExactlyOnceWith("one", "package.STY");
+    expect(result.current.lspVersion("package.txt")).toBeUndefined();
+
+    await act(async () => result.current.remapOpenPaths("package.txt", "package.LTX"));
+    expect(mocks.api.lspCloseDocument).toHaveBeenCalledTimes(1);
+    expect(mocks.api.lspOpenDocument).toHaveBeenLastCalledWith("one", "package.LTX", "latex", "disk", 1);
+    expect(result.current.lspVersion("package.LTX")).toBe(1);
+    expect(result.current.documents["package.txt"]).toBeUndefined();
+  });
 });
 
 describe("project outline snapshots", () => {

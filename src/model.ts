@@ -33,6 +33,7 @@ import { EditorDocumentHistory } from "./editorHistory";
 import { containsEntry, parentDirectory } from "./explorerPaths";
 import { effectiveMainDocument } from "./mainDocumentState";
 import type { AutoPreviewState } from "./livePreview";
+import { sourceLanguage } from "./sourceLanguage";
 
 export type OpenDocument = DocumentData & {
   dirty: boolean;
@@ -323,6 +324,37 @@ export function useWorkspace(
   const [completionGraphEpoch, setCompletionGraphEpoch] = useState(0);
   const lspTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const sessionEpoch = useRef(0);
+  const openLanguageDocument = useCallback((workspaceId: string, path: string, content: string) => {
+    const language = sourceLanguage(path);
+    if (!language) return;
+    lspVersions.current[path] = 1;
+    void api.lspOpenDocument(workspaceId, path, language, content, 1).catch(() => {});
+  }, []);
+  const syncLanguageDocument = useCallback((workspaceId: string, path: string, content: string, delay = 0) => {
+    const previousVersion = lspVersions.current[path];
+    if (previousVersion === undefined) return;
+    clearTimeout(lspTimers.current[path]);
+    const version = previousVersion + 1;
+    lspVersions.current[path] = version;
+    const epoch = sessionEpoch.current;
+    const send = () => {
+      if (sessionEpoch.current === epoch && workspaceRef.current?.workspaceId === workspaceId &&
+          lspVersions.current[path] === version) {
+        delete lspTimers.current[path];
+        void api.lspChangeDocument(workspaceId, path, content, version).catch(() => {});
+      }
+    };
+    if (delay) lspTimers.current[path] = setTimeout(send, delay);
+    else send();
+    return version;
+  }, []);
+  const closeLanguageDocument = useCallback((workspaceId: string | undefined, path: string) => {
+    clearTimeout(lspTimers.current[path]);
+    delete lspTimers.current[path];
+    if (lspVersions.current[path] === undefined) return;
+    delete lspVersions.current[path];
+    if (workspaceId) void api.lspCloseDocument(workspaceId, path).catch(() => {});
+  }, []);
   const configureAutoPreview = useCallback((targets: readonly BuildTarget[], enabled: boolean) => {
     const current = autoConfigurationRef.current;
     const epoch = sessionEpoch.current;
@@ -353,7 +385,7 @@ export function useWorkspace(
     if (!w || !documentsRef.current[path] || !activeVersion) return null;
     const mainPath = effectiveMainDocument(w) || undefined;
     const entries = Object.entries(documentsRef.current)
-      .filter(([name]) => /\.(?:tex|ltx|sty|cls|tikz|bib)$/i.test(name))
+      .filter(([name]) => sourceLanguage(name) !== undefined)
       .sort(([a], [b]) => a.localeCompare(b));
     const scope = JSON.stringify([w.workspaceId, sessionEpoch.current, completionGraphGeneration.current,
       mainPath, texlabGeneration.current,
@@ -386,7 +418,9 @@ export function useWorkspace(
   const completionContextKey = (path: string) => JSON.stringify([
     workspace?.workspaceId, sessionEpoch.current, completionGraphEpoch,
     effectiveMainDocument(workspace), texlabEpoch,
-    Object.entries(documents).filter(([name]) => name !== path).sort(([a], [b]) => a.localeCompare(b))
+    Object.entries(documents)
+      .filter(([name]) => name !== path && sourceLanguage(name) !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, doc]) => [name, lspVersions.current[name], doc.editVersion]),
   ]);
   const pendingSaves = useRef<Partial<Record<string, Promise<void>>>>({});
@@ -809,16 +843,7 @@ export function useWorkspace(
               old.includes(item.path) ? old : [...old, item.path],
             );
             setActive(item.path);
-            lspVersions.current[item.path] = 1;
-            void api
-              .lspOpenDocument(
-                w.workspaceId,
-                item.path,
-                item.path.endsWith(".bib") ? "bibtex" : "latex",
-                item.content,
-                1,
-              )
-              .catch(() => {});
+            openLanguageDocument(w.workspaceId, item.path, item.content);
           } catch (error) {
             if (sessionEpoch.current !== epoch) return;
             if (asAppError(error).code === "FILE_NOT_FOUND")
@@ -831,7 +856,7 @@ export function useWorkspace(
         if (sessionEpoch.current === epoch) report(displayAppError(error, settings.language));
       }
     },
-    [report, flushRecovery, settings.language, readTreeDirectory, setExpanded],
+    [report, flushRecovery, settings.language, readTreeDirectory, setExpanded, openLanguageDocument],
   );
 
   const openDocument = useCallback(
@@ -859,16 +884,7 @@ export function useWorkspace(
             };
             documentsRef.current = next;
             setDocuments(next);
-            lspVersions.current[path] = 1;
-            void api
-              .lspOpenDocument(
-                w.workspaceId,
-                path,
-                path.endsWith(".bib") ? "bibtex" : "latex",
-                data.content,
-                1,
-              )
-              .catch(() => {});
+            openLanguageDocument(w.workspaceId, path, data.content);
           }
         } catch (error) {
           if (asAppError(error).code === "NOT_TEXT") return "binary";
@@ -881,7 +897,7 @@ export function useWorkspace(
       setActive(path);
       return "opened";
     },
-    [report, settings.language],
+    [report, settings.language, openLanguageDocument],
   );
   const restoreMissingRecovery = useCallback(
     async (path: string, destination: string): Promise<string | null> => {
@@ -964,11 +980,9 @@ export function useWorkspace(
       for (const path of closing) {
         saveEdits.current.delete(path);
         composingDocuments.current.delete(path);
-        clearTimeout(lspTimers.current[path]);
         delete diskRevisions.current[path];
-        delete lspVersions.current[path];
+        closeLanguageDocument(w?.workspaceId, path);
         delete remaining[path];
-        if (w) void api.lspCloseDocument(w.workspaceId, path).catch(() => {});
       }
       documentsRef.current = remaining;
       setDocuments(remaining);
@@ -976,7 +990,7 @@ export function useWorkspace(
       setActive((old) => old && closing.has(old) ? (tabs.find((item) => !closing.has(item)) ?? null) : old);
       return true;
     },
-    [tabs, report, dropRecovery, flushRecovery, settings.language],
+    [tabs, report, dropRecovery, flushRecovery, settings.language, closeLanguageDocument],
   );
   const closeDocument = useCallback((path: string, discardDirty = false) =>
     closeDocuments([path], discardDirty), [closeDocuments]);
@@ -1036,10 +1050,7 @@ export function useWorkspace(
           const current = documentsRef.current[path];
           if (!newerEdit && current && current.content !== snapshot.content) {
             current.documentHistory?.reconcile(snapshot.content);
-            const version = (lspVersions.current[path] ?? 1) + 1;
-            lspVersions.current[path] = version;
-            formattedSaveVersion = version;
-            void api.lspChangeDocument(w.workspaceId, path, snapshot.content, version).catch(() => {});
+            formattedSaveVersion = syncLanguageDocument(w.workspaceId, path, snapshot.content);
           }
           const savedDocument = (current: OpenDocument): OpenDocument => ({
             ...current,
@@ -1134,6 +1145,7 @@ export function useWorkspace(
       settings.formatOnSave,
       settings.language,
       wakeBuildSchedule,
+      syncLanguageDocument,
     ],
   );
   const changeDocument = useCallback(
@@ -1165,19 +1177,12 @@ export function useWorkspace(
         () => void flushRecovery(path).catch(() => {}),
         250,
       );
-      clearTimeout(lspTimers.current[path]);
-      const version = (lspVersions.current[path] ?? 1) + 1;
-      lspVersions.current[path] = version;
-      lspTimers.current[path] = setTimeout(() => {
-        if (workspaceRef.current?.workspaceId === w.workspaceId)
-          void api
-            .lspChangeDocument(w.workspaceId, path, content, version)
-            .catch(() => {});
-      }, 220);
+      syncLanguageDocument(w.workspaceId, path, content, 220);
     },
     [
       flushRecovery,
       markArtifactStale,
+      syncLanguageDocument,
     ],
   );
   const resolveConflict = useCallback(
@@ -1197,16 +1202,7 @@ export function useWorkspace(
         } };
         documentsRef.current = next;
         setDocuments(next);
-        const lspVersion = (lspVersions.current[path] ?? 1) + 1;
-        lspVersions.current[path] = lspVersion;
-        void api
-          .lspChangeDocument(
-            w.workspaceId,
-            path,
-            conflict.diskContent,
-            lspVersion,
-          )
-          .catch(() => {});
+        syncLanguageDocument(w.workspaceId, path, conflict.diskContent);
         await dropRecovery(path);
         await api.clearRecovery(w.workspaceId, path);
         if (
@@ -1298,6 +1294,7 @@ export function useWorkspace(
     [
       dropRecovery,
       flushRecovery,
+      syncLanguageDocument,
     ],
   );
 
@@ -1920,20 +1917,10 @@ export function useWorkspace(
         diskRevisions.current[item.newPath] = item.data.revision;
         editVersions.current[item.newPath] =
           editVersions.current[item.oldPath] ?? 0;
-        lspVersions.current[item.newPath] = 1;
         delete diskRevisions.current[item.oldPath];
         delete editVersions.current[item.oldPath];
-        delete lspVersions.current[item.oldPath];
-        void api.lspCloseDocument(w.workspaceId, item.oldPath).catch(() => {});
-        void api
-          .lspOpenDocument(
-            w.workspaceId,
-            item.newPath,
-            item.newPath.endsWith(".bib") ? "bibtex" : "latex",
-            item.data.content,
-            1,
-          )
-          .catch(() => {});
+        closeLanguageDocument(w.workspaceId, item.oldPath);
+        openLanguageDocument(w.workspaceId, item.newPath, item.data.content);
       }
       setDocuments((old) => {
         const next = { ...old };
@@ -1965,7 +1952,7 @@ export function useWorkspace(
           : old,
       );
     },
-    [affectedPaths, canMutatePath, dropRecovery],
+    [affectedPaths, canMutatePath, dropRecovery, closeLanguageDocument, openLanguageDocument],
   );
   const removeOpenPaths = useCallback(
     async (path: string) => {
@@ -1977,13 +1964,11 @@ export function useWorkspace(
       for (const open of affected) {
         saveEdits.current.delete(open);
         composingDocuments.current.delete(open);
-        clearTimeout(lspTimers.current[open]);
         await dropRecovery(open);
         await api.clearRecovery(w.workspaceId, open);
         delete diskRevisions.current[open];
         delete editVersions.current[open];
-        delete lspVersions.current[open];
-        void api.lspCloseDocument(w.workspaceId, open).catch(() => {});
+        closeLanguageDocument(w.workspaceId, open);
       }
       setDocuments((old) => {
         const next = { ...old };
@@ -1993,7 +1978,7 @@ export function useWorkspace(
       setTabs((old) => old.filter((open) => !affected.includes(open)));
       setActive((old) => (old && affected.includes(old) ? null : old));
     },
-    [affectedPaths, canMutatePath, dropRecovery],
+    [affectedPaths, canMutatePath, dropRecovery, closeLanguageDocument],
   );
   const flushForClose = useCallback(
     async (mode: "save" | "preserve"): Promise<boolean> => {
@@ -2097,13 +2082,11 @@ export function useWorkspace(
         setDocuments(next);
         if (!newerEdit) {
           diskRevisions.current[path] = data.revision;
-          const lspVersion = (lspVersions.current[path] ?? 1) + 1;
-          lspVersions.current[path] = lspVersion;
-          void api.lspChangeDocument(w.workspaceId, path, data.content, lspVersion).catch(() => {});
+          syncLanguageDocument(w.workspaceId, path, data.content);
         }
       }
     },
-    [refreshTree],
+    [refreshTree, syncLanguageDocument],
   );
   handleFinished.current = (event: BuildEvent) => {
     if (
@@ -2325,16 +2308,7 @@ export function useWorkspace(
         setDocuments(next);
         if (!doc.dirty) {
           diskRevisions.current[event.path] = event.diskRevision;
-          const version = (lspVersions.current[event.path] ?? 1) + 1;
-          lspVersions.current[event.path] = version;
-          void api
-            .lspChangeDocument(
-              event.workspaceId,
-              event.path,
-              event.content,
-              version,
-            )
-            .catch(() => {});
+          syncLanguageDocument(event.workspaceId, event.path, event.content);
         }
       }),
       onNative<BuildLogEvent>("buildLog", (event) => {
@@ -2479,6 +2453,7 @@ export function useWorkspace(
     report,
     applyBuildProgress,
     applyBuildSnapshot,
+    syncLanguageDocument,
   ]);
   useEffect(() => {
     const epoch = autoConfiguration.epoch;

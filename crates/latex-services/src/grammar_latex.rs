@@ -38,11 +38,11 @@ pub(crate) fn ltex_latex_text(text: &str) -> (Cow<'_, str>, Vec<MaskedSpan>) {
         if !is_expl3_identifier(name) {
             continue;
         }
-        if name.starts_with("keys_define:") {
-            cursor = group(&scan, whitespace(bytes, name_end), b'{', b'}')
-                .and_then(|(_, end)| group(&scan, whitespace(bytes, end), b'{', b'}'))
-                .map_or(name_end, |(_, end)| end);
-        }
+        cursor = (0..technical_argument_groups(name))
+            .try_fold(name_end, |end, _| {
+                group(&scan, whitespace(bytes, end), b'{', b'}').map(|(_, end)| end)
+            })
+            .unwrap_or(name_end);
         let output = output.get_or_insert_with(|| String::with_capacity(text.len()));
         let preceding = &text[unchanged..start];
         let code = &text[start..cursor];
@@ -75,6 +75,20 @@ pub(crate) fn ltex_latex_text(text: &str) -> (Cow<'_, str>, Vec<MaskedSpan>) {
             (Cow::Owned(output), spans)
         }
         None => (Cow::Borrowed(text), spans),
+    }
+}
+
+fn technical_argument_groups(name: &str) -> usize {
+    let Some((function, signature)) = name.split_once(':') else {
+        return 0;
+    };
+    match function {
+        "keys_define" => 2,
+        // A message declaration starts with the module and message identifiers.
+        "msg_new" | "msg_set" if signature.starts_with("nn") => 2,
+        // In c-type arguments the group supplies a control sequence name.
+        _ if function.starts_with("cs_") && signature.starts_with('c') => 1,
+        _ => 0,
     }
 }
 
@@ -163,6 +177,21 @@ mod tests {
         assert!(checked.contains("Diese Beschriebung erscheint später."));
         assert!(checked.contains("Ein Feler"));
         assert!(checked.contains(r"\ExplSyntaxOff"));
+    }
+
+    #[test]
+    fn masks_message_and_constructed_command_names_but_keeps_prose_arguments() {
+        let source = r"\msg_new:nnn {thesis_ausgabemodul} {bild_parameter_unbekannt}
+  {Dieser Beispiltext bleibt sichtbar.}
+\cs_new:cpn {bilder_ausgabe_intern:nn} #1#2 {\textbf{Dies ist ein Beispil.}}
+\tl_set:Nn \l_tmpa_tl {Diese Beschriebung erscheint später.}";
+        let (checked, _) = ltex_latex_text(source);
+        assert!(!checked.contains("thesis_ausgabemodul"));
+        assert!(!checked.contains("bild_parameter_unbekannt"));
+        assert!(!checked.contains("bilder_ausgabe_intern"));
+        assert!(checked.contains("{Dieser Beispiltext bleibt sichtbar.}"));
+        assert!(checked.contains(r"\textbf{Dies ist ein Beispil.}"));
+        assert!(checked.contains("{Diese Beschriebung erscheint später.}"));
     }
 
     #[test]

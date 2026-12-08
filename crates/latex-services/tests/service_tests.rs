@@ -1274,6 +1274,9 @@ fn pinned_ltex_spells_prose_without_flagging_latex3_code() {
 \ExplSyntaxOn
 \tl_new:N \l__thesis_bild_position_tl
 \dim_new:N \l__thesis_bild_breite_dim
+\msg_new:nnn {thesis_ausgabemodul} {bild_parameter_unbekannt}
+  {Das ist ein Rechschreibfehler.}
+\cs_new:cpn {bilder_ausgabe_intern:nn} #1#2 {\textbf{Das ist ein Bild.}}
 \keys_define:nn {thesis/bild} {
     position .choices:nn = {gleitend,hier,links,rechts}
         { \tl_set_eq:NN \l__thesis_bild_position_tl \l_keys_choice_tl },
@@ -1306,6 +1309,7 @@ fn pinned_ltex_spells_prose_without_flagging_latex3_code() {
         };
         let prose = word_range(word);
         let caption = word_range("Beschriftunng");
+        let message = word_range("Rechschreibfehler");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while std::time::Instant::now() < deadline {
             for event in session
@@ -1327,12 +1331,16 @@ fn pinned_ltex_spells_prose_without_flagging_latex3_code() {
                     if let Some(typo) = spelling.iter().find(|item| item["range"] == prose) {
                         assert_eq!(
                             spelling.len(),
-                            2,
+                            3,
                             "Unexpected spelling diagnostics: {spelling:?}"
                         );
                         assert!(
                             spelling.iter().any(|item| item["range"] == caption),
                             "Caption was not checked: {spelling:?}"
+                        );
+                        assert!(
+                            spelling.iter().any(|item| item["range"] == message),
+                            "Message text was not checked: {spelling:?}"
                         );
                         return (*typo).clone();
                     }
